@@ -79,6 +79,26 @@ func (a *App) colorSection(gtx C, pal []color.NRGBA, cur color.NRGBA) D {
 		sw = append(sw, func(gtx C) D { return a.swatch(gtx, &a.colors[i], c, cc == cur) })
 	}
 	sw = append(sw, func(gtx C) D { return a.wheelButton(gtx, &a.customPen, a.showPenPicker) })
+	sw = append(sw, func(gtx C) D {
+		return layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
+			return a.dropper.Layout(gtx, func(gtx C) D {
+				d := gtx.Dp(26)
+				r := image.Rectangle{Max: image.Pt(d, d)}
+				bg := cSurface2
+				if a.dropper.Hovered() || a.cv.Picking() {
+					bg = cBorder
+				}
+				paint.FillShape(gtx.Ops, bg, clip.Ellipse(r).Op(gtx.Ops))
+				t := op.Offset(image.Pt(gtx.Dp(5), gtx.Dp(5))).Push(gtx.Ops)
+				gDropper(gtx, d-gtx.Dp(10), cText)
+				t.Pop()
+				if a.dropper.Hovered() {
+					a.tooltip(gtx, "Pick a colour from the page  I", image.Pt(d/2, d+gtx.Dp(4)))
+				}
+				return D{Size: r.Max}
+			})
+		})
+	})
 	ch := []layout.FlexChild{layout.Rigid(func(gtx C) D { return flow(gtx, sw...) })}
 	if len(a.recentColors) > 0 {
 		ch = append(ch,
@@ -187,6 +207,20 @@ func (a *App) actionsPill(gtx C) D {
 			layout.Rigid(vsep),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.pagesBtn, gPages, a.showPages, "Pages") }),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.setupBtn, gSetup, a.showSetup, "Page setup") }),
+			layout.Rigid(func(gtx C) D {
+				return a.iconBtn(gtx, &a.zoomBtn, gZoomWin, a.cv.ZoomWindowOn(), "Zoom writing window  Z")
+			}),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.stickersBtn, gStickers, a.stickerUI.on, "Stickers") }),
+			layout.Rigid(func(gtx C) D {
+				if a.isPane {
+					return D{}
+				}
+				tip := "Split view: a second notebook on the right"
+				if a.pane != nil {
+					tip = "Close the right side"
+				}
+				return a.iconBtn(gtx, &a.splitBtn, gSplit, a.pane != nil, tip)
+			}),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.helpBtn, gHelp, a.showHelp, "Shortcuts  ?") }),
 		)
 	})
@@ -201,31 +235,50 @@ func (a *App) canvasArea(gtx C) D {
 	if a.showStyle {
 		a.backdrop.Layout(gtx, func(gtx C) D { return D{Size: gtx.Constraints.Max} })
 	}
-	const edge, top = 10, 64 // panels start below the floating top row
+	const edge = 10
+	var top unit.Dp = 64 // panels start below the floating top row
+	// When the window (or a split view's side) is too narrow for the
+	// toolbar and the top-right buttons side by side, the buttons go just
+	// under the toolbar, and the panels below them.
+	actionsTop := unit.Dp(edge)
+	actionsW := a.actionsW
+	if actionsW == 0 {
+		actionsW = gtx.Dp(300)
+	}
+	if dw := a.lastDock.Dx(); dw > 0 && (size.X+dw)/2+gtx.Dp(12) > size.X-gtx.Dp(edge)-actionsW {
+		actionsTop = unit.Dp(float32(a.lastDock.Max.Y)/gtx.Metric.PxPerDp) + 8
+		top = actionsTop + 54
+	}
 	// Corners show their controls only while the pointer is near them (or
 	// a panel they control is open), keeping the page uncluttered.
-	topRight := a.hoverNear(gtx, "tr", image.Rect(size.X-gtx.Dp(400), 0, size.X, gtx.Dp(110))) ||
-		a.showPages || a.showSetup || a.showHelp || a.tourUI.on
+	topRight := a.hoverNear(gtx, "tr", image.Rect(size.X-gtx.Dp(400), 0, size.X, gtx.Dp(actionsTop)+gtx.Dp(100))) ||
+		a.showPages || a.showSetup || a.showHelp || a.tourUI.on || a.stickerUI.on
 	bottomLeft := a.hoverNear(gtx, "bl", image.Rect(0, size.Y-gtx.Dp(110), gtx.Dp(380), size.Y)) || a.showMenu
 	if !a.focus {
 		if topRight {
-			a.tourUI.actions = atRect(gtx, layout.NE, layout.UniformInset(edge), a.actionsPill)
+			a.tourUI.actions = atRect(gtx, layout.NE, layout.Inset{Top: actionsTop, Right: edge}, a.actionsPill)
+			a.actionsW = a.tourUI.actions.Dx()
 		}
 		if a.showPages {
 			at(gtx, layout.W, layout.Inset{Left: edge, Top: top, Bottom: 70}, a.pagesPanel)
 		}
 		if a.showSetup {
 			at(gtx, layout.E, layout.Inset{Right: edge, Top: top, Bottom: 70}, a.setupPanel)
+		} else if a.stickerUI.on {
+			at(gtx, layout.E, layout.Inset{Right: edge, Top: top, Bottom: 70}, a.stickerPanel)
 		}
 	}
 	dock := atRect(gtx, layout.N, layout.Inset{Top: edge}, a.dock)
-	a.tourUI.dock = dock
-	// The colour & thickness button is the dock's last control.
-	a.tourUI.style = image.Rect(dock.Max.X-gtx.Dp(6+36), dock.Min.Y+gtx.Dp(4), dock.Max.X-gtx.Dp(6), dock.Max.Y-gtx.Dp(4))
+	a.tourUI.dock, a.lastDock = dock, dock
+	// The colour & thickness button comes just before the favourites.
+	sx := dock.Max.X - gtx.Dp(6) - a.favRowW
+	a.tourUI.style = image.Rect(sx-gtx.Dp(36), dock.Min.Y+gtx.Dp(4), sx, dock.Max.Y-gtx.Dp(4))
+	a.tourUI.favs = image.Rect(sx, dock.Min.Y+gtx.Dp(4), max(sx+gtx.Dp(40), dock.Max.X-gtx.Dp(6)), dock.Max.Y-gtx.Dp(4))
 	if a.showStyle {
 		at(gtx, layout.N, layout.Inset{Top: top}, a.stylePanel)
 	}
 	a.selectionBar(gtx)
+	a.zoomBar(gtx)
 	if !a.focus {
 		a.tourUI.menu = atRect(gtx, layout.SW, layout.UniformInset(edge), func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -256,12 +309,63 @@ func (a *App) dock(gtx C) D {
 			i := i
 			children = append(children, layout.Rigid(func(gtx C) D {
 				return layout.Inset{Left: 2, Right: 2}.Layout(gtx, func(gtx C) D {
-					return a.iconBtn(gtx, &a.tools[i], glyphs[i], a.cv.Tool == toolOrder[i], tips[i])
+					return a.iconBtn(gtx, &a.tools[i], glyphs[i], a.toolActive(toolOrder[i]), tips[i])
 				})
 			}))
+			if i == 0 { // the arrow sits beside the lasso
+				children = append(children, layout.Rigid(func(gtx C) D {
+					return layout.Inset{Left: 2, Right: 2}.Layout(gtx, func(gtx C) D {
+						return a.iconBtn(gtx, &a.arrowBtn, gArrow, a.arrowSel && a.cv.Tool == canvas.Select, "Select objects  A")
+					})
+				}))
+			}
 		}
-		children = append(children, layout.Rigid(vsep), layout.Rigid(a.styleButton))
+		children = append(children, layout.Rigid(vsep), layout.Rigid(a.styleButton), layout.Rigid(a.favRow))
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+	})
+}
+
+// zoomBar is the zoom window's buttons, on the top edge of its panel.
+func (a *App) zoomBar(gtx C) {
+	r, ok := a.cv.ZoomPanel()
+	if !ok {
+		return
+	}
+	glyphs := []glyph{gLeft, gRight, gReturn, gMinus, gZoomIn, gClose}
+	tips := []string{"Move back", "Move along", "Next line", "Magnify less", "Magnify more", "Close  Z"}
+	m := op.Record(gtx.Ops)
+	cgtx := gtx
+	cgtx.Constraints.Min = image.Point{}
+	dims := pill(cgtx, func(gtx C) D {
+		var ch []layout.FlexChild
+		for i := range a.zoomCtl {
+			ch = append(ch, layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.zoomCtl[i], glyphs[i], false, tips[i]) }))
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
+	})
+	call := m.Stop()
+	defer op.Offset(image.Pt(r.Max.X-dims.Size.X-gtx.Dp(10), r.Min.Y-dims.Size.Y/2)).Push(gtx.Ops).Pop()
+	call.Add(gtx.Ops)
+}
+
+// opacityBar is the selection bar's compact opacity slider.
+func (a *App) opacityBar(gtx C) D {
+	return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx C) D { return a.text(gtx, "Opacity", cMuted, 12) }),
+			layout.Rigid(func(gtx C) D {
+				gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(96), gtx.Dp(96)
+				return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
+					s := material.Slider(a.th, &a.barOpacity)
+					s.Color = cAccent
+					return s.Layout(gtx)
+				})
+			}),
+			layout.Rigid(func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Dp(34)
+				return a.text(gtx, fmt.Sprintf("%.0f%%", (0.1+a.barOpacity.Value*0.9)*100), cText, 12)
+			}),
+		)
 	})
 }
 
@@ -296,25 +400,43 @@ func (a *App) styleButton(gtx C) D {
 }
 
 func (a *App) stylePanel(gtx C) D {
-	gtx.Constraints.Max.X = gtx.Dp(316)
+	// Wide, with the sections in two columns, so it rarely needs scrolling.
+	gtx.Constraints.Max.X = min(gtx.Dp(600), gtx.Constraints.Max.X-gtx.Dp(20))
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	gtx.Constraints.Max.Y -= gtx.Dp(60)
 	cv := a.cv
-	var ws []layout.Widget
-	add := func(w ...layout.Widget) { ws = append(ws, w...) }
+	// add takes section titles (strings, each starting a new section) and
+	// the widgets under them.
+	var sections [][]layout.Widget
+	add := func(items ...any) {
+		for _, it := range items {
+			var w layout.Widget
+			switch it := it.(type) {
+			case string:
+				s := it
+				sections = append(sections, []layout.Widget{func(gtx C) D { return a.title(gtx, s) }})
+				continue
+			case layout.Widget:
+				w = it
+			case func(C) D:
+				w = it
+			}
+			if len(sections) == 0 {
+				sections = append(sections, nil)
+			}
+			sections[len(sections)-1] = append(sections[len(sections)-1], w)
+		}
+	}
 	colors := func(pal []color.NRGBA, cur color.NRGBA) layout.Widget {
 		return func(gtx C) D { return a.colorSection(gtx, pal, cur) }
 	}
-	title := func(s string) layout.Widget { return func(gtx C) D { return a.title(gtx, s) } }
 
 	switch cv.Tool {
 	case canvas.Pen:
-		add(title("PEN"), a.penPreview, title("COLOUR"), colors(penPalette, cv.PenColor),
+		add("PEN", a.penPreview, "COLOUR", colors(penPalette, cv.PenColor),
 			func(gtx C) D { return a.slider(gtx, &a.penW, "Thickness", fmt.Sprintf("%.1f pt", cv.PenWidth)) },
-			title("LINE"), a.lineStyleRow,
-			title("PEN TYPE"),
-			a.penCards,
-			title("FEEL"),
+			"LINE", a.lineStyleRow,
+			"FEEL",
 			func(gtx C) D {
 				return a.slider(gtx, &a.sensF, "Pressure sensitivity", sensLabel(cv.Ink.Sensitivity))
 			},
@@ -324,16 +446,17 @@ func (a *App) stylePanel(gtx C) D {
 			func(gtx C) D { return a.toggle(gtx, &a.taperB, "Tapered ends") },
 			func(gtx C) D { return a.toggle(gtx, &a.snapB, "Draw & hold to make shapes") },
 			func(gtx C) D { return a.text(gtx, "Input: "+a.in.Mode(), cMuted, 12) },
+			"PEN TYPE", a.penCards, // last: it fills the right-hand column
 		)
 	case canvas.Highlighter:
-		add(title("HIGHLIGHTER"), colors(hiPalette, cv.HighlighterColor),
+		add("HIGHLIGHTER", colors(hiPalette, cv.HighlighterColor),
 			func(gtx C) D {
 				return a.slider(gtx, &a.hiW, "Thickness", fmt.Sprintf("%.0f pt", cv.HighlighterWidth))
 			},
 			func(gtx C) D { return a.toggle(gtx, &a.snapB, "Hold to straighten") },
 		)
 	case canvas.Eraser:
-		add(title("ERASER"),
+		add("ERASER",
 			func(gtx C) D {
 				return flow(gtx,
 					func(gtx C) D {
@@ -347,7 +470,7 @@ func (a *App) stylePanel(gtx C) D {
 			func(gtx C) D { return a.slider(gtx, &a.erW, "Size", fmt.Sprintf("%.0f pt", cv.EraserRadius*2)) },
 		)
 	case canvas.Shape:
-		add(title("SHAPE"),
+		add("SHAPE",
 			func(gtx C) D {
 				var cs []layout.Widget
 				for i, k := range ink.Gallery {
@@ -356,23 +479,24 @@ func (a *App) stylePanel(gtx C) D {
 				}
 				return flow(gtx, cs...)
 			},
-			title("OUTLINE"), colors(penPalette, cv.PenColor),
-			title("FILL"), a.fillSection,
-			title("LINE"), a.lineStyleRow,
+			"OUTLINE", colors(penPalette, cv.PenColor),
+			"FILL", a.fillSection,
+			"LINE", a.lineStyleRow,
 			func(gtx C) D { return a.slider(gtx, &a.penW, "Thickness", fmt.Sprintf("%.1f pt", cv.PenWidth)) },
+			func(gtx C) D { return a.toggle(gtx, &a.sketchB, "Hand-drawn look") },
 			func(gtx C) D {
 				return a.text(gtx, "Shift = perfect square/circle. Double-click a shape to type inside it. Lines and arrows: select, then drag the middle dot to bend.", cMuted, 12)
 			},
 		)
 	case canvas.Fill:
-		add(title("FILL COLOUR"), a.fillSection,
+		add("FILL COLOUR", a.fillSection,
 			func(gtx C) D {
 				return a.text(gtx, "Tap inside any shape or closed loop — even hand-drawn — to fill it. Choose None to remove a fill.", cMuted, 12)
 			},
 		)
 	case canvas.Text:
-		add(title("FONT"), a.fontRow(&a.panelFont, &a.boldBtn, &a.italicBtn),
-			title("COLOUR"), colors(penPalette, cv.PenColor), title("SIZE"),
+		add("FONT", a.fontRow(&a.panelFont, &a.boldBtn, &a.italicBtn),
+			"COLOUR", colors(penPalette, cv.PenColor), "SIZE",
 			func(gtx C) D {
 				var cs []layout.Widget
 				for i, s := range textSizes {
@@ -389,29 +513,120 @@ func (a *App) stylePanel(gtx C) D {
 			},
 		)
 	case canvas.Select:
-		add(title("RECOLOUR SELECTION"), colors(penPalette, color.NRGBA{}),
-			title("FILL SELECTED SHAPES"), a.fillSection, title("SELECT"),
+		if st, ok := cv.SelectionStyle(); ok {
+			add("STYLE")
+			if st.Strokes {
+				add(func(gtx C) D {
+					return a.slider(gtx, &a.selW, "Thickness", fmt.Sprintf("%.1f pt", logMap(a.selW.Value, 0.2, 12)))
+				})
+			}
+			if st.Rects {
+				add(func(gtx C) D {
+					return a.slider(gtx, &a.selRound, "Corner roundness", fmt.Sprintf("%.0f%%", a.selRound.Value*100))
+				})
+			}
+			add(func(gtx C) D {
+				return a.slider(gtx, &a.selOpacity, "Opacity", fmt.Sprintf("%.0f%%", (0.1+a.selOpacity.Value*0.9)*100))
+			})
+			if st.Strokes {
+				add(func(gtx C) D { return a.toggle(gtx, &a.selSketchB, "Hand-drawn look") })
+			}
+			add(func(gtx C) D {
+				label := "Group  ⌘G"
+				if cv.SelectionGrouped() {
+					label = "Ungroup  ⇧⌘G"
+				}
+				return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selGroup, label, cv.SelectionGrouped()) })
+			})
+		}
+		if n := cv.LockedCount(); n > 0 {
+			add("LOCKED", func(gtx C) D {
+				return a.chip(gtx, &a.unlockAll, fmt.Sprintf("Unlock all on this page (%d)", n), false)
+			}, func(gtx C) D {
+				return a.text(gtx, "Locked things can't be selected, moved, erased or edited. Tap one to unlock just that one.", cMuted, 12)
+			})
+		}
+		add("RECOLOUR SELECTION", colors(penPalette, color.NRGBA{}),
+			"FILL SELECTED SHAPES", a.fillSection, "SELECT",
 			func(gtx C) D {
-				return a.text(gtx, "Draw around ink to select it, or tap one stroke. Drag to move, corners to resize.", cMuted, 12)
+				how := "Draw around ink to select it, or tap one stroke."
+				if a.arrowSel {
+					how = "Click an object to select it, or drag a box around several."
+				}
+				return a.text(gtx, how+" Drag to move, corners to resize.", cMuted, 12)
 			},
 			func(gtx C) D {
 				return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selectAll, "Select all on page  ⌘A", false) })
 			},
 		)
 	case canvas.Laser:
-		add(title("LASER POINTER"), func(gtx C) D {
+		add("LASER POINTER", func(gtx C) D {
 			return a.text(gtx, "Point things out while presenting or screen sharing. The trail fades away and is never saved.", cMuted, 12)
 		})
 	default:
-		add(title("PAN"), func(gtx C) D {
+		add("PAN", func(gtx C) D {
 			return a.text(gtx, "Drag to move around. Hold Space with any tool to pan; ⌘-scroll to zoom.", cMuted, 12)
 		})
 	}
 	return card(gtx, func(gtx C) D {
-		return material.List(a.th, &a.styleList).Layout(gtx, len(ws), func(gtx C, i int) D {
-			return layout.Inset{Bottom: 4}.Layout(gtx, ws[i])
+		return material.List(a.th, &a.styleList).Layout(gtx, 1, func(gtx C, _ int) D {
+			return a.columns(gtx, sections)
 		})
 	})
+}
+
+// columns lays out panel sections in two columns, splitting them (in
+// order, never inside a section) where the columns come out most even.
+// A narrow panel keeps one column.
+func (a *App) columns(gtx C, sections [][]layout.Widget) D {
+	gap := gtx.Dp(22)
+	cols := 2
+	if gtx.Constraints.Max.X < gtx.Dp(520) || len(sections) < 2 {
+		cols = 1
+	}
+	colW := (gtx.Constraints.Max.X - (cols-1)*gap) / cols
+	type laid struct {
+		call op.CallOp
+		h    int
+	}
+	var ls []laid
+	total := 0
+	for _, sec := range sections {
+		cgtx := gtx
+		cgtx.Constraints = layout.Constraints{Max: image.Pt(colW, gtx.Constraints.Max.Y)}
+		cgtx.Constraints.Min.X = colW
+		m := op.Record(gtx.Ops)
+		var ch []layout.FlexChild
+		for _, w := range sec {
+			ch = append(ch, layout.Rigid(func(gtx C) D { return layout.Inset{Bottom: 4}.Layout(gtx, w) }))
+		}
+		d := layout.Flex{Axis: layout.Vertical}.Layout(cgtx, ch...)
+		ls = append(ls, laid{m.Stop(), d.Size.Y})
+		total += d.Size.Y
+	}
+	split := len(ls)
+	if cols == 2 {
+		best, run := total, 0
+		for k := 1; k < len(ls); k++ {
+			run += ls[k-1].h
+			if tall := max(run, total-run); tall < best {
+				best, split = tall, k
+			}
+		}
+	}
+	place := func(from, to, x int) int {
+		y := 0
+		for _, l := range ls[from:to] {
+			t := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+			l.call.Add(gtx.Ops)
+			t.Pop()
+			y += l.h
+		}
+		return y
+	}
+	h := place(0, split, 0)
+	h = max(h, place(split, len(ls), colW+gap))
+	return D{Size: image.Pt(gtx.Constraints.Max.X, h)}
 }
 
 func sensLabel(v float32) string {
@@ -451,7 +666,7 @@ func (a *App) penPreview(gtx C) D {
 		col = penPalette[map[bool]int{true: 1, false: 0}[document.IsDark(paper)]]
 	}
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s))).Push(gtx.Ops)
-	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: a.cv.PenWidth, Points: pts, Widths: ws})
+	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: a.cv.PenWidth, Points: pts, Widths: ws, Rainbow: a.cv.PenStyle == ink.Rainbow, Glitter: a.cv.PenStyle == ink.Glitter})
 	t.Pop()
 	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx C) D { return D{Size: image.Pt(w, h)} })
 }
@@ -477,8 +692,54 @@ func (a *App) selectionBar(gtx C) {
 		})
 		return
 	}
+	if r, ok := a.cv.LockHintRect(); ok { // a locked object was tapped
+		a.floatBar(gtx, r, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Left: 6, Right: 4}.Layout(gtx, func(gtx C) D {
+						sz := gtx.Dp(18)
+						gLock(gtx, sz, cMuted)
+						return D{Size: image.Pt(sz, sz)}
+					})
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, "Locked", cMuted, 13) })
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.unlockOne, "Unlock", true) })
+				}),
+			)
+		})
+		return
+	}
 	r, ok := a.cv.SelectionRect()
 	if !ok {
+		a.selExporting = false
+		return
+	}
+	if a.selExporting {
+		a.floatBar(gtx, r, func(gtx C) D {
+			ch := []layout.FlexChild{
+				layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selExportBack, gLeft, false, "Back") }),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Left: 4, Right: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, "Export selection", cMuted, 13) })
+				}),
+			}
+			if clipboardImages {
+				ch = append(ch, layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selCopyPNG, "Copy as picture", true) })
+				}))
+			}
+			ch = append(ch,
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selPNG, "Save PNG…", !clipboardImages) })
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selSVG, "Save SVG…", false) })
+				}),
+			)
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
+		})
 		return
 	}
 	a.floatBar(gtx, r, func(gtx C) D {
@@ -489,13 +750,21 @@ func (a *App) selectionBar(gtx C) {
 		if a.cv.CanCrop() {
 			ch = append(ch, layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selCrop, gCrop, false, "Crop image") }))
 		}
-		ch = append(ch, layout.Rigid(vsep))
+		ch = append(ch, layout.Rigid(vsep),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selFront, gFront, false, "Bring to front  ⌘]") }),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selBack, gBack, false, "Send to back  ⌘[") }),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selLock, gLock, false, "Lock in place  ⇧⌘L") }),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selLink, gLink, a.cv.SelectionLink() != "", "Link  ⌘K") }),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selSticker, gStar, false, "Save as sticker") }),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selExport, gExport, false, "Export selection: PNG or SVG") }),
+			layout.Rigid(vsep))
 		for i, c := range a.selPalette() {
 			i, c := i, c
 			ch = append(ch, layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 6, Left: 2}.Layout(gtx, func(gtx C) D { return a.swatch(gtx, &a.selColors[i], c, false) })
 			}))
 		}
+		ch = append(ch, layout.Rigid(vsep), layout.Rigid(a.opacityBar))
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
 	})
 }
@@ -606,8 +875,17 @@ func (a *App) thumb(gtx C, i int) D {
 				return a.thumbClicks[i].Layout(gtx, func(gtx C) D {
 					b := gtx.Dp(3)
 					tw := float32(gtx.Constraints.Max.X - 2*b)
-					s := tw / p.Width
-					size := image.Pt(int(tw)+2*b, int(p.Height*s)+2*b)
+					// An unlimited page shows just what's drawn on it.
+					area := document.Rect{Max: f32.Pt(p.Width, p.Height)}
+					if p.Infinite {
+						area = document.Rect{Min: f32.Pt(p.Width/2-300, p.Height/2-400), Max: f32.Pt(p.Width/2+300, p.Height/2+400)}
+						if cb, ok := p.ContentBounds(); ok {
+							area = cb.Expand(36)
+						}
+					}
+					aw, ah := area.Max.X-area.Min.X, area.Max.Y-area.Min.Y
+					s := tw / aw
+					size := image.Pt(int(tw)+2*b, int(ah*s)+2*b)
 					ring := cBorder
 					if current {
 						ring = cAccent
@@ -615,8 +893,8 @@ func (a *App) thumb(gtx C, i int) D {
 						ring = cMuted
 					}
 					paint.FillShape(gtx.Ops, ring, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(6)).Op(gtx.Ops))
-					t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s)).Offset(f32.Pt(float32(b), float32(b)))).Push(gtx.Ops)
-					cl := clip.Rect{Max: image.Pt(int(p.Width), int(p.Height))}.Push(gtx.Ops)
+					t := op.Affine(f32.AffineId().Offset(area.Min.Mul(-1)).Scale(f32.Point{}, f32.Pt(s, s)).Offset(f32.Pt(float32(b), float32(b)))).Push(gtx.Ops)
+					cl := clip.Rect{Min: image.Pt(int(area.Min.X), int(area.Min.Y)), Max: image.Pt(int(area.Max.X), int(area.Max.Y))}.Push(gtx.Ops)
 					a.cv.PageOps(p).Add(gtx.Ops)
 					cl.Pop()
 					t.Pop()
@@ -739,8 +1017,9 @@ func (a *App) setupPanel(gtx C) D {
 			for i, s := range document.PaperSizes {
 				i, s := i, s
 				active := (cur.Width == s.W && cur.Height == s.H) || (cur.Width == s.H && cur.Height == s.W)
-				cs = append(cs, func(gtx C) D { return a.chip(gtx, &a.paperSizes[i], s.Name, active) })
+				cs = append(cs, func(gtx C) D { return a.chip(gtx, &a.paperSizes[i], s.Name, active && !cur.Infinite) })
 			}
+			cs = append(cs, func(gtx C) D { return a.chip(gtx, &a.unlimitedBtn, "∞ Unlimited", cur.Infinite) })
 			return flow(gtx, cs...)
 		},
 		func(gtx C) D {
@@ -768,6 +1047,9 @@ func (a *App) setupPanel(gtx C) D {
 		},
 		func(gtx C) D {
 			return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
+				if cur.Infinite {
+					return a.text(gtx, "Current: unlimited canvas. It grows as you draw; export crops to what's drawn.", cMuted, 12)
+				}
 				return a.text(gtx, fmt.Sprintf("Current: %.0f × %.0f mm. New pages copy the current page.", cur.Width*25.4/72, cur.Height*25.4/72), cMuted, 12)
 			})
 		},
@@ -900,8 +1182,9 @@ func (a *App) menuCard(gtx C) D {
 		label, key string
 	}{
 		{gHome, "Home · all notebooks", "⌘F"}, {gAdd, "New notebook", "⌘N"}, {gWindow, "New window", "Shift ⌘N"}, {iconGlyph(iconsFolder), "Open…", "⌘O"}, {gPDF, "Annotate a PDF…", ""}, {iconGlyph(iconsSave), "Save", "⌘S"},
-		{iconGlyph(iconsSave), "Save as…", "Shift ⌘S"}, {gImage, "Insert image…", "or ⌘V"}, {gExport, "Export as PDF…", "⌘E"},
-		{gExport, "Export page as PNG…", ""}, {gHelp, "Keyboard shortcuts", "?"},
+		{iconGlyph(iconsSave), "Save as…", "Shift ⌘S"}, {gImage, "Insert image…", "or ⌘V"},
+		{gPDF, "Insert PDF pages after this one…", ""}, {gImage, "Insert picture as a new page…", ""}, {gExport, "Export as PDF…", "⌘E"},
+		{gExport, "Export page as PNG…", ""}, {gHelp, "Keyboard shortcuts", "?"}, {gHelp, "Take the tour", ""},
 	}
 	return card(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -968,6 +1251,7 @@ func (a *App) help(gtx C) {
 	a.overlayBackdrop(gtx, true)
 	rows := [][2]string{
 		{"V P H E S B T L G", "Select · Pen · Highlighter · Eraser · Shapes · Fill · Text · Laser · Pan"},
+		{"A", "Select objects: click one, or drag a box around several"},
 		{"Shift + drag (Shapes)", "Perfect square, circle or 45° line"},
 		{"Double-click a shape", "Type a label inside it (moves with the shape)"},
 		{"Select a line/arrow", "Drag the middle dot to bend it, end dots to move ends"},
@@ -979,6 +1263,17 @@ func (a *App) help(gtx C) {
 		{"[   ]", "Thinner / thicker"},
 		{"⌘Z   Shift ⌘Z", "Undo / redo"},
 		{"⌘C  ⌘X  ⌘D", "Copy · cut · duplicate selection"},
+		{"⌘ ← ↑ → ↓", "Add a connected box next to the selected one"},
+		{"⌘G   ⇧⌘G", "Group selection · ungroup"},
+		{"⌘]   ⌘[", "Bring to front · send to back"},
+		{"⇧⌘L", "Lock the selection in place"},
+		{"Z", "Zoom writing window"},
+		{"I", "Eyedropper: pick a colour from the page"},
+		{"⌘K", "Link the selection to a web page or a page here"},
+		{"⌘-click a link", "Open it (or click its link badge)"},
+		{"1 … 8", "Switch to a favourite pen"},
+		{"Shift while rotating", "Snap the turn to 15°"},
+		{"Double-click an arrow", "Write a label on it (it moves with the arrow)"},
 		{"⌘V", "Paste ink, a screenshot/image, or text"},
 		{"⌘A   Del", "Select all on page · delete selection"},
 		{"⌘S   Shift ⌘S   ⌘O   ⌘N", "Save · save as · open · new"},
@@ -1032,6 +1327,9 @@ func (a *App) defaultSummary() string {
 		dp.Style = "image"
 	}
 	size := fmt.Sprintf("%.0f×%.0f mm", dp.W*25.4/72, dp.H*25.4/72)
+	if dp.Infinite {
+		size = "Unlimited"
+	}
 	for _, ps := range document.PaperSizes {
 		if (ps.W == dp.W && ps.H == dp.H) || (ps.W == dp.H && ps.H == dp.W) {
 			size = ps.Name

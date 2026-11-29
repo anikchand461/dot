@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"image/draw"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -172,11 +173,31 @@ type Text struct {
 	// Embedded TrueType font (handwriting fonts) and a key to load it once.
 	FontKey  string
 	FontData []byte
+	// Rot turns the text (radians, clockwise on the page) about Centre.
+	Rot    float32
+	Centre [2]float32
 }
 
 type Image struct {
 	Box  [4]float32 // left, top, right, bottom
 	JPEG []byte
+	Rot  float32 // radians, clockwise on the page, about the box's middle
+}
+
+// turned is m followed by a clockwise turn of rot about (cx, cy), all in
+// PDF space (y up, page height h; cx, cy are top-down page coordinates).
+func turned(m structs.FPDF_FS_MATRIX, rot, cx, cy, h float32) structs.FPDF_FS_MATRIX {
+	if rot == 0 {
+		return m
+	}
+	cy = h - cy
+	phi := -float64(rot) // y points up here
+	cs, sn := float32(math.Cos(phi)), float32(math.Sin(phi))
+	return structs.FPDF_FS_MATRIX{
+		A: cs*m.A - sn*m.B, B: sn*m.A + cs*m.B,
+		C: cs*m.C - sn*m.D, D: sn*m.C + cs*m.D,
+		E: cs*(m.E-cx) - sn*(m.F-cy) + cx, F: sn*(m.E-cx) + cs*(m.F-cy) + cy,
+	}
 }
 
 // Merge writes the final annotated PDF. plain is the notebook rendered by
@@ -319,7 +340,7 @@ func stamp(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, i int, ov Overlay) 
 		}
 		b := im.Box
 		inst.FPDFImageObj_SetMatrix(&requests.FPDFImageObj_SetMatrix{ImageObject: obj.PageObject,
-			Transform: structs.FPDF_FS_MATRIX{A: b[2] - b[0], D: b[3] - b[1], E: b[0], F: h - b[3]}})
+			Transform: turned(structs.FPDF_FS_MATRIX{A: b[2] - b[0], D: b[3] - b[1], E: b[0], F: h - b[3]}, im.Rot, (b[0]+b[2])/2, (b[1]+b[3])/2, h)})
 		if err := insert(obj.PageObject); err != nil {
 			return err
 		}
@@ -361,7 +382,7 @@ func stamp(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, i int, ov Overlay) 
 				dx = t.Offsets[k]
 			}
 			inst.FPDFPageObj_Transform(&requests.FPDFPageObj_Transform{PageObject: obj.PageObject,
-				Transform: structs.FPDF_FS_MATRIX{A: 1, D: 1, E: t.X + dx, F: h - baseline}})
+				Transform: turned(structs.FPDF_FS_MATRIX{A: 1, D: 1, E: t.X + dx, F: h - baseline}, t.Rot, t.Centre[0], t.Centre[1], h)})
 			if err := insert(obj.PageObject); err != nil {
 				return err
 			}

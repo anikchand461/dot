@@ -36,6 +36,8 @@ type xDoc struct {
 type xPage struct {
 	Width      float32  `xml:"width,attr"`
 	Height     float32  `xml:"height,attr"`
+	Infinite   string   `xml:"inkInfinite,attr"`
+	ID         string   `xml:"inkId,attr"`
 	Background xAttrs   `xml:"background"`
 	Layers     []xLayer `xml:"layer"`
 }
@@ -74,7 +76,7 @@ func Load(r io.Reader) (*Document, error) {
 	d := &Document{}
 	pdfFile := "" // Xournal++ names the PDF only on its first PDF page
 	for _, xp := range x.Pages {
-		p := &Page{Width: xp.Width, Height: xp.Height, Background: parseBackground(xp.Background.Attrs)}
+		p := &Page{Width: xp.Width, Height: xp.Height, Background: parseBackground(xp.Background.Attrs), Infinite: xp.Infinite == "1", ID: xp.ID}
 		if b := &p.Background; b.Type == "pdf" {
 			if b.PDFPath != "" {
 				pdfFile = b.PDFPath
@@ -166,6 +168,26 @@ func parseStroke(x xAny) (*Stroke, error) {
 			}
 			for i := 0; i+1 < len(v); i += 2 {
 				s.Ctrl = append(s.Ctrl, f32.Pt(v[i], v[i+1]))
+			}
+		case "inkGroup":
+			s.Group = a.Value
+		case "inkSketch":
+			s.Sketch = a.Value == "1"
+		case "inkRainbow":
+			s.Rainbow = a.Value == "1"
+		case "inkGlitter":
+			s.Glitter = a.Value == "1"
+		case "inkLocked":
+			s.Locked = a.Value == "1"
+		case "inkLink":
+			s.Link = a.Value
+		case "inkCorner":
+			if v, err := strconv.ParseFloat(a.Value, 32); err == nil {
+				s.Corner = float32(v)
+			}
+		case "inkBind":
+			if v, err := strconv.Atoi(a.Value); err == nil {
+				s.Bind = uint8(v) & (BindStart | BindEnd)
 			}
 		case "tool":
 			s.Tool = Tool(a.Value)
@@ -266,7 +288,14 @@ func Encode(w io.Writer, d *Document) error {
 	b.WriteString("<title>Xournal++ document - see https://xournalpp.github.io/</title>\n")
 	lastPDF := ""
 	for _, p := range d.Pages {
-		fmt.Fprintf(b, "<page width=\"%s\" height=\"%s\">\n", num(p.Width), num(p.Height))
+		fmt.Fprintf(b, "<page width=\"%s\" height=\"%s\"", num(p.Width), num(p.Height))
+		if p.Infinite {
+			b.WriteString(` inkInfinite="1"`)
+		}
+		if p.ID != "" {
+			writeAttr(b, "inkId", p.ID)
+		}
+		b.WriteString(">\n")
 		if bg := p.Background; bg.Type == "pdf" && bg.PDFPath != "" {
 			// Attribute order matters to Xournal++; the file is named on
 			// the first page of each run that uses it.
@@ -389,6 +418,28 @@ func writeStroke(b *bufio.Writer, s *Stroke) {
 	if s.Style != "" {
 		writeAttr(b, "style", s.Style)
 	}
+	if s.Group != "" {
+		writeAttr(b, "inkGroup", s.Group)
+	}
+	if s.Sketch {
+		writeAttr(b, "inkSketch", "1")
+	}
+	if s.Rainbow {
+		writeAttr(b, "inkRainbow", "1")
+	}
+	if s.Glitter {
+		writeAttr(b, "inkGlitter", "1")
+	}
+	if s.Locked {
+		writeAttr(b, "inkLocked", "1")
+	}
+	if s.Link != "" {
+		writeAttr(b, "inkLink", s.Link)
+	}
+	if s.Shape == "Rectangle" {
+		writeAttr(b, "inkShape", s.Shape)
+		writeAttr(b, "inkCorner", num(s.Corner))
+	}
 	if s.Shape != "" && len(s.Ctrl) == 3 {
 		writeAttr(b, "inkShape", s.Shape)
 		var c []string
@@ -396,6 +447,9 @@ func writeStroke(b *bufio.Writer, s *Stroke) {
 			c = append(c, num(p.X), num(p.Y))
 		}
 		writeAttr(b, "inkCtrl", strings.Join(c, " "))
+		if s.Bind != 0 {
+			writeAttr(b, "inkBind", strconv.Itoa(int(s.Bind)))
+		}
 	}
 	hasCap := false
 	for _, a := range s.Extra {
@@ -420,3 +474,6 @@ func FormatNum(v float32) string { return num(v) }
 
 // ColorString formats a colour as #rrggbbaa, as .xopp stores it.
 func ColorString(c color.NRGBA) string { return colorString(c) }
+
+// ParseColor reads a "#rrggbb[aa]" colour; ok is false for "" or junk.
+func ParseColor(s string) (color.NRGBA, bool) { return parseColor(s) }

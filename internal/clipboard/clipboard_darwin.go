@@ -15,28 +15,38 @@ static long cb_change(void) { return (long)[[NSPasteboard generalPasteboard] cha
 static void *cb_image(int *len) {
 	@autoreleasepool {
 		NSPasteboard *pb = [NSPasteboard generalPasteboard];
-		NSData *d = [pb dataForType:NSPasteboardTypePNG];
-		if (d == nil) {
-			NSData *tiff = [pb dataForType:NSPasteboardTypeTIFF];
-			if (tiff == nil) {
-				// An image file copied in Finder.
-				NSArray *urls = [pb readObjectsForClasses:@[[NSURL class]]
-					options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-				for (NSURL *u in urls) {
-					NSImage *img = [[NSImage alloc] initWithContentsOfURL:u];
-					if (img != nil) { tiff = [img TIFFRepresentation]; break; }
-				}
-			}
-			if (tiff != nil) {
-				NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:tiff];
-				d = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-			}
+		NSData *d = nil, *tiff = nil;
+		// An image file copied in Finder. Check this first: Finder also puts
+		// the file's icon on the pasteboard as TIFF, which would otherwise
+		// paste a generic document icon instead of the picture.
+		NSArray *urls = [pb readObjectsForClasses:@[[NSURL class]]
+			options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+		for (NSURL *u in urls) {
+			NSImage *img = [[NSImage alloc] initWithContentsOfURL:u];
+			if (img != nil) { tiff = [img TIFFRepresentation]; break; }
+		}
+		if (tiff == nil) {
+			d = [pb dataForType:NSPasteboardTypePNG];
+			if (d == nil) tiff = [pb dataForType:NSPasteboardTypeTIFF];
+		}
+		if (tiff != nil) {
+			NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:tiff];
+			d = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 		}
 		if (d == nil || d.length == 0) return NULL;
 		*len = (int)d.length;
 		void *buf = malloc(d.length);
 		memcpy(buf, d.bytes, d.length);
 		return buf;
+	}
+}
+
+static int cb_set_png(const void *bytes, int len) {
+	@autoreleasepool {
+		NSPasteboard *pb = [NSPasteboard generalPasteboard];
+		[pb clearContents];
+		NSData *d = [NSData dataWithBytes:bytes length:len];
+		return [pb setData:d forType:NSPasteboardTypePNG] ? 1 : 0;
 	}
 }
 
@@ -62,6 +72,13 @@ func readImage() []byte {
 	}
 	defer C.free(p)
 	return C.GoBytes(p, n)
+}
+
+func writeImage(png []byte) bool {
+	if len(png) == 0 {
+		return false
+	}
+	return C.cb_set_png(unsafe.Pointer(&png[0]), C.int(len(png))) == 1
 }
 
 func readText() string {

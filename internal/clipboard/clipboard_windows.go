@@ -129,3 +129,7 @@ func readText() string {
 	u := unsafe.Slice((*uint16)(unsafe.Pointer(&b[0])), len(b)/2)
 	return windows.UTF16ToString(u)
 }
+
+// Writing images to the Windows clipboard isn't supported yet: the app
+// offers Save PNG instead.
+func writeImage([]byte) bool { return false }

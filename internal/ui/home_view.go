@@ -61,7 +61,7 @@ func (a *App) homeView(gtx C) D {
 	cardW := min((avail-(cols-1)*gap)/cols, gtx.Dp(260))
 	rows := (len(shown) + cols - 1) / cols
 
-	head := []layout.Widget{a.homeHeader, a.homeToolbar, a.homeSearch}
+	head := []layout.Widget{a.homeHeader, a.homeToolbar, a.homeTemplates, a.homeSearch}
 	total := len(head) + max(rows, 1) + 1
 	d := material.List(a.th, &h.list).Layout(gtx, total, func(gtx C, i int) D {
 		in := layout.Inset{Left: padDp, Right: padDp}
@@ -130,6 +130,14 @@ func (a *App) homeHeader(gtx C) D {
 				})
 			}),
 			layout.Rigid(func(gtx C) D {
+				if !a.inSplit {
+					return D{}
+				}
+				return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
+					return a.flatButton(gtx, &a.closeSide, gClose, "Close this side", false)
+				})
+			}),
+			layout.Rigid(func(gtx C) D {
 				return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false)
 			}),
 		)
@@ -142,11 +150,19 @@ func (a *App) homeToolbar(gtx C) D {
 	space := func(dp unit.Dp) layout.FlexChild {
 		return layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(dp), 0)} })
 	}
+	// Narrow (a split view's side): keep the main actions, drop the extras.
+	narrow := gtx.Constraints.Max.X < gtx.Dp(860)
+	only := func(show bool, c layout.FlexChild) layout.FlexChild {
+		if show {
+			return c
+		}
+		return layout.Rigid(func(gtx C) D { return D{} })
+	}
 	return layout.Inset{Bottom: 24}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &h.newBtn, gAdd, "New notebook", true) }),
-			space(8),
-			layout.Rigid(a.formatSwitch),
+			only(!narrow, space(8)),
+			only(!narrow, layout.Rigid(a.formatSwitch)),
 			space(16),
 			layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &h.pdfBtn, gPDF, "Annotate PDF", false) }),
 			space(8),
@@ -154,7 +170,7 @@ func (a *App) homeToolbar(gtx C) D {
 				return a.flatButton(gtx, &h.openBtn, iconGlyph(iconsFolder), "Open…", false)
 			}),
 			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-			layout.Rigid(func(gtx C) D {
+			only(!narrow, layout.Rigid(func(gtx C) D {
 				return h.folderBtn.Layout(gtx, func(gtx C) D {
 					col := cMuted
 					if h.folderBtn.Hovered() {
@@ -167,8 +183,8 @@ func (a *App) homeToolbar(gtx C) D {
 					}
 					return l.Layout(gtx)
 				})
-			}),
-			space(14),
+			})),
+			only(!narrow, space(14)),
 			layout.Rigid(func(gtx C) D {
 				return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
 			}),

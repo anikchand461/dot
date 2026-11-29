@@ -41,11 +41,34 @@ type Stroke struct {
 	// rebuilt from these when the curve is bent.
 	Shape string
 	Ctrl  []f32.Point
-	Extra []xml.Attr // unknown attributes (capStyle, ts, fn, ...) kept for round-trip
+	// Bind marks which ends of a line/arrow are stuck to a shape (BindStart,
+	// BindEnd): those ends follow the shape when it moves.
+	Bind uint8
+	// Group ties items that select and move together ("" = none).
+	Group string
+	// Sketch draws the stroke with a wobbly, hand-drawn look.
+	Sketch bool
+	// Rainbow cycles the ink through the spectrum along the stroke,
+	// starting from Color's hue.
+	Rainbow bool
+	// Glitter sprinkles sparkles over the ink, like a glitter gel pen.
+	Glitter bool
+	// Locked items can't be selected, moved, erased or edited.
+	Locked bool
+	// Link makes the stroke clickable: a web address, or "page:<id>".
+	Link string
+	// Corner is a rectangle's corner radius in pt (Shape "Rectangle").
+	Corner float32
+	Extra  []xml.Attr // unknown attributes (capStyle, ts, fn, ...) kept for round-trip
 
 	boundsOK bool
 	bounds   Rect
 }
+
+const (
+	BindStart uint8 = 1 << iota
+	BindEnd
+)
 
 // WidthAt returns the rendered width at point i.
 func (s *Stroke) WidthAt(i int) float32 {
@@ -164,8 +187,14 @@ type Background struct {
 
 type Page struct {
 	Width, Height float32
-	Background    Background
-	Layers        []*Layer
+	// Infinite pages are an unlimited canvas: very large, growing as
+	// content nears an edge, drawn without visible edges, and exported
+	// cropped to their content.
+	Infinite bool
+	// ID names the page for links to it; given when first linked to.
+	ID         string
+	Background Background
+	Layers     []*Layer
 	// Version increments on every change; renderers use it to invalidate caches.
 	Version uint64
 }
@@ -181,7 +210,7 @@ func (p *Page) TopLayer() *Layer {
 }
 
 func (p *Page) Clone() *Page {
-	c := &Page{Width: p.Width, Height: p.Height, Background: p.Background}
+	c := &Page{Width: p.Width, Height: p.Height, Background: p.Background, Infinite: p.Infinite} // a new ID, if linked to
 	c.Background.Raw = append([]xml.Attr(nil), p.Background.Raw...)
 	for _, l := range p.Layers {
 		nl := &Layer{Name: l.Name, Hidden: l.Hidden}

@@ -10,6 +10,10 @@ func Image() []byte { return readImage() }
 // Text returns the clipboard text, or "".
 func Text() string { return readText() }
 
+// SetImage puts PNG bytes on the clipboard (to paste into slides, docs,
+// chats). It reports false where that isn't supported.
+func SetImage(png []byte) bool { return writeImage(png) }
+
 // ChangeCount changes whenever anything is copied system-wide. It tells
 // dot! whether the system clipboard is newer than its own ink copy.
 func ChangeCount() int64 { return changeCount() }

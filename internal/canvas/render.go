@@ -60,7 +60,9 @@ func DrawBackground(ops *op.Ops, p *document.Page) {
 	defer clip.Outline{Path: rectPath(ops, 0, 0, p.Width, p.Height)}.Op().Push(ops).Pop()
 	switch p.Background.Type {
 	case "solid":
-		drawRuling(ops, p)
+		if !p.Infinite { // unlimited pages are ruled where they're seen (drawPageVisible)
+			drawRuling(ops, p.Ruling())
+		}
 	case "pdf":
 		drawPDFBackground(ops, p)
 	case "pixmap":
@@ -101,6 +103,7 @@ func drawText(ops *op.Ops, e *document.RawElement, sh *text.Shaper) {
 	if size <= 0 {
 		size = 12
 	}
+	defer turn(ops, e).Pop()
 	defer op.Affine(f32.AffineId().Offset(f32.Pt(e.Float("x"), e.Float("y")))).Push(ops).Pop()
 	gtx := layout.Context{
 		Ops:         ops,
@@ -117,7 +120,23 @@ func drawText(ops *op.Ops, e *document.RawElement, sh *text.Shaper) {
 		gtx.Constraints.Min.Y = 0
 		lbl.Alignment = text.Middle
 	}
-	lbl.Layout(gtx, sh, GioFont(fam, bold, italic), unit.Sp(size), e.Text(), col)
+	bg, hasBg := document.ParseColor(e.Attr("inkBg"))
+	if !hasBg {
+		lbl.Layout(gtx, sh, GioFont(fam, bold, italic), unit.Sp(size), e.Text(), col)
+		return
+	}
+	// An arrow label sits on paper-coloured ground that hides the line.
+	m = op.Record(ops)
+	d := lbl.Layout(gtx, sh, GioFont(fam, bold, italic), unit.Sp(size), e.Text(), col)
+	txt := m.Stop()
+	paint.FillShape(ops, bg, clip.Outline{Path: rectPath(ops, -3, -1, float32(d.Size.X)+3, float32(d.Size.Y)+1)}.Op())
+	txt.Add(ops)
+}
+
+// turn rotates a text or picture about the middle of its box.
+func turn(ops *op.Ops, e *document.RawElement) op.TransformStack {
+	r := document.RawBox(e)
+	return op.Affine(f32.AffineId().Rotate(r.Min.Add(r.Max).Mul(0.5), document.Rotation(e))).Push(ops)
 }
 
 func rectPath(ops *op.Ops, x0, y0, x1, y1 float32) clip.PathSpec {
@@ -131,8 +150,7 @@ func rectPath(ops *op.Ops, x0, y0, x1, y1 float32) clip.PathSpec {
 	return p.End()
 }
 
-func drawRuling(ops *op.Ops, p *document.Page) {
-	r := p.Ruling()
+func drawRuling(ops *op.Ops, r document.Ruling) {
 	lines := func(segs [][2]f32.Point, col color.NRGBA) {
 		if len(segs) == 0 {
 			return
@@ -174,6 +192,21 @@ func DrawStroke(ops *op.Ops, s *document.Stroke) { drawStroke(ops, s, 0) }
 func drawStroke(ops *op.Ops, s *document.Stroke, minSeg float32) {
 	if s.Fill.A > 0 && len(s.Points) > 2 {
 		fillPoly(ops, s.Points, s.Fill)
+	}
+	if s.Rainbow {
+		for _, seg := range s.RainbowStrokes() {
+			drawStroke(ops, seg, minSeg)
+		}
+		return
+	}
+	if s.Glitter {
+		base := s.Clone()
+		base.Glitter, base.Fill, base.Color = false, color.NRGBA{}, s.GlitterBase()
+		drawStroke(ops, base, minSeg)
+		for _, sp := range s.Sparkles() {
+			fillPoly(ops, sp.Poly, sp.Color)
+		}
+		return
 	}
 	for _, pc := range s.Pieces() {
 		if pc.Dot {
@@ -359,8 +392,12 @@ func drawImage(ops *op.Ops, e *document.RawElement) {
 	if right <= left || bottom <= top || b.Dx() == 0 || b.Dy() == 0 {
 		return
 	}
+	defer turn(ops, e).Pop()
 	sx, sy := (right-left)/float32(b.Dx()), (bottom-top)/float32(b.Dy())
 	defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(sx, sy)).Offset(f32.Pt(left, top))).Push(ops).Pop()
+	if a := document.Opacity(e); a < 255 {
+		defer paint.PushOpacity(ops, float32(a)/255).Pop()
+	}
 	imageMu.Lock()
 	defer imageMu.Unlock()
 	imgOp, ok := imageOps[e]

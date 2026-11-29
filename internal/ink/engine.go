@@ -24,9 +24,17 @@ const (
 	Ballpoint                // nearly constant width
 	Brush                    // very wide dynamic range
 	Calligraphy              // width depends on stroke direction (45° nib)
+	Fineliner                // crisp, perfectly even line
+	Marker                   // thick felt tip, even
+	Signature                // speed-sensitive: slow is bold, fast is fine
+	Rainbow                  // like Fountain, in colours that cycle along the line
+	Glitter                  // a gel pen with sparkles in the ink
 )
 
-var StyleNames = []string{"Fountain", "Ballpoint", "Brush", "Calligraphy"}
+var StyleNames = []string{"Fountain", "Ballpoint", "Brush", "Calligraphy", "Fineliner", "Marker", "Signature", "Rainbow", "Glitter"}
+
+// Even reports whether a style draws one width with no tapered ends.
+func (s Style) Even() bool { return s == Ballpoint || s == Fineliner || s == Marker }
 
 // Config is the user-tunable feel of the pen.
 type Config struct {
@@ -46,6 +54,14 @@ func (s Style) widthRange() (lo, hi float32) {
 		return 0.06, 2.8
 	case Calligraphy:
 		return 0.55, 1.35
+	case Fineliner:
+		return 0.9, 0.9
+	case Marker:
+		return 1.9, 2.3
+	case Signature:
+		return 0.3, 1.7
+	case Glitter:
+		return 1.1, 1.7
 	}
 	return 0.15, 1.9
 }
@@ -72,6 +88,8 @@ type Engine struct {
 	pressure float32   // smoothed pressure
 	real     bool
 	length   float32 // arc length so far
+	speed    float32 // smoothed pt moved per input sample (Signature)
+	lastRaw  f32.Point
 
 	// Incremental spline for the live preview: segments before the last
 	// two input points never change, so they are smoothed once and kept.
@@ -88,12 +106,15 @@ func (e *Engine) Begin(pt f32.Point, pressure float32, real bool) {
 	e.Points, e.Widths = e.Points[:0], e.Widths[:0]
 	e.sPts, e.sWs, e.sDone = e.sPts[:0], e.sWs[:0], 0
 	e.pos, e.pressure, e.real, e.length = pt, pressure, real, 0
+	e.speed, e.lastRaw = 0, pt
 	e.Points = append(e.Points, pt)
 	e.Widths = append(e.Widths, e.width(pressure, f32.Point{}))
 }
 
 // Add feeds the next raw sample. minDist (pt) drops jitter-level moves.
 func (e *Engine) Add(pt f32.Point, pressure float32, minDist float32) {
+	e.speed += (hypot(pt.Sub(e.lastRaw)) - e.speed) * 0.25
+	e.lastRaw = pt
 	alpha := 1 - 0.75*clamp(e.Cfg.Smoothing, 0, 1)
 	e.pos = e.pos.Add(pt.Sub(e.pos).Mul(alpha))
 	beta := float32(0.35)
@@ -116,13 +137,18 @@ func (e *Engine) Add(pt f32.Point, pressure float32, minDist float32) {
 func (e *Engine) width(p float32, dir f32.Point) float32 {
 	lo, hi := e.Style.widthRange()
 	w := e.Base * (lo + (hi-lo)*e.Cfg.Curve(p))
+	if e.Style == Signature {
+		// Speed, not pressure: lingering pools ink, a quick flick is hairline.
+		slow := 1 - clamp(e.speed/5, 0, 1)
+		w = e.Base * (lo + (hi-lo)*slow*slow)
+	}
 	if e.Style == Calligraphy && dir != (f32.Point{}) {
 		// A flat nib held at 45°: thin along the nib, full across it.
 		nib := f32.Pt(float32(math.Sqrt2/2), -float32(math.Sqrt2/2))
 		cross := float32(math.Abs(float64(dir.X*nib.Y - dir.Y*nib.X)))
 		w *= 0.15 + 0.85*cross
 	}
-	if e.Cfg.Taper && e.Style != Ballpoint {
+	if e.Cfg.Taper && !e.Style.Even() {
 		// Start taper over the first 6pt.
 		w *= 0.35 + 0.65*clamp(e.length/6, 0, 1)
 	}
@@ -156,7 +182,7 @@ func (e *Engine) Finish(release f32.Point) ([]f32.Point, []float32) {
 		e.Widths = append(e.Widths, e.Widths[len(e.Widths)-1])
 	}
 	pts, ws := Resample(e.Points, e.Widths, 1.2)
-	if e.Cfg.Taper && e.Style != Ballpoint && !e.real {
+	if e.Cfg.Taper && !e.Style.Even() && !e.real {
 		TaperEnd(pts, ws, 8)
 	}
 	return pts, ws

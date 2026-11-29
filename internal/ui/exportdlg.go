@@ -8,14 +8,19 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"dot/internal/canvas"
 	"dot/internal/document"
 	"dot/internal/export"
 )
@@ -29,6 +34,10 @@ type exportState struct {
 	mode          int
 	from, to      widget.Editor
 	ruling, blank widget.Bool // keep lines & grid; skip blank pages
+	qualities     [3]widget.Clickable
+	quality       export.Quality // kept between exports
+	numbers, date widget.Bool    // a small page number; today's date
+	header        widget.Editor  // text along the top of each page
 	cancel, save  widget.Clickable
 
 	key  string // the choices data (or the build in flight) is for
@@ -52,6 +61,7 @@ func (a *App) exportPDF() {
 			e.SingleLine, e.Submit, e.Filter = true, true, "0123456789"
 		}
 		s.ruling.Value, s.blank.Value = true, false
+		s.header.SingleLine = true
 	}
 	s.from.SetText("1")
 	s.to.SetText(strconv.Itoa(n))
@@ -112,20 +122,60 @@ func (a *App) exportDoc(pages []int) *document.Document {
 	snap := a.doc.Snapshot()
 	d := &document.Document{}
 	for _, i := range pages {
-		p := snap.Pages[i]
+		p := snap.Pages[i].Cropped(36) // unlimited canvases export as what's drawn
 		if !a.exportUI.ruling.Value && p.Background.Type == "solid" {
 			p.Background.Style = document.StylePlain
 		}
 		d.Pages = append(d.Pages, p)
 	}
+	s := &a.exportUI
+	header, date := strings.TrimSpace(s.header.Text()), ""
+	if s.date.Value {
+		date = time.Now().Format("2 Jan 2006")
+	}
+	for i, p := range d.Pages {
+		num := ""
+		if s.numbers.Value {
+			num = strconv.Itoa(i + 1)
+		}
+		decorate(p, header, date, num)
+	}
 	return d
+}
+
+// decorate adds a header (top left), date (top right) and page number
+// (bottom centre) to an export copy of a page, small and grey, on a layer
+// of their own.
+func decorate(p *document.Page, header, date, num string) {
+	if header == "" && date == "" && num == "" {
+		return
+	}
+	col := color.NRGBA{0x80, 0x84, 0x8c, 0xff}
+	if document.IsDark(p.Background.Color) {
+		col = color.NRGBA{0xa0, 0xa4, 0xac, 0xff}
+	}
+	const size, edge = 9, 22
+	var items []document.Item
+	add := func(x, y float32, s string) {
+		items = append(items, document.NewText(f32.Pt(x, y), size, col, s))
+	}
+	if header != "" {
+		add(36, edge-size, header)
+	}
+	if date != "" {
+		add(p.Width-36-canvas.MeasureLine("Sans", size, date), edge-size, date)
+	}
+	if num != "" {
+		add((p.Width-canvas.MeasureLine("Sans", size, num))/2, p.Height-edge, num)
+	}
+	p.Layers = append(p.Layers, &document.Layer{Items: items})
 }
 
 // updateExport starts a background build when the choices changed and
 // none is running (typing a range never queues up builds).
 func (a *App) updateExport(pages []int) {
 	s := &a.exportUI
-	key := fmt.Sprint(pages, s.ruling.Value, a.doc.Edits)
+	key := a.exportKey(pages)
 	if pages == nil || s.busy || key == s.key {
 		return
 	}
@@ -133,7 +183,7 @@ func (a *App) updateExport(pages []int) {
 	d := a.exportDoc(pages)
 	a.async(func() func() {
 		var buf bytes.Buffer
-		err := export.FinalPDF(&buf, d)
+		err := export.FinalPDFQuality(&buf, d, s.quality)
 		return func() {
 			s.busy = false
 			if s.key == key {
@@ -141,6 +191,12 @@ func (a *App) updateExport(pages []int) {
 			}
 		}
 	})
+}
+
+// exportKey identifies the choices a built PDF is for.
+func (a *App) exportKey(pages []int) string {
+	s := &a.exportUI
+	return fmt.Sprint(pages, s.ruling.Value, s.quality, s.numbers.Value, s.date.Value, s.header.Text(), a.doc.Edits)
 }
 
 func (a *App) saveExport() {
@@ -151,9 +207,9 @@ func (a *App) saveExport() {
 		return
 	}
 	data := s.data
-	if s.busy || s.key != fmt.Sprint(pages, s.ruling.Value, a.doc.Edits) || data == nil {
+	if s.busy || s.key != a.exportKey(pages) || data == nil {
 		var buf bytes.Buffer
-		if err := export.FinalPDF(&buf, a.exportDoc(pages)); err != nil {
+		if err := export.FinalPDFQuality(&buf, a.exportDoc(pages), s.quality); err != nil {
 			a.notify("Export failed: " + err.Error())
 			return
 		}
@@ -182,6 +238,11 @@ func (a *App) exportClicks(gtx C) {
 			if i == exportRange {
 				gtx.Execute(key.FocusCmd{Tag: &s.from})
 			}
+		}
+	}
+	for i := range s.qualities {
+		if s.qualities[i].Clicked(gtx) {
+			s.quality = export.Quality(i)
 		}
 	}
 	for _, e := range []*widget.Editor{&s.from, &s.to} {
@@ -259,6 +320,52 @@ func (a *App) exportDialog(gtx C) {
 				layout.Rigid(func(gtx C) D { return a.title(gtx, "OPTIONS") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.ruling, "Page lines, grid & dots") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.blank, "Skip blank pages") }),
+				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.numbers, "Page numbers (small, at the bottom)") }),
+				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.date, "Today's date (top right)") }),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(func(gtx C) D {
+								gtx.Constraints.Min.X = gtx.Dp(64)
+								return a.text(gtx, "Header", cText, 13)
+							}),
+							layout.Flexed(1, func(gtx C) D {
+								m := op.Record(gtx.Ops)
+								dims := layout.Inset{Top: 7, Bottom: 7, Left: 9, Right: 9}.Layout(gtx, func(gtx C) D {
+									gtx.Constraints.Min.X = gtx.Constraints.Max.X
+									ed := material.Editor(a.th, &s.header, "Optional: a title on every page")
+									ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
+									return ed.Layout(gtx)
+								})
+								call := m.Stop()
+								paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(7)).Op(gtx.Ops))
+								call.Add(gtx.Ops)
+								return dims
+							}),
+						)
+					})
+				}),
+				layout.Rigid(func(gtx C) D { return a.title(gtx, "QUALITY") }),
+				layout.Rigid(func(gtx C) D {
+					names := [3]string{"Original", "Balanced", "Small"}
+					var cs []layout.Widget
+					for i := range s.qualities {
+						cs = append(cs, func(gtx C) D {
+							return a.chip(gtx, &s.qualities[i], names[i], s.quality == export.Quality(i))
+						})
+					}
+					return flow(gtx, cs...)
+				}),
+				layout.Rigid(func(gtx C) D {
+					hint := [3]string{
+						"Pictures at full resolution, no quality loss. Largest file.",
+						"Pictures at print quality (150 DPI). Much smaller; looks the same on screen and paper.",
+						"Pictures at screen quality (100 DPI). Smallest, for email and chat; photos get a little soft.",
+					}[s.quality]
+					return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D {
+						return a.text(gtx, hint+" Ink and text always stay sharp.", cMuted, 12)
+					})
+				}),
 				layout.Rigid(func(gtx C) D { return a.title(gtx, "DETAILS") }),
 				layout.Rigid(func(gtx C) D {
 					if pages == nil {
@@ -320,6 +427,11 @@ func (a *App) pagesSummary(pages []int) string {
 
 // paperSummary names the page size ("A4 portrait"), or says they differ.
 func (a *App) paperSummary(pages []int) string {
+	for _, i := range pages {
+		if a.doc.Pages[i].Infinite {
+			return "Unlimited pages fitted to their drawing"
+		}
+	}
 	p := a.doc.Pages[pages[0]]
 	for _, i := range pages[1:] {
 		if q := a.doc.Pages[i]; q.Width != p.Width || q.Height != p.Height {

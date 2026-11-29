@@ -59,6 +59,7 @@ func Thumbnail(p *document.Page, w, h int) (image.Image, error) {
 		}
 		thumbs.win, thumbs.size = win, size
 	}
+	p = p.Cropped(36) // an unlimited page shows just what's drawn on it
 	if b := p.Background; b.Type == "pdf" && b.PDFPath != "" {
 		canvas.RenderPDFNow(b.PDFPath, b.PDFPage, 54)
 	}

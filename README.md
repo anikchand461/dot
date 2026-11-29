@@ -46,8 +46,12 @@ It reads and writes Xournal++ files, so you can switch back and forth: nothing i
 
 |  |  |
 |---|---|
-| ✍️ **Ink that feels like a pen** | Real stylus pressure (macOS, Windows), four pen types (fountain, ballpoint, brush, calligraphy), adjustable sensitivity, stabiliser and tapered ends. Strokes are smoothed into curves *while* you write. |
-| 🔷 **Diagrams, Excalidraw-style** | 11 shapes, fills in any color, dashed/dotted lines, bendable arrows, and text typed *inside* boxes. Draw a rough shape and hold still: it snaps to a clean one. |
+| ✍️ **Ink that feels like a pen** | Real stylus pressure (macOS, Windows) and **nine pen types**: fountain, ballpoint, brush, calligraphy, fineliner, marker, a speed-sensitive *signature* pen, **rainbow** and **glitter**. Adjustable sensitivity, stabiliser and tapered ends; strokes are smoothed into curves *while* you write. Save **favourite pens** in the toolbar (keys 1–8), pick any colour off the page with the **eyedropper**, and write big in the **zoom window** for neat small handwriting. |
+| 🔷 **Diagrams, Excalidraw-style** | 11 shapes, fills, dashed/dotted lines, bendable arrows and text typed *inside* boxes. **Connectors stick to boxes** and follow them; drag a box's **+** to connect it, or ⌘+arrow to grow a flowchart. Label arrows, snap to guides, group, rotate, lock, change opacity, round corners, and switch on a **hand-drawn look**. Draw a rough shape and hold still: it snaps to a clean one. |
+| ♾️ **Unlimited canvas & templates** | Any page can become an **unlimited whiteboard** that grows as you draw. Start notebooks from **templates**: Cornell notes, daily and weekly planners, to-do lists, meeting notes, whiteboard. |
+| 🔗 **Links & stickers** | Link any shape, text or picture to a website or another page (⌘K). The links stay **clickable in exported PDFs**. Keep anything you draw in a **sticker library** to drop into any notebook. |
+| 🪟 **Split view** | Two notebooks side by side in one window (a PDF on one side, your notes on the other), with a draggable divider. |
+| 📤 **Export your way** | PDF with **Original / Balanced / Small** quality (see the file size before you save), page numbers, header and date. PNG of a page, or **copy a selection as a picture**, or save it as **SVG**. |
 | 🔤 **Handwriting fonts** | Shantell Sans (tldraw's font), Caveat, Kalam, Patrick Hand and Indie Flower, plus Sans/Serif/Mono, chosen from a live-preview dropdown. Embedded in exported PDFs. |
 | 📄 **Annotate any PDF** | Write on lecture slides or papers. The export keeps the original pages untouched, so text stays selectable, with your ink drawn on top. |
 | 🖼️ **Paste & crop** | ⌘V a screenshot or image, then resize and crop it on the page. Use any picture as a page background. |
@@ -87,6 +91,40 @@ Both apps were run through the **same automated workload** on the same Mac (Appl
 
 <sub>Method: synthetic mouse input drove both apps; CPU and memory were sampled with <code>ps</code> twice a second. Results vary a little between runs, and Windows/Linux have not been benchmarked yet.</sub>
 
+### Stress test (v0.5.0)
+
+dot! 0.5 on an Apple M1 (8 GB) with a deliberately heavy notebook: **50 pages, 20,000 handwritten strokes (2.4 million points) and five 3000×2000 photos**, a 60 MB file.
+
+**The running app**, sampled once a second for 30 s:
+
+| Phase | CPU | Memory |
+|---|---:|---:|
+| Opening (first ~3 s) | ~1 core | peak 532 MB |
+| Idle, notebook open | **0.0 %** | **72–132 MB** |
+| Typical frame | 1.5–7 ms | |
+| First paint of a dense page (once) | ~220 ms | |
+
+**Benchmarks** (`go test -bench`):
+
+| What | Time |
+|---|---:|
+| One pen sample while writing | **1.2 µs** |
+| Redraw, nothing changed (heavy notebook) | **0.03 ms** |
+| Redraw just after a new stroke | **0.9 ms** |
+| Dragging a box with 6 stuck arrows (30 boxes, 60 arrows) | **0.04 ms** |
+| Full frame including the GPU, dense page | 9.9 ms |
+| Draw 100 strokes: normal / rainbow / hand-drawn / glitter | 1.1 / 2.7 / 2.8 / 10.5 ms |
+
+| File task (runs in the background) | Time | Size |
+|---|---:|---:|
+| Save / open `.xopp` | 1.3 s / 2.0 s | 60 MB |
+| Export PDF · Original | 7.3 s | 73 MB |
+| Export PDF · Balanced (photos at 150 DPI) | 4.9 s | **18 MB** |
+| PNG of a page (3×) | 0.6 s | 1.7 MB |
+| Selection → SVG / PNG (100 strokes) | 0.015 s / 0.14 s | |
+
+The heavy notebook's data plus its drawing caches take about **58 MB** of memory; most of the opening peak is decoding the photos.
+
 ### Features
 
 | | Xournal++ | dot! |
@@ -102,6 +140,16 @@ Both apps were run through the **same automated workload** on the same Mac (Appl
 | Paste screenshots, crop images | Paste & insert | ✅ paste & crop |
 | Home page with previews, search, rename, Trash | – | ✅ |
 | Picture as page background | Image backgrounds | ✅ with soften & default |
+| Connectors that stick to shapes, flowchart + handles | – | ✅ |
+| Unlimited canvas | – | ✅ |
+| Templates (Cornell, planners, to-do, meeting notes) | Paper styles | ✅ |
+| Links to web pages or pages, clickable in PDF | – | ✅ |
+| Rotate, group, lock, opacity, front/back | Partial | ✅ |
+| Zoom writing window | – | ✅ |
+| Split view (two notebooks in one window) | – | ✅ |
+| Sticker library, pen favourites, eyedropper | – | ✅ |
+| PDF export quality, page numbers, header & date | – | ✅ |
+| Export a selection as PNG / SVG | – | ✅ |
 | Layers panel | ✅ | not yet |
 | LaTeX formulas, audio recording, Lua plugins | ✅ | – |
 
@@ -119,8 +167,10 @@ Get the latest version from the **[website](https://dot-docs-brown.vercel.app/#d
 | macOS · Intel | [`dot-macos-intel.dmg`](https://github.com/anikchand461/dot/releases/latest/download/dot-macos-intel.dmg) |
 | Windows · x64 | [`dot.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot.exe) |
 | Windows · ARM64 | [`dot-arm64.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot-arm64.exe) |
-| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-amd64.tar.gz) |
-| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-arm64.tar.gz) |
+| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.4.0/dot-linux-amd64.tar.gz) (v0.4.0) |
+| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.4.0/dot-linux-arm64.tar.gz) (v0.4.0) |
+
+Linux builds of 0.5 are coming; until then the 0.4 version above works, or build it yourself (below).
 
 - **macOS:** open the `.dmg` and drag dot! to Applications. The app isn't notarized by Apple yet, so if macOS says it can't be opened, run `xattr -dr com.apple.quarantine /Applications/dot.app` once.
 - **Windows:** just run the `.exe`. If SmartScreen appears, click *More info → Run anyway*.
@@ -158,10 +208,19 @@ go run ./cmd/dot ~/notes/lecture.xopp   # opens a notebook (also .dott or .pdf)
 | Key | Action |
 |---|---|
 | **V P H E S B T L G** | Select · Pen · Highlighter · Eraser · Shapes · Fill · Text · Laser · Pan |
+| **A** | Select objects: click one, or drag a box around several |
 | **Space** (hold) | Pan with any tool |
 | **[ ]** | Thinner / thicker |
 | **⌘Z / ⇧⌘Z** | Undo / redo |
 | **⌘C ⌘X ⌘V ⌘D** | Copy · cut · paste (ink, images or text) · duplicate |
+| **⌘← ⌘↑ ⌘→ ⌘↓** | Add a connected box next to the selected box (flowcharts) |
+| **⌘G ⇧⌘G** | Group the selection · ungroup |
+| **⌘] ⌘[** | Bring the selection to front · send it to back |
+| **⇧⌘L** | Lock the selection in place (unlock from the Select panel) |
+| **Z** | Zoom writing window |
+| **I** | Eyedropper: pick a colour from the page |
+| **⌘K** | Link the selection to a web page or a page of the notebook (clickable in exported PDFs) |
+| **1 … 8** | Switch to a favourite pen |
 | **⌘S / ⇧⌘S / ⌘O / ⌘N** | Save · save as · open · new notebook |
 | **⇧⌘N** | New window |
 | **⌘E** | Export PDF |
@@ -173,6 +232,9 @@ On Windows and Linux use **Ctrl** instead of ⌘.
 
 A few habits that help:
 - **Draw and hold** at the end of a stroke to snap it into a clean line, rectangle, triangle or circle.
+- **Select a box** and drag one of its **+** handles to another box to connect them; click a **+** for a connected copy.
+- **Double-click an arrow** to write a label on it. Drag the round knob at a selection's bottom-right to **rotate** it.
+- The menu has **Take the tour** to see the guided tour again.
 - **Double-click a shape** to type a label inside it.
 - **Select an arrow** and drag its middle dot to bend it.
 - **Scroll past the last page** to add a new one.
@@ -222,9 +284,12 @@ Run the tests with `go test ./...`. They cover ink, shape recognition, file roun
 ## Roadmap
 
 - Layers panel
-- Infinite canvas
+- Linux builds of 0.5
 - Opening a notebook by double-clicking it in Finder while dot! is running
-- Lower memory use: cache fewer off-screen pages, run memory cleanup more often
+- Lower memory when opening big notebooks: decode photos only when first shown
+- Faster glitter ink (keep its sparkles instead of recomputing them)
+- Faster PDF export of big notebooks (build pages in parallel)
+- Smaller "Small" PDFs for ink-heavy notebooks (simplify strokes)
 - Benchmarks on Windows and Linux
 
 ---

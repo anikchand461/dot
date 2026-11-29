@@ -85,29 +85,108 @@ func ItemBounds(it Item) (Rect, bool) {
 	case *Stroke:
 		return it.Bounds(), len(it.Points) > 0
 	case *RawElement:
-		switch it.Name {
-		case "image", "teximage":
-			r := Rect{f32.Pt(it.Float("left"), it.Float("top")), f32.Pt(it.Float("right"), it.Float("bottom"))}
-			return r, r.Max.X > r.Min.X
-		case "text":
-			size := it.Float("size")
-			lines := strings.Split(it.Text(), "\n")
-			longest := 0
-			for _, l := range lines {
-				longest = max(longest, len([]rune(l)))
-			}
-			p := f32.Pt(it.Float("x"), it.Float("y"))
-			if w := it.Float("inkWidth"); w > 0 { // wrapped label: estimate wrapped lines
-				n := 0
-				for _, l := range lines {
-					n += max(1, int(math.Ceil(float64(float32(len([]rune(l)))*size*0.56/w))))
-				}
-				return Rect{p, p.Add(f32.Pt(w, float32(n)*size*1.2))}, true
-			}
-			return Rect{p, p.Add(f32.Pt(float32(max(longest, 1))*size*0.56, float32(len(lines))*size*1.25))}, true
+		r, ok := rawBox(it)
+		if !ok {
+			return r, false
 		}
+		if rot := Rotation(it); rot != 0 { // a turned box: the box around its corners
+			m := f32.AffineId().Rotate(r.Min.Add(r.Max).Mul(0.5), rot)
+			ps := []f32.Point{m.Transform(r.Min), m.Transform(r.Max), m.Transform(f32.Pt(r.Min.X, r.Max.Y)), m.Transform(f32.Pt(r.Max.X, r.Min.Y))}
+			r = Rect{ps[0], ps[0]}
+			for _, p := range ps[1:] {
+				r.Min = f32.Pt(min(r.Min.X, p.X), min(r.Min.Y, p.Y))
+				r.Max = f32.Pt(max(r.Max.X, p.X), max(r.Max.Y, p.Y))
+			}
+		}
+		return r, true
 	}
 	return Rect{}, false
+}
+
+// Rotation is a text's or picture's turn in radians (clockwise on the
+// page) about the middle of its box.
+func Rotation(e *RawElement) float32 { return e.Float("inkRot") }
+
+// RawBox is a text's or picture's box before any rotation.
+func RawBox(e *RawElement) Rect {
+	r, _ := rawBox(e)
+	return r
+}
+
+func rawBox(it *RawElement) (Rect, bool) {
+	switch it.Name {
+	case "image", "teximage":
+		r := Rect{f32.Pt(it.Float("left"), it.Float("top")), f32.Pt(it.Float("right"), it.Float("bottom"))}
+		return r, r.Max.X > r.Min.X
+	case "text":
+		size := it.Float("size")
+		lines := strings.Split(it.Text(), "\n")
+		longest := 0
+		for _, l := range lines {
+			longest = max(longest, len([]rune(l)))
+		}
+		p := f32.Pt(it.Float("x"), it.Float("y"))
+		if w := it.Float("inkWidth"); w > 0 { // wrapped label: estimate wrapped lines
+			n := 0
+			for _, l := range lines {
+				n += max(1, int(math.Ceil(float64(float32(len([]rune(l)))*size*0.56/w))))
+			}
+			return Rect{p, p.Add(f32.Pt(w, float32(n)*size*1.2))}, true
+		}
+		return Rect{p, p.Add(f32.Pt(float32(max(longest, 1))*size*0.56, float32(len(lines))*size*1.25))}, true
+	}
+	return Rect{}, false
+}
+
+// Turned returns a copy of it transformed by m, a move/scale that also
+// turns things by rot radians. Strokes are simply transformed; texts and
+// pictures keep an upright box (moved and scaled about its middle) and
+// add rot to their rotation. A turned rectangle is just a shape now
+// (its corners can't be re-rounded).
+func Turned(it Item, m f32.Affine2D, s, rot float32) Item {
+	switch it := it.(type) {
+	case *Stroke:
+		n := Transformed(it, m, s).(*Stroke)
+		if rot != 0 && n.Shape == "Rectangle" {
+			n.Shape, n.Corner = "", 0
+		}
+		return n
+	case *RawElement:
+		b, ok := rawBox(it)
+		if !ok || rot == 0 {
+			return Transformed(it, m, s)
+		}
+		c := it.Clone()
+		if img := it.Image(); img != nil {
+			c.imgOnce.Do(func() { c.img = img })
+		}
+		mid := m.Transform(b.Min.Add(b.Max).Mul(0.5))
+		half := b.Max.Sub(b.Min).Mul(s / 2)
+		switch c.Name {
+		case "text":
+			p := mid.Sub(half)
+			c.SetAttr("x", num(p.X))
+			c.SetAttr("y", num(p.Y))
+			c.SetAttr("size", num(c.Float("size")*s))
+			if w := c.Float("inkWidth"); w > 0 {
+				c.SetAttr("inkWidth", num(w*s))
+			}
+		default:
+			c.SetAttr("left", num(mid.X-half.X))
+			c.SetAttr("top", num(mid.Y-half.Y))
+			c.SetAttr("right", num(mid.X+half.X))
+			c.SetAttr("bottom", num(mid.Y+half.Y))
+		}
+		r := float64(Rotation(it) + rot)
+		r = math.Remainder(r, 2*math.Pi)
+		if math.Abs(r) < 1e-4 {
+			c.DelAttr("inkRot")
+		} else {
+			c.SetAttr("inkRot", num(float32(r)))
+		}
+		return c
+	}
+	return it
 }
 
 // Transformed returns a copy of it moved/scaled by m; widths and font
@@ -120,6 +199,7 @@ func Transformed(it Item, m f32.Affine2D, s float32) Item {
 			c.Points[i] = m.Transform(p)
 		}
 		c.Width *= s
+		c.Corner *= s
 		for i := range c.Widths {
 			c.Widths[i] *= s
 		}
@@ -156,13 +236,114 @@ func Transformed(it Item, m f32.Affine2D, s float32) Item {
 	return it
 }
 
+// GroupOf is the group an item belongs to, or "".
+func GroupOf(it Item) string {
+	switch it := it.(type) {
+	case *Stroke:
+		return it.Group
+	case *RawElement:
+		return it.Attr("inkGroup")
+	}
+	return ""
+}
+
+// Grouped returns a copy of it in group g ("" takes it out of its group).
+func Grouped(it Item, g string) Item {
+	switch it := it.(type) {
+	case *Stroke:
+		n := it.Clone()
+		n.Group = g
+		return n
+	case *RawElement:
+		n := it.Clone()
+		if img := it.Image(); img != nil {
+			n.imgOnce.Do(func() { n.img = img })
+		}
+		if g == "" {
+			n.DelAttr("inkGroup")
+		} else {
+			n.SetAttr("inkGroup", g)
+		}
+		return n
+	}
+	return it
+}
+
+// DelAttr removes an attribute.
+func (r *RawElement) DelAttr(name string) {
+	for i, a := range r.Attrs {
+		if a.Name.Local == name {
+			r.Attrs = append(r.Attrs[:i:i], r.Attrs[i+1:]...)
+			return
+		}
+	}
+}
+
+// Faded returns a copy of it at opacity a (0–255): ink and text through
+// their colour's alpha (a fill keeps its own transparency relative to
+// the outline), images through an inkOpacity attribute. Highlighters are
+// already see-through and stay as they are.
+func Faded(it Item, a uint8) Item {
+	switch it := it.(type) {
+	case *Stroke:
+		if it.Tool == ToolHighlighter || it.Color.A == a {
+			return it
+		}
+		n := it.Clone()
+		if n.Fill.A > 0 && n.Color.A > 0 {
+			n.Fill.A = uint8(max(1, min(255, int(n.Fill.A)*int(a)/int(n.Color.A))))
+		}
+		n.Color.A = a
+		return n
+	case *RawElement:
+		n := it.Clone()
+		switch it.Name {
+		case "text":
+			c := it.Color()
+			c.A = a
+			n.SetAttr("color", colorString(c))
+		case "image":
+			if img := it.Image(); img != nil {
+				n.imgOnce.Do(func() { n.img = img })
+			}
+			if a == 255 {
+				n.DelAttr("inkOpacity")
+			} else {
+				n.SetAttr("inkOpacity", num(float32(a)/255))
+			}
+		default:
+			return it
+		}
+		return n
+	}
+	return it
+}
+
+// Opacity is an item's opacity, 0–255.
+func Opacity(it Item) uint8 {
+	switch it := it.(type) {
+	case *Stroke:
+		return it.Color.A
+	case *RawElement:
+		switch it.Name {
+		case "text":
+			return it.Color().A
+		case "image":
+			if v := it.Attr("inkOpacity"); v != "" {
+				return uint8(max(0, min(1, it.Float("inkOpacity"))) * 255)
+			}
+		}
+	}
+	return 255
+}
+
 // Recolored returns a copy of it in colour c (highlighters keep their alpha).
 func Recolored(it Item, c color.NRGBA) Item {
 	switch it := it.(type) {
 	case *Stroke:
 		n := it.Clone()
 		c.A = it.Color.A
-		n.Color = c
+		n.Color, n.Rainbow = c, false // a chosen colour replaces the rainbow
 		return n
 	case *RawElement:
 		if it.Name == "text" {
@@ -185,6 +366,9 @@ type Piece struct {
 // Dash lengths scale with the line width so patterns look right at any
 // thickness. Solid strokes return themselves as one piece.
 func (s *Stroke) Pieces() []Piece {
+	if s.Sketch && (s.Style == "" || s.Style == "plain") && len(s.Points) > 1 {
+		return s.sketchPieces()
+	}
 	// Arrowheads stay solid on dashed/dotted arrows: pattern only the body.
 	if s.Style != "" && len(s.Ctrl) == 3 && (s.Shape == "Arrow" || s.Shape == "Double arrow") {
 		const body = 33 // points in an editable curve's body (ink.Curve)

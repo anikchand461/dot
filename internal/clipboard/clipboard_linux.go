@@ -3,6 +3,7 @@
 package clipboard
 
 import (
+	"bytes"
 	"crypto/sha1"
 	"os/exec"
 	"strings"
@@ -72,4 +73,21 @@ func changeCount() int64 {
 		n = n<<8 | int64(b)
 	}
 	return n
+}
+
+// writeImage hands the PNG to wl-copy (Wayland) or xclip (X11), which
+// keep running in the background to serve pastes.
+func writeImage(png []byte) bool {
+	for _, c := range [][]string{{"wl-copy", "--type", "image/png"}, {"xclip", "-selection", "clipboard", "-t", "image/png", "-i"}} {
+		if _, err := exec.LookPath(c[0]); err != nil {
+			continue
+		}
+		cmd := exec.Command(c[0], c[1:]...)
+		cmd.Stdin = bytes.NewReader(png)
+		if cmd.Start() == nil {
+			go cmd.Wait()
+			return true
+		}
+	}
+	return false
 }

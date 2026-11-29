@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"strings"
 
 	"gioui.org/f32"
@@ -20,8 +21,11 @@ import (
 // PDF writes every page as vector graphics: strokes stay sharp at any
 // zoom and print resolution. The PDF is self-contained (base-14
 // Helvetica, embedded images), so it opens in any viewer.
-func PDF(w io.Writer, d *document.Document) error {
-	pw := &pdfWriter{w: bufio.NewWriter(w)}
+func PDF(w io.Writer, d *document.Document) error { return PDFQuality(w, d, Original) }
+
+// PDFQuality is PDF with pictures stored at quality q.
+func PDFQuality(w io.Writer, d *document.Document, q Quality) error {
+	pw := &pdfWriter{w: bufio.NewWriter(w), q: q}
 	pw.raw("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
 
 	catalog, pages := pw.reserve(), pw.reserve()
@@ -54,8 +58,13 @@ func PDF(w io.Writer, d *document.Document) error {
 		}
 	}
 
+	// Page objects are numbered up front so links can point at any page.
+	pids := make([]int, len(d.Pages))
+	for i := range d.Pages {
+		pids[i] = pw.reserve()
+	}
 	var kids []string
-	for _, p := range d.Pages {
+	for pi, p := range d.Pages {
 		res := &resources{alpha: map[uint8]string{}}
 		content := pw.pageContent(p, res)
 		cid := pw.stream(content, "")
@@ -66,9 +75,9 @@ func PDF(w io.Writer, d *document.Document) error {
 		for a, name := range res.alpha {
 			fmt.Fprintf(&gs, " /%s << /Type /ExtGState /ca %.3f /CA %.3f >>", name, float64(a)/255, float64(a)/255)
 		}
-		pid := pw.reserve()
-		pw.obj(pid, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %s %s] /Contents %d 0 R /Resources << /Font <<%s >> /XObject <<%s >> /ExtGState <<%s >> >> >>",
-			pages, f(p.Width), f(p.Height), cid, fonts.String(), xobj.String(), gs.String()))
+		pid := pids[pi]
+		pw.obj(pid, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %s %s] /Contents %d 0 R /Resources << /Font <<%s >> /XObject <<%s >> /ExtGState <<%s >> >>%s >>",
+			pages, f(p.Width), f(p.Height), cid, fonts.String(), xobj.String(), gs.String(), linkAnnots(p, d.Pages, pids)))
 		kids = append(kids, fmt.Sprintf("%d 0 R", pid))
 	}
 	pw.obj(pages, fmt.Sprintf("<< /Type /Pages /Count %d /Kids [%s] >>", len(kids), strings.Join(kids, " ")))
@@ -82,6 +91,7 @@ type resources struct {
 }
 
 type pdfWriter struct {
+	q         Quality
 	handFonts map[string]string // "Family|bold" -> resource name
 	w         *bufio.Writer
 	n         int
@@ -118,6 +128,16 @@ func (pw *pdfWriter) stream(data []byte, dict string) int {
 	pw.offsets[id-1] = pw.n
 	pw.raw(fmt.Sprintf("%d 0 obj\n<< /Length %d /Filter /FlateDecode%s >>\nstream\n", id, z.Len(), dict))
 	pw.raw(z.String())
+	pw.raw("\nendstream\nendobj\n")
+	return id
+}
+
+// jpegStream writes JPEG data as an image stream (already compressed).
+func (pw *pdfWriter) jpegStream(data []byte, dict string) int {
+	id := pw.reserve()
+	pw.offsets[id-1] = pw.n
+	pw.raw(fmt.Sprintf("%d 0 obj\n<< /Length %d /Filter /DCTDecode%s >>\nstream\n", id, len(data), dict))
+	pw.raw(string(data))
 	pw.raw("\nendstream\nendobj\n")
 	return id
 }
@@ -159,7 +179,7 @@ func (pw *pdfWriter) pageContent(p *document.Page, res *resources) []byte {
 		if img, err := canvas.LoadBackgroundImage(bg.ImagePath); err == nil {
 			// Cover the page (as on screen), clipped to it, then soften.
 			x, y, dw, dh := canvas.CoverRect(img.Bounds().Dx(), img.Bounds().Dy(), p.Width, p.Height)
-			name := pw.imageXObject(img, res)
+			name := pw.imageXObject(img, res, dw, dh)
 			fmt.Fprintf(&b, "q 0 0 %s %s re W n %s 0 0 %s %s %s cm /%s Do Q\n",
 				f(p.Width), f(p.Height), f(dw), f(-dh), f(x), f(y+dh), name)
 		}
@@ -202,7 +222,7 @@ func (pw *pdfWriter) pageContent(p *document.Page, res *resources) []byte {
 			case *document.RawElement:
 				switch it.Name {
 				case "text":
-					pw.textOps(&b, it)
+					pw.textOps(&b, it, res)
 				case "image":
 					pw.imageOps(&b, it, res)
 				}
@@ -210,6 +230,19 @@ func (pw *pdfWriter) pageContent(p *document.Page, res *resources) []byte {
 		}
 	}
 	return b.Bytes()
+}
+
+// turnPDF rotates what follows (a text or picture) about its box's middle.
+func turnPDF(b *bytes.Buffer, e *document.RawElement) {
+	rot := float64(document.Rotation(e))
+	if rot == 0 {
+		return
+	}
+	r := document.RawBox(e)
+	c := r.Min.Add(r.Max).Mul(0.5)
+	cs, sn := float32(math.Cos(rot)), float32(math.Sin(rot))
+	fmt.Fprintf(b, "1 0 0 1 %s %s cm %s %s %s %s 0 0 cm 1 0 0 1 %s %s cm\n",
+		f(c.X), f(c.Y), f(cs), f(sn), f(-sn), f(cs), f(-c.X), f(-c.Y))
 }
 
 func alphaState(b *bytes.Buffer, a uint8, res *resources) {
@@ -244,6 +277,29 @@ func strokePath(b *bytes.Buffer, s *document.Stroke, res *resources) {
 			fmt.Fprintf(b, " %s %s l", f(p.X), f(p.Y))
 		}
 		b.WriteString(" h f\nQ\n")
+	}
+	if s.Rainbow {
+		for _, seg := range s.RainbowStrokes() {
+			strokePath(b, seg, res)
+		}
+		return
+	}
+	if s.Glitter {
+		base := s.Clone()
+		base.Glitter, base.Fill, base.Color = false, color.NRGBA{}, s.GlitterBase()
+		strokePath(b, base, res)
+		for _, sp := range s.Sparkles() {
+			b.WriteString("q\n")
+			if sp.Color.A < 255 {
+				alphaState(b, sp.Color.A, res)
+			}
+			fmt.Fprintf(b, "%s rg %s %s m", rgb(sp.Color), f(sp.Poly[0].X), f(sp.Poly[0].Y))
+			for _, p := range sp.Poly[1:] {
+				fmt.Fprintf(b, " %s %s l", f(p.X), f(p.Y))
+			}
+			b.WriteString(" h f\nQ\n")
+		}
+		return
 	}
 	b.WriteString("q\n")
 	if s.Color.A < 255 {
@@ -280,12 +336,27 @@ func circlePath(b *bytes.Buffer, c f32.Point, r float32) {
 	fmt.Fprintf(b, "%s %s %s %s %s %s c h\n", f(c.X+kr), f(c.Y+r), f(c.X+r), f(c.Y+kr), f(c.X+r), f(c.Y))
 }
 
-func (pw *pdfWriter) textOps(b *bytes.Buffer, e *document.RawElement) {
+func (pw *pdfWriter) textOps(b *bytes.Buffer, e *document.RawElement, rs *resources) {
 	size := e.Float("size")
 	if size <= 0 {
 		size = 12
 	}
 	x, y := e.Float("x"), e.Float("y")
+	b.WriteString("q\n")
+	defer b.WriteString("Q\n")
+	turnPDF(b, e)
+	if bg := e.Attr("inkBg"); bg != "" { // an arrow label: paper behind it hides the line
+		c, _ := document.ParseColor(bg)
+		var w float32
+		lines := textLines(e, size)
+		for _, ln := range lines {
+			w = max(w, canvas.MeasureLine(e.Attr("font"), size, ln.text))
+		}
+		fmt.Fprintf(b, "%s rg %s %s %s %s re f\n", rgb(c), f(x-3), f(y-1), f(w+6), f(float32(len(lines))*size*1.15+2))
+	}
+	if a := e.Color().A; a < 255 {
+		alphaState(b, a, rs)
+	}
 	res := fmt.Sprintf("F%d", fontIndex(e.Attr("font")))
 	if fam, bold, _ := canvas.ParseFont(e.Attr("font")); canvas.IsHandwriting(fam) {
 		if n, ok := pw.handFonts[handKey(fam, bold)]; ok {
@@ -340,6 +411,59 @@ func textLines(e *document.RawElement, size float32) []textLine {
 
 // pdfString escapes s for a WinAnsi literal string; characters outside
 // Latin-1 become '?'.
+// linkAnnots makes every linked item on p a clickable area in the PDF:
+// web links open the address, page links jump to that page (if it was
+// exported too). It returns the page's /Annots entry, or "".
+func linkAnnots(p *document.Page, pages []*document.Page, pids []int) string {
+	var b strings.Builder
+	for _, l := range p.Layers {
+		if l.Hidden {
+			continue
+		}
+		for _, it := range l.Items {
+			link := document.LinkOf(it)
+			r, ok := document.ItemBounds(it)
+			if link == "" || !ok {
+				continue
+			}
+			var action string
+			if document.IsPageLink(link) {
+				i := document.LinkedPage(pages, link)
+				if i < 0 {
+					continue
+				}
+				action = fmt.Sprintf("/Dest [%d 0 R /XYZ 0 %s null]", pids[i], f(pages[i].Height))
+			} else {
+				action = "/A << /S /URI /URI (" + uriString(link) + ") >>"
+			}
+			fmt.Fprintf(&b, " << /Type /Annot /Subtype /Link /Rect [%s %s %s %s] /Border [0 0 0] %s >>",
+				f(r.Min.X), f(p.Height-r.Max.Y), f(r.Max.X), f(p.Height-r.Min.Y), action)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return " /Annots [" + b.String() + " ]"
+}
+
+// uriString writes a URI as a PDF string: ASCII, with non-ASCII bytes
+// percent-encoded and the string delimiters escaped.
+func uriString(s string) string {
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '(' || c == ')' || c == '\\':
+			out.WriteByte('\\')
+			out.WriteByte(c)
+		case c < 33 || c > 126:
+			fmt.Fprintf(&out, "%%%02X", c)
+		default:
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}
+
 func pdfString(s string) string {
 	var out strings.Builder
 	for _, r := range s {
@@ -369,14 +493,20 @@ func (pw *pdfWriter) imageOps(b *bytes.Buffer, e *document.RawElement, res *reso
 	if r <= l || btm <= t {
 		return
 	}
-	name := pw.imageXObject(img, res)
+	name := pw.imageXObject(img, res, r-l, btm-t)
+	b.WriteString("q\n")
+	turnPDF(b, e)
+	if a := document.Opacity(e); a < 255 {
+		alphaState(b, a, res)
+	}
 	// Unit square -> image box; v=1 is the image's top row.
-	fmt.Fprintf(b, "q %s 0 0 %s %s %s cm /%s Do Q\n", f(r-l), f(-(btm - t)), f(l), f(btm), name)
+	fmt.Fprintf(b, "%s 0 0 %s %s %s cm /%s Do Q\n", f(r-l), f(-(btm - t)), f(l), f(btm), name)
 }
 
-// imageXObject embeds img (with an alpha mask when needed) and returns its
-// resource name.
-func (pw *pdfWriter) imageXObject(img image.Image, res *resources) string {
+// imageXObject embeds img, drawn w × h pt, (with an alpha mask when
+// needed) at the export quality, and returns its resource name.
+func (pw *pdfWriter) imageXObject(img image.Image, res *resources, w, h float32) string {
+	img = pw.q.fit(img, w, h)
 	bounds := img.Bounds()
 	rgbData := make([]byte, 0, bounds.Dx()*bounds.Dy()*3)
 	alpha := make([]byte, 0, bounds.Dx()*bounds.Dy())
@@ -395,7 +525,12 @@ func (pw *pdfWriter) imageXObject(img image.Image, res *resources) string {
 		sid := pw.stream(alpha, dims+" /ColorSpace /DeviceGray")
 		smask = fmt.Sprintf(" /SMask %d 0 R", sid)
 	}
-	id := pw.stream(rgbData, dims+" /ColorSpace /DeviceRGB"+smask)
+	var id int
+	if pw.q == Original {
+		id = pw.stream(rgbData, dims+" /ColorSpace /DeviceRGB"+smask)
+	} else {
+		id = pw.jpegStream(opaqueJPEG(img, pw.q.jpegQuality()), dims+" /ColorSpace /DeviceRGB"+smask)
+	}
 	if res.images == nil {
 		res.images = map[string]int{}
 	}

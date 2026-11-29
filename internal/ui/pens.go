@@ -17,20 +17,26 @@ import (
 	"dot/internal/ink"
 )
 
-// penCards shows the four pen types as cards: a drawing of the pen's tip
-// and a handwriting sample written by that pen with the current settings.
+// penCards shows the pen types as cards, two to a row: a drawing of the
+// pen's tip and a handwriting sample written by that pen with the
+// current settings.
 func (a *App) penCards(gtx C) D {
 	gap := gtx.Dp(8)
 	w := (gtx.Constraints.Max.X - gap) / 2
 	var rows []layout.FlexChild
-	for r := 0; r < 2; r++ {
+	for r := 0; r < (len(ink.StyleNames)+1)/2; r++ {
 		r := r
 		rows = append(rows, layout.Rigid(func(gtx C) D {
 			return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{}.Layout(gtx,
 					layout.Rigid(func(gtx C) D { return a.penCard(gtx, ink.Style(r*2), w) }),
 					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gap, 0)} }),
-					layout.Rigid(func(gtx C) D { return a.penCard(gtx, ink.Style(r*2+1), w) }),
+					layout.Rigid(func(gtx C) D {
+						if r*2+1 >= len(ink.StyleNames) {
+							return D{}
+						}
+						return a.penCard(gtx, ink.Style(r*2+1), w)
+					}),
 				)
 			})
 		}))
@@ -96,8 +102,10 @@ func (a *App) penCard(gtx C, st ink.Style, w int) D {
 }
 
 var (
-	styleTitle = map[ink.Style]string{ink.Fountain: "Fountain", ink.Ballpoint: "Ballpoint", ink.Brush: "Brush", ink.Calligraphy: "Calligraphy"}
-	styleHint  = map[ink.Style]string{ink.Fountain: "Thin ↔ thick", ink.Ballpoint: "Even line", ink.Brush: "Bold & soft", ink.Calligraphy: "Flat nib"}
+	styleTitle = map[ink.Style]string{ink.Fountain: "Fountain", ink.Ballpoint: "Ballpoint", ink.Brush: "Brush", ink.Calligraphy: "Calligraphy",
+		ink.Fineliner: "Fineliner", ink.Marker: "Marker", ink.Signature: "Signature", ink.Rainbow: "Rainbow", ink.Glitter: "Glitter"}
+	styleHint = map[ink.Style]string{ink.Fountain: "Thin ↔ thick", ink.Ballpoint: "Even line", ink.Brush: "Bold & soft", ink.Calligraphy: "Flat nib",
+		ink.Fineliner: "Crisp & fine", ink.Marker: "Thick felt tip", ink.Signature: "Slow = bold", ink.Rainbow: "Every colour", ink.Glitter: "Sparkly gel"}
 )
 
 // writeSample writes cursive loops ("ℓℓℓℓ") with natural pressure:
@@ -131,7 +139,7 @@ func (a *App) writeSample(gtx C, st ink.Style, size image.Point, col color.NRGBA
 	}
 	pts, ws := e.Finish(pt(n))
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s))).Push(gtx.Ops)
-	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: e.Base, Points: pts, Widths: ws})
+	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: e.Base, Points: pts, Widths: ws, Rainbow: st == ink.Rainbow, Glitter: st == ink.Glitter})
 	t.Pop()
 }
 
@@ -224,5 +232,40 @@ func drawTip(gtx C, st ink.Style, size int, inkCol color.NRGBA) {
 		dot(goldDark, P(0.5, 0.67), 0.025)
 		line(goldDark, 0.012, P(0.5, 0.69), P(0.5, 0.93))
 		line(inkCol, 0.04, P(0.42, 0.955), P(0.58, 0.955))
+	case ink.Fineliner:
+		// Plastic cone and a long, thin metal-sleeved tip.
+		poly(penGrip, P(0.35, 0.40), P(0.65, 0.40), P(0.56, 0.72), P(0.44, 0.72))
+		poly(silver, P(0.475, 0.72), P(0.525, 0.72), P(0.515, 0.92), P(0.485, 0.92))
+		dot(inkCol, P(0.5, 0.94), 0.02)
+	case ink.Marker:
+		// Wide cap end and a fat, rounded felt tip in the ink colour.
+		poly(penGrip, P(0.33, 0.40), P(0.67, 0.40), P(0.64, 0.62), P(0.36, 0.62))
+		poly(inkCol, P(0.40, 0.62), P(0.60, 0.62), P(0.58, 0.86), P(0.42, 0.86))
+		dot(inkCol, P(0.5, 0.86), 0.08)
+	case ink.Rainbow:
+		// A fountain nib striped in rainbow colours.
+		poly(penGrip, P(0.35, 0.40), P(0.65, 0.40), P(0.62, 0.55), P(0.38, 0.55))
+		bands := []color.NRGBA{{0xff, 0x45, 0x45, 0xff}, {0xff, 0xa5, 0x2c, 0xff}, {0xff, 0xe0, 0x3a, 0xff}, {0x3c, 0xd0, 0x5a, 0xff}, {0x3a, 0x8b, 0xff, 0xff}, {0xa0, 0x5c, 0xff, 0xff}}
+		for i, c := range bands {
+			y0, y1 := 0.55+float32(i)*0.065, 0.55+float32(i+1)*0.065
+			x0, x1 := 0.38+float32(i)*0.019, 0.62-float32(i)*0.019
+			poly(c, P(x0, y0), P(x1, y0), P(x1-0.019, y1), P(x0+0.019, y1))
+		}
+		dot(bands[5], P(0.5, 0.95), 0.03)
+	case ink.Glitter:
+		// A gel pen: clear barrel tip full of sparkly ink.
+		poly(silverDim, P(0.35, 0.40), P(0.65, 0.40), P(0.63, 0.50), P(0.37, 0.50))
+		poly(inkCol, P(0.39, 0.50), P(0.61, 0.50), P(0.53, 0.90), P(0.47, 0.90))
+		white := color.NRGBA{0xff, 0xff, 0xff, 0xff}
+		for _, q := range []f32.Point{P(0.45, 0.56), P(0.55, 0.62), P(0.48, 0.70), P(0.52, 0.80)} {
+			dot(white, q, 0.018)
+		}
+		dot(inkCol, P(0.5, 0.93), 0.03)
+	case ink.Signature:
+		// A slim rollerball: silver band, fine needle tip.
+		poly(silver, P(0.35, 0.40), P(0.65, 0.40), P(0.65, 0.46), P(0.35, 0.46))
+		poly(penBody, P(0.35, 0.46), P(0.65, 0.46), P(0.55, 0.80), P(0.45, 0.80))
+		poly(silver, P(0.46, 0.80), P(0.54, 0.80), P(0.51, 0.93), P(0.49, 0.93))
+		dot(inkCol, P(0.5, 0.945), 0.018)
 	}
 }

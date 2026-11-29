@@ -31,9 +31,11 @@ type Settings struct {
 	LineStyle        string
 	FillColor        [4]uint8
 	ShowPages        bool
-	Recent           []string
-	RecentColors     [][4]uint8
-	DefaultPage      PageTemplate
+	// Sketch draws new shapes with a hand-drawn look.
+	Sketch       bool
+	Recent       []string
+	RecentColors [][4]uint8
+	DefaultPage  PageTemplate
 	// SaveDir is where untitled notebooks and PDF notes are saved;
 	// empty means ~/Documents/dot.
 	SaveDir string
@@ -41,6 +43,16 @@ type Settings struct {
 	NewFormat string
 	// TourDone is set once the first-run tour is finished or skipped.
 	TourDone bool
+	// PenFavs are saved pen setups, one tap (or key 1–8) away.
+	PenFavs []PenFav
+}
+
+// PenFav is a saved pen: which tool, its type, colour and thickness.
+type PenFav struct {
+	Highlighter bool
+	Style       int
+	Color       [4]uint8
+	Width       float32
 }
 
 // PageTemplate is the page new notebooks start with. Zero means A4 lined white.
@@ -51,6 +63,8 @@ type PageTemplate struct {
 	// Image backgrounds: the picture and how much it is softened.
 	ImagePath string
 	Soften    float32
+	// Infinite: new notebooks start as an unlimited canvas.
+	Infinite bool
 }
 
 func Default() Settings {
@@ -60,6 +74,15 @@ func Default() Settings {
 		HighlighterColor: [4]uint8{0xff, 0xe0, 0x00, 0x7f}, HighlighterWidth: 8.5,
 		EraserRadius: 6, ShapeKind: 3, TextSize: 14, ShowPages: false,
 	}
+}
+
+// StickerDir is where the sticker library is kept.
+func StickerDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "dot", "stickers"), nil
 }
 
 func path() (string, error) {

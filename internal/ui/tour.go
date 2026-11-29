@@ -30,7 +30,7 @@ type tourState struct {
 	step, tool       int // tool: the one lit up on the "Your tools" step
 	skip, back, next widget.Clickable
 	// Where the controls were last drawn.
-	dock, style, menu, actions, zoom image.Rectangle
+	dock, style, favs, menu, actions, zoom image.Rectangle
 	// Animation: what is on screen now, easing towards the step's targets.
 	start, stepAt, last       time.Time
 	holeMin, holeMax, cardPos f32.Point
@@ -44,21 +44,25 @@ type tourStep struct {
 }
 
 var tourSteps = []tourStep{
-	{"Welcome to dot!", "A quick look around — it takes half a minute. The page stays live: go ahead and scribble while we look.", nil, false},
+	{"Welcome to dot!", "A quick look around — it takes a minute. The page stays live: go ahead and scribble while we look.", nil, false},
 	{"Your tools", "Each has a key. Tap the active tool again for its options.",
 		func(a *App) image.Rectangle { return a.tourUI.dock }, true},
-	{"Colour & thickness", "Pick colours, pen width, pen type and pressure feel here. [ and ] make the line thinner or thicker.",
+	{"Colour & thickness", "Colours, pen width, pen type (fountain, marker, signature, rainbow, glitter…) and pressure feel. The dropper picks a colour off the page (I). [ and ] make the line thinner or thicker.",
 		func(a *App) image.Rectangle { return a.tourUI.style }, false},
-	{"Undo, pages & setup", "Undo and redo, the pages panel, page size and paper, and every shortcut. This corner hides until you move the pointer near it.",
+	{"Favourite pens", "Holding a pen you like? Press ☆ to keep it here, one click away. Keys 1–8 switch between favourites.",
+		func(a *App) image.Rectangle { return a.tourUI.favs }, false},
+	{"Diagrams", "Draw boxes with Shapes, then select one: drag a + on its side to connect it to another box (arrows stay stuck as boxes move), or click + for a connected copy. Double-click an arrow to label it.", nil, false},
+	{"Select anything", "Select to get its bar: link it (⌘K, clickable in PDFs), lock it, bring to front or send back, change opacity, save it as a sticker or export it as PNG/SVG. Drag the round knob at the bottom-right corner to rotate.", nil, false},
+	{"Undo, pages & more", "Undo and redo, pages, page setup (paper, size, ∞ unlimited canvas), the zoom writing window (Z), your stickers, split view for a second notebook beside this one, and every shortcut. This corner hides until you move the pointer near it.",
 		func(a *App) image.Rectangle { return a.tourUI.actions }, false},
-	{"Menu", "Your notebooks, new, open, annotate a PDF, insert images and export. Notebooks save themselves every few seconds.",
+	{"Menu", "Your notebooks, new, open, annotate a PDF, insert pictures or PDF pages, and export (PDF with page numbers and quality options, or PNG). Notebooks save themselves every few seconds.",
 		func(a *App) image.Rectangle { return a.tourUI.menu }, false},
 	{"Zoom & pressure", "Pinch or ⌘-scroll to zoom, two fingers to move around. With a pen tablet, pressure is picked up automatically.",
 		func(a *App) image.Rectangle { return a.tourUI.zoom }, false},
-	{"You're set", "Draw and hold still to snap a shape. Press F for focus mode and ? for all shortcuts. Happy writing!", nil, false},
+	{"You're set", "Draw and hold still to snap a shape. Home has templates — planners, Cornell notes, a whiteboard. Press F for focus mode and ? for all shortcuts. Happy writing!", nil, false},
 }
 
-var tourTools = [...][2]string{{"Select", "V"}, {"Pen", "P"}, {"Highlighter", "H"}, {"Eraser", "E"},
+var tourTools = [...][2]string{{"Lasso select", "V"}, {"Select objects (drag a box)", "A"}, {"Pen", "P"}, {"Highlighter", "H"}, {"Eraser", "E"},
 	{"Shapes", "S"}, {"Fill", "B"}, {"Text", "T"}, {"Laser pointer", "L"}, {"Pan", "G"}}
 
 const tourToolEvery = 1100 * time.Millisecond
@@ -66,7 +70,7 @@ const tourToolEvery = 1100 * time.Millisecond
 // startTour begins the tour the first time a notebook is shown. Another
 // window may have finished it meanwhile, so the saved settings decide.
 func (a *App) startTour() {
-	if a.cfg.TourDone || a.tourUI.on {
+	if a.cfg.TourDone || a.tourUI.on || a.isPane {
 		return
 	}
 	if settings.Load().TourDone {
@@ -76,6 +80,13 @@ func (a *App) startTour() {
 	a.tourUI.on = true
 	a.tourGo(0)
 	a.showMenu, a.showHelp, a.showStyle = false, false, false
+}
+
+// replayTour shows the tour again from the start (menu → Take the tour).
+func (a *App) replayTour() {
+	a.home = false
+	a.showMenu, a.showHelp, a.showStyle = false, false, false
+	a.tourUI = tourState{on: true}
 }
 
 // endTour closes the tour and remembers never to show it again.

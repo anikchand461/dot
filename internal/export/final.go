@@ -19,14 +19,18 @@ import (
 // FinalPDF exports the notebook. Pages annotating a PDF keep the original
 // page (its text stays selectable) with the ink drawn on top as PDF
 // vectors; other pages are written by dot!'s own vector writer.
-func FinalPDF(w io.Writer, d *document.Document) error {
+func FinalPDF(w io.Writer, d *document.Document) error { return FinalPDFQuality(w, d, Original) }
+
+// FinalPDFQuality is FinalPDF with pictures stored at quality q. Pages of
+// an imported PDF are copied as they are.
+func FinalPDFQuality(w io.Writer, d *document.Document, q Quality) error {
 	var sources []pdf.Source
 	var overlays []pdf.Overlay
 	hasPDF := false
 	for _, p := range d.Pages {
 		if b := p.Background; b.Type == "pdf" && b.PDFPath != "" {
 			sources = append(sources, pdf.Source{Path: b.PDFPath, Page: b.PDFPage})
-			overlays = append(overlays, overlay(p))
+			overlays = append(overlays, overlay(p, q))
 			hasPDF = true
 		} else {
 			sources = append(sources, pdf.Source{})
@@ -34,16 +38,16 @@ func FinalPDF(w io.Writer, d *document.Document) error {
 		}
 	}
 	if !hasPDF {
-		return PDF(w, d)
+		return PDFQuality(w, d, q)
 	}
 	var plain bytes.Buffer
-	if err := PDF(&plain, d); err != nil {
+	if err := PDFQuality(&plain, d, q); err != nil {
 		return err
 	}
 	return pdf.Merge(w, plain.Bytes(), sources, overlays)
 }
 
-func overlay(p *document.Page) pdf.Overlay {
+func overlay(p *document.Page, q Quality) pdf.Overlay {
 	var ov pdf.Overlay
 	for _, l := range p.Layers {
 		if l.Hidden {
@@ -71,8 +75,10 @@ func overlay(p *document.Page) pdf.Overlay {
 					if size <= 0 {
 						size = 12
 					}
+					rb := document.RawBox(it)
 					t := pdf.Text{X: it.Float("x"), Y: it.Float("y"), Size: size,
-						Font: base14[fontIndex(it.Attr("font"))], Color: it.Color()}
+						Font: base14[fontIndex(it.Attr("font"))], Color: it.Color(),
+						Rot: document.Rotation(it), Centre: [2]float32{(rb.Min.X + rb.Max.X) / 2, (rb.Min.Y + rb.Max.Y) / 2}}
 					if fam, bold, _ := canvas.ParseFont(it.Attr("font")); canvas.IsHandwriting(fam) {
 						t.FontKey, t.FontData = handKey(fam, bold), canvas.FontFile(fam, bold)
 					}
@@ -82,9 +88,11 @@ func overlay(p *document.Page) pdf.Overlay {
 					ov.Texts = append(ov.Texts, t)
 				case "image":
 					if img := it.Image(); img != nil {
+						box := [4]float32{it.Float("left"), it.Float("top"), it.Float("right"), it.Float("bottom")}
 						ov.Images = append(ov.Images, pdf.Image{
-							Box:  [4]float32{it.Float("left"), it.Float("top"), it.Float("right"), it.Float("bottom")},
-							JPEG: toJPEG(img),
+							Box:  box,
+							JPEG: toJPEG(q.fit(img, box[2]-box[0], box[3]-box[1]), q.jpegQuality()),
+							Rot:  document.Rotation(it),
 						})
 					}
 				}
@@ -166,11 +174,11 @@ func (o *outliner) CubeTo(c0, c1, to f32.Point) {
 func (o *outliner) Close() {}
 
 // toJPEG flattens transparency onto white (JPEG has no alpha).
-func toJPEG(img image.Image) []byte {
+func toJPEG(img image.Image, quality int) []byte {
 	rgb := image.NewRGBA(img.Bounds())
 	draw.Draw(rgb, rgb.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
 	draw.Draw(rgb, rgb.Bounds(), img, img.Bounds().Min, draw.Over)
 	var buf bytes.Buffer
-	jpeg.Encode(&buf, rgb, &jpeg.Options{Quality: 92})
+	jpeg.Encode(&buf, rgb, &jpeg.Options{Quality: quality})
 	return buf.Bytes()
 }
