@@ -187,6 +187,7 @@ func (a *App) loadThumbs(gen int64, todo []*noteInfo) {
 
 func (a *App) homeClicks(gtx C) {
 	h := &a.homeUI
+	a.templateClicks(gtx)
 	if h.newBtn.Clicked(gtx) {
 		a.setDocument(newFromDefaults(a.cfg), "")
 		a.home = false

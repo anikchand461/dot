@@ -131,6 +131,9 @@ type Canvas struct {
 	TextFont   string // "Sans", "Serif", "Mono"
 	TextBold   bool
 	TextItalic bool
+	// SelectBox makes the Select tool drag out a rectangle (like most
+	// apps) instead of a free-hand lasso.
+	SelectBox bool
 	// SnapShapes turns a stroke into a clean shape when the pen is held
 	// still at the end ("draw and hold").
 	SnapShapes bool
@@ -148,6 +151,10 @@ type Canvas struct {
 	overAt     time.Time // last scroll that pushed past the end
 	addCenter  f32.Point // screen px of the + under the last page
 	addRadius  float32   // 0 while it is off screen
+
+	// SharedWindow is set when another canvas shares the window (split
+	// view): trackpad pinches then go to whichever is under the pointer.
+	SharedWindow bool
 
 	// Zoom is dp per pt; 1 shows an A4 page 595dp wide.
 	Zoom float32
@@ -185,6 +192,14 @@ type Canvas struct {
 	sel   *selection
 	crop  *cropState
 	bend  *bendState
+	conn  *connState
+	// guides: snap lines shown while moving; restyle: a slider drag.
+	guides  []guide
+	restyle *restyleState
+	// Sketch draws new shapes hand-drawn.
+	Sketch bool
+	// hot: shapes a connector being drawn will stick to (start, end).
+	hot [2]*document.Stroke
 
 	lastTap   time.Duration
 	lastTapAt f32.Point
@@ -194,8 +209,18 @@ type Canvas struct {
 	editing  *textEdit
 	editRect image.Rectangle
 
-	skip      map[document.Item]bool
-	clipboard []document.Item
+	skip map[document.Item]bool
+	// grown: page version an unlimited page was last checked for room at;
+	// centreOn: a spot to bring to the middle of the view next frame.
+	grown    map[*document.Page]uint64
+	centreOn *pagePoint
+	onPick   func(color.NRGBA) // the eyedropper is waiting for a tap
+	zoom     *zoomWin          // the zoom writing window, when open
+	lockHint *lockHint         // a tapped locked item, offered for unlocking
+	badges   []badge           // link badges drawn this frame, for clicks
+	// OnOpenLink opens a web link (page links are followed here).
+	OnOpenLink func(link string)
+	clipboard  []document.Item
 
 	caches map[*document.Page]*pageCache
 	frame  uint64
@@ -241,6 +266,8 @@ const (
 	gLasso
 	gMove
 	gScale
+	gConnect
+	gRotate
 )
 
 func New(doc *document.Document, hist *document.History, in *input.Provider, th *material.Theme) *Canvas {
@@ -260,6 +287,7 @@ func New(doc *document.Document, hist *document.History, in *input.Provider, th 
 		Zoom:             1.25,
 		caches:           map[*document.Page]*pageCache{},
 		skip:             map[document.Item]bool{},
+		grown:            map[*document.Page]uint64{},
 	}
 	c.editor.Submit = false
 	return c
@@ -272,6 +300,10 @@ func (c *Canvas) SetDocument(d *document.Document) {
 	c.pan = f32.Point{}
 	clear(c.caches)
 	clear(c.skip)
+	clear(c.grown)
+	if len(d.Pages) > 0 && d.Pages[0].Infinite { // open an unlimited canvas on its content
+		c.CentreOn(d.Pages[0], unlimitedHome(d.Pages[0]))
+	}
 	ResetImageCache()
 	resetRasters()
 }
@@ -355,21 +387,25 @@ func (c *Canvas) animate(gtx layout.Context) {
 			c.pan.Y, c.scrolling = c.panTarget, false
 		}
 	}
-	// Trackpad pinch and two-finger double tap (smart zoom).
-	z, smart := c.Input.TakeGestures()
-	at := c.center()
-	if c.hovering {
-		at = c.hover
-	}
-	if z != 1 {
-		c.zooming = false
-		c.zoomAt(at, z)
-	}
-	if smart > 0 {
-		if fit := c.fitZoom(); c.Zoom > fit*1.15 || c.Zoom < fit*0.85 {
-			c.animateZoom(fit, at)
-		} else {
-			c.animateZoom(fit*2, at)
+	// Trackpad pinch and two-finger double tap (smart zoom). They come
+	// from the window, not the pointer: when two canvases share a window
+	// (split view), only the one under the pointer takes them.
+	if !c.SharedWindow || c.hovering {
+		z, smart := c.Input.TakeGestures()
+		at := c.center()
+		if c.hovering {
+			at = c.hover
+		}
+		if z != 1 {
+			c.zooming = false
+			c.zoomAt(at, z)
+		}
+		if smart > 0 {
+			if fit := c.fitZoom(); c.Zoom > fit*1.15 || c.Zoom < fit*0.85 {
+				c.animateZoom(fit, at)
+			} else {
+				c.animateZoom(fit*2, at)
+			}
 		}
 	}
 	if c.zooming || c.scrolling {
@@ -488,6 +524,12 @@ func union(a, b document.Rect) document.Rect {
 func (c *Canvas) drawPageVisible(ops *op.Ops, p *document.Page, view document.Rect) {
 	pc := c.syncPage(p)
 	pc.bgCall.Add(ops)
+	if p.Infinite && p.Background.Type == "solid" {
+		// Rule just the part in view; zoomed far out it's too fine to see.
+		if w, h := min(view.Max.X, p.Width)-max(view.Min.X, 0), min(view.Max.Y, p.Height)-max(view.Min.Y, 0); w*h < 4e6 {
+			drawRuling(ops, p.RulingIn(view))
+		}
+	}
 	cl := clip.Outline{Path: rectPath(ops, 0, 0, p.Width, p.Height)}.Op().Push(ops)
 	for _, ch := range pc.chunks {
 		b := ch.bounds.Expand(4)
@@ -607,8 +649,10 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 	c.updateTransform(gtx)
 	c.handleEvents(gtx)
 	c.checkHold(gtx)
+	c.growUnlimited()
 	c.layoutPages() // events may have added pages (the + under the last one)
 	c.updateTransform(gtx)
+	c.applyCentre(gtx)
 
 	defer clip.Rect{Max: c.view}.Push(gtx.Ops).Pop()
 	paint.Fill(gtx.Ops, DeskColor)
@@ -628,16 +672,18 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 			continue // virtualised: off-screen pages cost nothing
 		}
 		visible = append(visible, p)
-		r := gtx.Dp(3)
-		sh := clip.UniformRRect(image.Rect(int(x0)-1, int(y0)+2, int(x1)+1, int(y1)+5), r).Op(gtx.Ops)
-		paint.FillShape(gtx.Ops, shadowColor, sh)
+		if !p.Infinite { // an unlimited canvas has no sheet edge to shade
+			r := gtx.Dp(3)
+			sh := clip.UniformRRect(image.Rect(int(x0)-1, int(y0)+2, int(x1)+1, int(y1)+5), r).Op(gtx.Ops)
+			paint.FillShape(gtx.Ops, shadowColor, sh)
+		}
 
 		t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(c.scale, c.scale)).Offset(f32.Pt(x0, y0))).Push(gtx.Ops)
 		// The part of this page on screen, in page pt.
 		view := document.Rect{Min: f32.Pt(-x0/c.scale, -y0/c.scale),
 			Max: f32.Pt((float32(c.view.X)-x0)/c.scale, (float32(c.view.Y)-y0)/c.scale)}
 		drawn := false
-		if c.scale < rasterBelow && len(c.skip) == 0 {
+		if c.scale < rasterBelow && len(c.skip) == 0 && !p.Infinite {
 			if img, sz, ok, retry := c.pageRaster(p, c.scale); ok {
 				k := p.Width / float32(sz.X) // picture px -> page pt
 				it := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k))).Push(gtx.Ops)
@@ -660,7 +706,12 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 	}
 	c.drawAddPage(gtx)
 	c.drawSelectionChrome(gtx)
+	c.drawSproutHandles(gtx)
+	c.drawBadges(gtx, visible)
+	c.drawLockHint(gtx)
 	c.drawCrop(gtx)
+	c.layoutZoom(gtx)
+	c.drawPickPreview(gtx)
 
 	if c.Tool == Eraser && c.hovering {
 		var path clip.Path
@@ -690,6 +741,10 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 
 func (c *Canvas) cursor() pointer.Cursor {
 	switch {
+	case c.onPick != nil:
+		return pointer.CursorCrosshair
+	case c.hovering && c.linkAt(c.hover) != "":
+		return pointer.CursorPointer
 	case c.gesture == gPan:
 		return pointer.CursorGrabbing
 	case c.gesture == gNone && c.hovering && c.overAddButton(c.hover):
@@ -703,6 +758,12 @@ func (c *Canvas) cursor() pointer.Cursor {
 	case c.Tool == Fill:
 		return pointer.CursorPointer
 	case c.Tool == Select:
+		if c.hovering && c.rotHandleAt(c.hover) {
+			return pointer.CursorGrab
+		}
+		if _, ok := c.sproutHandleAt(c.hover); ok && c.hovering {
+			return pointer.CursorPointer
+		}
 		if c.sel != nil && c.hovering {
 			if _, ok := c.handleAt(c.hover); ok {
 				return pointer.CursorNorthWestResize
@@ -727,8 +788,25 @@ func (c *Canvas) drawOverlay(gtx layout.Context, p *document.Page) {
 	}
 	if c.bend != nil && c.gPage == p {
 		DrawStroke(gtx.Ops, c.bend.cur)
+		if c.bend.label != nil {
+			DrawItem(gtx.Ops, carried(c.bend.label, c.bend.old, c.bend.cur))
+		}
 	}
-	if c.gesture == gLasso && c.gPage == p && len(c.lasso) > 1 {
+	c.drawHot(gtx, p)
+	if c.gesture == gLasso && c.gPage == p && c.SelectBox && len(c.lasso) == 4 {
+		var path clip.Path
+		path.Begin(gtx.Ops)
+		path.MoveTo(c.lasso[0])
+		for _, q := range c.lasso[1:] {
+			path.LineTo(q)
+		}
+		path.Close()
+		box := path.End()
+		fill := Accent
+		fill.A = 0x22
+		paint.FillShape(gtx.Ops, fill, clip.Outline{Path: box}.Op())
+		paint.FillShape(gtx.Ops, Accent, clip.Stroke{Path: box, Width: 1.5 / c.scale}.Op())
+	} else if c.gesture == gLasso && c.gPage == p && len(c.lasso) > 1 {
 		var path clip.Path
 		path.Begin(gtx.Ops)
 		path.MoveTo(c.lasso[0])
@@ -744,6 +822,14 @@ func (c *Canvas) drawOverlay(gtx layout.Context, p *document.Page) {
 			DrawItem(gtx.Ops, si.item)
 		}
 		t.Pop()
+		for _, f := range c.sel.followers {
+			n := c.sel.followed(f)
+			DrawStroke(gtx.Ops, n)
+			if f.label != nil {
+				DrawItem(gtx.Ops, carried(f.label, f.old, n))
+			}
+		}
+		c.drawGuides(gtx, p)
 	}
 }
 
@@ -762,6 +848,9 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 		if !ok {
 			continue
 		}
+		if !c.zoomEvent(&e) {
+			continue
+		}
 		c.hover, c.hovering = e.Position, e.Kind != pointer.Leave
 		switch e.Kind {
 		case pointer.Scroll:
@@ -778,6 +867,15 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 		case pointer.Press:
 			if c.editing != nil {
 				c.commitText()
+			}
+			if c.followLink(e) {
+				c.gesture = gNone
+				continue
+			}
+			if c.onPick != nil { // the eyedropper takes this tap, whatever the tool
+				c.pick(e.Position)
+				c.gesture = gNone
+				continue
 			}
 			// Fingers, the secondary/middle buttons, space and the hand
 			// tool pan; the pen/primary button uses the active tool.
@@ -808,13 +906,19 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 				c.gesture = gNone
 				continue
 			}
+			var wrote *document.Stroke
+			if c.gesture == gInk {
+				wrote = c.live
+			}
 			c.drag(gtx, e)
 			c.release(gtx, e)
+			c.zoomRelease(wrote)
 		case pointer.Cancel:
 			if c.gesture != gPan {
 				c.release(gtx, e)
 			}
 			c.gesture = gNone
+			c.zoomRelease(nil)
 		}
 	}
 }

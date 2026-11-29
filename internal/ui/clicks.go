@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 	"strconv"
 
@@ -13,19 +14,87 @@ import (
 
 var toolOrder = []canvas.Tool{canvas.Select, canvas.Pen, canvas.Highlighter, canvas.Eraser, canvas.Shape, canvas.Fill, canvas.Text, canvas.Laser, canvas.Hand}
 
+// styleSelection applies the selection's style sliders and toggle, and
+// otherwise keeps them showing the selection's current style. A slider
+// drag previews live and becomes one undo step when let go.
+func (a *App) styleSelection(gtx C) {
+	cv := a.cv
+	if a.sketchB.Update(gtx) {
+		cv.Sketch = a.sketchB.Value
+	} else {
+		a.sketchB.Value = cv.Sketch
+	}
+	st, ok := cv.SelectionStyle()
+	if !ok {
+		return
+	}
+	switch {
+	case a.selW.Update(gtx):
+		cv.SetSelectionWidth(logMap(a.selW.Value, 0.2, 12), a.selW.Dragging())
+	case a.selRound.Update(gtx):
+		cv.SetSelectionCorners(a.selRound.Value, a.selRound.Dragging())
+	case a.selOpacity.Update(gtx):
+		cv.SetSelectionOpacity(uint8(0.1*255+a.selOpacity.Value*0.9*255), a.selOpacity.Dragging())
+	case a.barOpacity.Update(gtx):
+		cv.SetSelectionOpacity(uint8(0.1*255+a.barOpacity.Value*0.9*255), a.barOpacity.Dragging())
+	case a.selSketchB.Update(gtx):
+		cv.SetSelectionSketch(a.selSketchB.Value)
+	default:
+		if !a.selW.Dragging() && !a.selRound.Dragging() && !a.selOpacity.Dragging() && !a.barOpacity.Dragging() {
+			cv.CommitRestyle()
+			a.selW.Value = logUnmap(st.Width, 0.2, 12)
+			a.selRound.Value = st.Corner
+			a.selOpacity.Value = (float32(st.Opacity)/255 - 0.1) / 0.9
+			a.barOpacity.Value = a.selOpacity.Value
+			a.selSketchB.Value = st.Sketch
+		}
+	}
+}
+
+// startEyedropper closes the panel and waits for a tap on the page; the
+// colour found there goes where a palette colour would (pen, highlighter,
+// text, or the selection).
+func (a *App) startEyedropper() {
+	a.showStyle = false
+	a.cv.StartPick(func(c color.NRGBA) {
+		a.applyToolColor(c, true)
+		a.notify(fmt.Sprintf("Picked #%02X%02X%02X", c.R, c.G, c.B))
+	})
+}
+
+// pickArrow switches to the arrow (object select) tool: drag a box.
+func (a *App) pickArrow() {
+	a.cv.SetTool(canvas.Select)
+	a.arrowSel, a.cv.SelectBox = true, true
+}
+
+// toolActive reports whether t's dock button is the current tool. The
+// lasso and the arrow are both the Select tool.
+func (a *App) toolActive(t canvas.Tool) bool {
+	return a.cv.Tool == t && !(t == canvas.Select && a.arrowSel)
+}
+
 // handleClicks applies every button press for this frame before layout.
 func (a *App) handleClicks(gtx C) {
 	cv := a.cv
 	for i := range a.tools {
 		if a.tools[i].Clicked(gtx) {
 			t := toolOrder[i]
-			if cv.Tool == t {
+			if a.toolActive(t) {
 				a.showStyle = !a.showStyle // tap the active tool for its options
 			} else {
 				cv.SetTool(t)
+				a.arrowSel, cv.SelectBox = false, false
 				// Shapes and Fill need a choice first: show their panel.
 				a.showStyle = t == canvas.Shape || t == canvas.Fill
 			}
+		}
+	}
+	if a.arrowBtn.Clicked(gtx) {
+		if a.arrowSel && cv.Tool == canvas.Select {
+			a.showStyle = !a.showStyle
+		} else {
+			a.pickArrow()
 		}
 	}
 	if a.styleBtn.Clicked(gtx) {
@@ -51,6 +120,7 @@ func (a *App) handleClicks(gtx C) {
 	}
 	if a.setupBtn.Clicked(gtx) {
 		a.showSetup = !a.showSetup
+		a.stickerUI.on = false
 	}
 	if a.helpBtn.Clicked(gtx) {
 		a.showHelp = !a.showHelp
@@ -58,7 +128,7 @@ func (a *App) handleClicks(gtx C) {
 
 	// Menu.
 	actions := []func(){a.goHome, a.newNotebook, func() { a.newWindow("") }, a.doOpen, a.choosePDF, func() { a.doSave(false, false) }, func() { a.doSave(true, false) },
-		a.insertImageFile, a.exportPDF, a.exportPNG, func() { a.showHelp = true }}
+		a.insertImageFile, a.insertPDFPages, a.insertImagePage, a.exportPDF, a.exportPNG, func() { a.showHelp = true }, a.replayTour}
 	for i := range a.menuItems {
 		if a.menuItems[i].Clicked(gtx) {
 			a.showMenu = false
@@ -235,6 +305,79 @@ func (a *App) handleClicks(gtx C) {
 	if a.selDup.Clicked(gtx) {
 		cv.DuplicateSelection()
 	}
+	if a.dropper.Clicked(gtx) {
+		a.startEyedropper()
+	}
+	a.favClicks(gtx)
+	a.stickerClicks(gtx)
+	if a.stickersBtn.Clicked(gtx) {
+		a.stickerUI.on = !a.stickerUI.on
+		a.showSetup = false
+	}
+	if a.selSticker.Clicked(gtx) {
+		a.saveSticker()
+	}
+	if a.splitBtn.Clicked(gtx) {
+		a.toggleSplit()
+	}
+	if a.selExport.Clicked(gtx) {
+		a.selExporting = true
+	}
+	if a.selExportBack.Clicked(gtx) {
+		a.selExporting = false
+	}
+	if a.selCopyPNG.Clicked(gtx) {
+		a.exportSelection("copy")
+	}
+	if a.selPNG.Clicked(gtx) {
+		a.exportSelection("png")
+	}
+	if a.selSVG.Clicked(gtx) {
+		a.exportSelection("svg")
+	}
+	if a.selLink.Clicked(gtx) {
+		a.openLinkDialog(gtx)
+	}
+	if a.selLock.Clicked(gtx) {
+		cv.LockSelection()
+	}
+	if a.unlockAll.Clicked(gtx) {
+		cv.UnlockAll()
+	}
+	if a.unlockOne.Clicked(gtx) {
+		cv.UnlockHinted()
+	}
+	if a.zoomBtn.Clicked(gtx) {
+		cv.ToggleZoomWindow()
+	}
+	for i := range a.zoomCtl {
+		if a.zoomCtl[i].Clicked(gtx) {
+			switch i {
+			case 0, 1, 2:
+				cv.ZoomStep(i)
+			case 3:
+				cv.ZoomWindowScale(1.25)
+			case 4:
+				cv.ZoomWindowScale(0.8)
+			case 5:
+				cv.ToggleZoomWindow()
+			}
+		}
+	}
+	if a.selFront.Clicked(gtx) {
+		cv.Arrange(true)
+	}
+	if a.selBack.Clicked(gtx) {
+		cv.Arrange(false)
+	}
+	if a.selGroup.Clicked(gtx) {
+		if cv.SelectionGrouped() {
+			cv.Ungroup()
+		} else {
+			cv.Group()
+		}
+	}
+	a.styleSelection(gtx)
 	if a.selCopy.Clicked(gtx) {
 		cv.Copy()
 		a.notify("Copied — paste with ⌘V")
@@ -330,11 +473,14 @@ func (a *App) handleClicks(gtx C) {
 			a.setSize(s.W, s.H)
 		}
 	}
+	if a.unlimitedBtn.Clicked(gtx) {
+		a.makeUnlimited()
+	}
 	for i := range a.orient {
 		if a.orient[i].Clicked(gtx) {
 			landscape := i == 1
 			a.applyFormat(func(f *document.PageFormat) {
-				if (f.W > f.H) != landscape {
+				if (f.W > f.H) != landscape && !f.Infinite { // an unlimited canvas has no orientation
 					f.W, f.H = f.H, f.W
 				}
 			})
@@ -385,6 +531,7 @@ func (a *App) handleClicks(gtx C) {
 		if p.Background.Type == "pixmap" {
 			a.cfg.DefaultPage.ImagePath, a.cfg.DefaultPage.Soften = p.Background.ImagePath, p.Background.Soften
 		}
+		a.cfg.DefaultPage.Infinite = p.Infinite
 		settings.Save(a.collectSettings())
 		a.notify("New notebooks will start with this page")
 	}

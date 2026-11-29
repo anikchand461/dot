@@ -116,6 +116,16 @@ func (c *RemoveItem) Revert(*Document) {
 	c.Page.Touch()
 }
 
+// SetItems replaces a layer's item list (used to reorder items).
+type SetItems struct {
+	Page     *Page
+	Layer    *Layer
+	Old, New []Item
+}
+
+func (c *SetItems) Apply(*Document)  { c.Layer.Items = c.New; c.Page.Touch() }
+func (c *SetItems) Revert(*Document) { c.Layer.Items = c.Old; c.Page.Touch() }
+
 type InsertPage struct {
 	Index int
 	Page  *Page
@@ -147,9 +157,10 @@ func (c *DeletePage) Revert(d *Document) {
 type PageFormat struct {
 	W, H       float32
 	Background Background
+	Infinite   bool
 }
 
-func (p *Page) Format() PageFormat { return PageFormat{p.Width, p.Height, p.Background} }
+func (p *Page) Format() PageFormat { return PageFormat{p.Width, p.Height, p.Background, p.Infinite} }
 
 type SetFormat struct {
 	Pages    []*Page
@@ -161,7 +172,7 @@ func (c *SetFormat) Revert(*Document) { c.set(c.Old) }
 
 func (c *SetFormat) set(f []PageFormat) {
 	for i, p := range c.Pages {
-		p.Width, p.Height, p.Background = f[i].W, f[i].H, f[i].Background
+		p.Width, p.Height, p.Background, p.Infinite = f[i].W, f[i].H, f[i].Background, f[i].Infinite
 		p.Touch()
 	}
 }

@@ -99,7 +99,7 @@ func (c *Canvas) CanCrop() bool {
 		return false
 	}
 	el, ok := c.sel.items[0].item.(*document.RawElement)
-	return ok && el.Name == "image" && el.Image() != nil
+	return ok && el.Name == "image" && el.Image() != nil && document.Rotation(el) == 0 // crop works on upright pictures
 }
 
 func (c *Canvas) Cropping() bool { return c.crop != nil }

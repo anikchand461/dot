@@ -4,6 +4,7 @@ package ui
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/color"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -103,6 +105,123 @@ func (a *App) paste() {
 	a.notify("Nothing to paste")
 }
 
+// clipboardImages: this system can take a picture on the clipboard.
+var clipboardImages = runtime.GOOS == "darwin" || runtime.GOOS == "linux"
+
+// exportSelection copies the selection as a picture, or saves it as a
+// PNG (transparent background, 4× sharp) or SVG (vectors).
+func (a *App) exportSelection(how string) {
+	items := a.cv.SelectedItems()
+	if len(items) == 0 {
+		return
+	}
+	a.selExporting = false
+	if how == "svg" {
+		data, err := export.ItemsSVG(items)
+		if err != nil {
+			a.notify("Export failed: " + err.Error())
+			return
+		}
+		a.exportBytes(a.baseName()+" selection.svg", data, "Saved the selection as SVG")
+		return
+	}
+	data, err := export.ItemsPNG(items, 4)
+	if err != nil {
+		a.notify("Export failed: " + err.Error())
+		return
+	}
+	if how == "copy" {
+		if clipboard.SetImage(data) {
+			a.notify("Copied as a picture: paste it into slides, docs or chats")
+			return
+		}
+		a.notify("Couldn't copy a picture here, so saving it instead")
+	}
+	a.exportBytes(a.baseName()+" selection.png", data, "Saved the selection as PNG")
+}
+
+// insertPDFPages adds every page of a chosen PDF after the current page,
+// ready to write on (one undo step).
+func (a *App) insertPDFPages() {
+	a.async(func() func() {
+		rc, err := a.exp.ChooseFile("pdf")
+		if err != nil {
+			return nil
+		}
+		defer rc.Close()
+		path := ""
+		if f, ok := rc.(interface{ Name() string }); ok {
+			path = f.Name()
+		} else { // no file path (sandboxed picker): keep a copy
+			data, err := io.ReadAll(rc)
+			if err != nil {
+				return func() { a.notify("Couldn't read PDF: " + err.Error()) }
+			}
+			path = filepath.Join(a.cfg.Dir(), "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf")
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				return func() { a.notify("Couldn't keep PDF: " + err.Error()) }
+			}
+		}
+		sizes, err := pdf.PageSizes(path)
+		if err != nil {
+			return func() { a.notify("Couldn't open PDF: " + err.Error()) }
+		}
+		return func() {
+			a.insertPages(document.NewPDFDocument(path, sizes).Pages)
+			a.notify(fmt.Sprintf("Added %d %s from %s", len(sizes), plural(len(sizes), "page"), filepath.Base(path)))
+		}
+	})
+}
+
+// insertImagePage adds a chosen picture as a new page after the current
+// one: the page takes the picture's shape and the picture fills it
+// (locked, so writing on it doesn't move it).
+func (a *App) insertImagePage() {
+	a.async(func() func() {
+		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
+		if err != nil {
+			return nil
+		}
+		defer rc.Close()
+		data, err := io.ReadAll(rc)
+		if err != nil {
+			return func() { a.notify("Couldn't read image: " + err.Error()) }
+		}
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || cfg.Width == 0 || cfg.Height == 0 {
+			return func() { a.notify("That doesn't look like a picture") }
+		}
+		return func() {
+			w := float32(document.PaperSizes[0].W) // A4 wide, or A4 long side for landscape pictures
+			if cfg.Width > cfg.Height {
+				w = document.PaperSizes[0].H
+			}
+			h := w * float32(cfg.Height) / float32(cfg.Width)
+			p := document.NewPage(w, h, document.StylePlain, document.White)
+			el := &document.RawElement{Name: "image", Inner: base64.StdEncoding.EncodeToString(data)}
+			for k, v := range map[string]float32{"left": 0, "top": 0, "right": w, "bottom": h} {
+				el.SetAttr(k, document.FormatNum(v))
+			}
+			p.TopLayer().Items = []document.Item{document.WithLock(el, true)}
+			a.insertPages([]*document.Page{p})
+			a.notify("Added the picture as a page")
+		}
+	})
+}
+
+// insertPages puts pages after the current page as one undo step, and
+// shows the first of them.
+func (a *App) insertPages(pages []*document.Page) {
+	at := a.cv.Current() + 1
+	var batch document.Batch
+	for k, p := range pages {
+		batch = append(batch, &document.InsertPage{Index: at + k, Page: p})
+	}
+	a.hist.Do(a.doc, batch)
+	a.cv.ScrollToPage(at)
+}
+
 func (a *App) insertImageFile() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
@@ -132,6 +251,9 @@ func newFromDefaults(s settings.Settings) *document.Document {
 		if dp.ImagePath != "" {
 			bg := &d.Pages[0].Background
 			bg.Type, bg.ImagePath, bg.Soften = "pixmap", dp.ImagePath, dp.Soften
+		}
+		if dp.Infinite {
+			d.Pages[0].Width, d.Pages[0].Height, d.Pages[0].Infinite = document.InfiniteSize, document.InfiniteSize, true
 		}
 	}
 	return d
@@ -271,12 +393,50 @@ type App struct {
 	customPen, customPaper         widget.Clickable
 	paperPresetBtns                [len(paperPresets)]widget.Clickable
 	paperOld                       []document.PageFormat
+	unlimitedBtn                   widget.Clickable
 	paperPages                     []*document.Page
 
-	tools                                                            [9]widget.Clickable
+	tools [9]widget.Clickable
+	// The arrow button is the Select tool too, dragging a box instead of
+	// a lasso: arrowSel says it, not the lasso, was picked.
+	arrowBtn widget.Clickable
+	arrowSel bool
+	// Styling the selection, and the hand-drawn look for new shapes.
+	selW, selRound, selOpacity             widget.Float
+	selSketchB, sketchB                    widget.Bool
+	selGroup                               widget.Clickable
+	selFront, selBack                      widget.Clickable
+	barOpacity                             widget.Float
+	dropper, selLock, unlockAll, unlockOne widget.Clickable
+	zoomBtn                                widget.Clickable
+	linkUI                                 linkState
+	selLink                                widget.Clickable
+	favBtns, favDel                        [maxFavs]widget.Clickable
+	favAdd                                 widget.Clickable
+	favRowW                                int // px, for the tour to find the colour button
+	stickerUI                              stickerState
+	templates                              []*template
+	stickersBtn, selSticker                widget.Clickable
+	selExport, selExportBack               widget.Clickable
+	selCopyPNG, selPNG, selSVG             widget.Clickable
+	selExporting                           bool // the selection bar shows its export choices
+	// Split view: pane is a second app on the right of this window; this
+	// side (or isPane, the right one) has the keyboard unless keysOff.
+	pane                                                             *App
+	isPane, keysOff                                                  bool
+	paneActive                                                       bool    // the right side was clicked last
+	splitFrac                                                        float32 // the left side's share of the width
+	splitDrag                                                        bool
+	splitBtn                                                         widget.Clickable
+	closeSide                                                        widget.Clickable    // closes this side of a split view
+	inSplit                                                          bool                // this app is one side of a split view
+	promote                                                          *App                // the right side, taking over the window
+	lastDock                                                         image.Rectangle     // where the toolbar was last frame
+	actionsW                                                         int                 // px width of the top-right buttons
+	zoomCtl                                                          [6]widget.Clickable // back, forward, new line, less, more, close
 	menuBtn, undoBtn, redoBtn, pagesBtn, setupBtn, helpBtn, styleBtn widget.Clickable
 	backdrop                                                         widget.Clickable
-	menuItems                                                        [11]widget.Clickable
+	menuItems                                                        [14]widget.Clickable
 	saveFolderBtn, revealFolderBtn                                   widget.Clickable
 	selCrop, cropDone, cropCancel                                    widget.Clickable
 	panelFont, fmtFont                                               fontDrop
@@ -284,7 +444,7 @@ type App struct {
 	fmtColors                                                        [6]widget.Clickable
 	recent                                                           [8]widget.Clickable
 	colors                                                           [16]widget.Clickable
-	penStyles                                                        [4]widget.Clickable
+	penStyles                                                        [9]widget.Clickable
 	shapeKinds                                                       [11]widget.Clickable
 	lineStyles                                                       [4]widget.Clickable
 	fillNone, customFill                                             widget.Clickable
@@ -330,13 +490,68 @@ func Run(w *app.Window, path string, opts Options) error {
 	th := material.NewTheme()
 	th.Shaper = canvas.Shaper() // includes the text-tool fonts (Sans, Serif, Mono)
 	th.Palette = material.Palette{Fg: cText, Bg: cSurface, ContrastBg: cAccent, ContrastFg: cWhite}
+	a := newApp(w, th, explorer.NewExplorer(w), input.NewProvider(), opts)
+	in := a.in
 
+	if path != "" {
+		// Show the window at once; big notebooks load in the background.
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			a.path = path // a new notebook at this path
+		} else {
+			a.openAsync(path, nil)
+		}
+	} else {
+		a.home = true // start on Home: all your notebooks
+		a.scanNotes()
+	}
+
+	go a.releaseMemoryWhenIdle()
+	var ops op.Ops
+	for {
+		if a.promote != nil { // the left side was closed: the right one is the window now
+			a = a.promote
+		}
+		ev := w.Event()
+		a.exp.ListenEvents(ev)
+		switch e := ev.(type) {
+		case app.DestroyEvent:
+			settings.Save(a.collectSettings())
+			return e.Err
+		case app.ViewEvent:
+			in.Attach(e)
+		case *app.ClosingEvent:
+			// Never lose work: save synchronously on close.
+			for _, x := range []*App{a, a.pane} {
+				if x != nil && x.doc.Dirty {
+					x.saveNow(x.savePath())
+				}
+			}
+		case app.FrameEvent:
+			a.lastFrame.Store(time.Now().UnixNano())
+			t0 := time.Now()
+			gtx := app.NewContext(&ops, e)
+			a.drainResults()
+			if a.pane != nil {
+				a.pane.drainResults()
+			}
+			a.layoutWindow(gtx)
+			t1 := time.Now()
+			e.Frame(gtx.Ops)
+			if os.Getenv("DOT_DEBUG") != "" {
+				fmt.Fprintf(os.Stderr, "frame layout=%v gpu=%v\n", t1.Sub(t0).Round(time.Microsecond), time.Since(t1).Round(time.Microsecond))
+			}
+		}
+	}
+}
+
+// newApp sets up a window's app: its notebook, canvas and settings. A
+// split view's right side is a second one sharing the window.
+func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input.Provider, opts Options) *App {
 	hist := &document.History{Limit: 1000}
-	in := input.NewProvider()
 	cfg := settings.Load()
 	doc := newFromDefaults(cfg)
 	a := &App{
-		w: w, th: th, exp: explorer.NewExplorer(w), doc: doc, hist: hist, in: in,
+		w: w, th: th, exp: exp, doc: doc, hist: hist, in: in,
 		cv:           canvas.New(doc, hist, in, th),
 		cfg:          cfg,
 		results:      make(chan func(), 8),
@@ -356,54 +571,17 @@ func Run(w *app.Window, path string, opts Options) error {
 	in.SetWake(w.Invalidate) // trackpad gestures arrive outside Gio's event loop
 	a.cv.Wake = w.Invalidate // PDF pages finish rendering in the background
 	a.cv.OnScrollPastEnd, a.cv.OnAddPage = a.addPageAtEnd, a.addPageAtEnd
-
-	if path != "" {
-		// Show the window at once; big notebooks load in the background.
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			a.path = path // a new notebook at this path
-		} else {
-			a.openAsync(path, nil)
-		}
-	} else {
-		a.home = true // start on Home: all your notebooks
-		a.scanNotes()
-	}
-
-	go a.releaseMemoryWhenIdle()
-	var ops op.Ops
-	for {
-		ev := w.Event()
-		a.exp.ListenEvents(ev)
-		switch e := ev.(type) {
-		case app.DestroyEvent:
-			settings.Save(a.collectSettings())
-			return e.Err
-		case app.ViewEvent:
-			a.in.Attach(e)
-		case *app.ClosingEvent:
-			// Never lose work: save synchronously on close.
-			if a.doc.Dirty {
-				a.saveNow(a.savePath())
-			}
-		case app.FrameEvent:
-			a.lastFrame.Store(time.Now().UnixNano())
-			t0 := time.Now()
-			gtx := app.NewContext(&ops, e)
-			a.drainResults()
-			a.layout(gtx)
-			t1 := time.Now()
-			e.Frame(gtx.Ops)
-			if os.Getenv("DOT_DEBUG") != "" {
-				fmt.Fprintf(os.Stderr, "frame layout=%v gpu=%v\n", t1.Sub(t0).Round(time.Microsecond), time.Since(t1).Round(time.Microsecond))
-			}
-		}
-	}
+	a.cv.OnOpenLink = a.openWebLink
+	return a
 }
 
 func (a *App) applySettings() {
 	s, cv := a.cfg, a.cv
 	nrgba := func(v [4]uint8) color.NRGBA { return color.NRGBA{v[0], v[1], v[2], v[3]} }
 	cv.PenColor, cv.PenWidth, cv.PenStyle = nrgba(s.PenColor), s.PenWidth, ink.Style(s.PenStyle)
+	if int(cv.PenStyle) >= len(ink.StyleNames) {
+		cv.PenStyle = ink.Fountain
+	}
 	cv.Ink = ink.Config{Sensitivity: s.Sensitivity, Smoothing: s.Smoothing, Taper: s.Taper}
 	cv.SnapShapes = s.SnapShapes
 	cv.HighlighterColor, cv.HighlighterWidth = nrgba(s.HighlighterColor), s.HighlighterWidth
@@ -415,6 +593,7 @@ func (a *App) applySettings() {
 	cv.TextBold, cv.TextItalic = s.TextBold, s.TextItalic
 	cv.LineStyle, cv.FillColor = s.LineStyle, nrgba(s.FillColor)
 	a.showPages = s.ShowPages
+	cv.Sketch = s.Sketch
 	a.recentColors = a.recentColors[:0]
 	for _, c := range s.RecentColors {
 		a.recentColors = append(a.recentColors, nrgba(c))
@@ -431,6 +610,7 @@ func (a *App) collectSettings() settings.Settings {
 	s.ShapeKind, s.TextSize, s.ShowPages = int(cv.ShapeKind), cv.TextSize, a.showPages
 	s.TextFont, s.TextBold, s.TextItalic = cv.TextFont, cv.TextBold, cv.TextItalic
 	s.LineStyle, s.FillColor = cv.LineStyle, arr(cv.FillColor)
+	s.Sketch = cv.Sketch
 	s.RecentColors = s.RecentColors[:0]
 	for _, c := range a.recentColors {
 		s.RecentColors = append(s.RecentColors, arr(c))
@@ -562,6 +742,9 @@ func (a *App) drainResults() {
 }
 
 func (a *App) updateTitle() {
+	if a.isPane { // the window's title belongs to the left side
+		return
+	}
 	name := a.baseName()
 	if a.home {
 		name = "Home"
@@ -685,6 +868,17 @@ func (a *App) revealSaveFolder() {
 	dir := a.cfg.Dir()
 	os.MkdirAll(dir, 0o755)
 	openExternal(dir)
+}
+
+// openWebLink opens a link from a notebook. Notebooks can come from
+// anyone, so only web and email links open (not files or other apps).
+func (a *App) openWebLink(link string) {
+	l := strings.ToLower(link)
+	if strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "mailto:") {
+		openExternal(link)
+		return
+	}
+	a.notify("Only web and email links can be opened")
 }
 
 // openExternal opens a folder or web link with the system's default app.
@@ -933,7 +1127,7 @@ func (a *App) baseName() string {
 func (a *App) exportPNG() {
 	var buf bytes.Buffer
 	i := a.cv.Current()
-	if err := export.PNG(&buf, a.doc.Pages[i], 3); err != nil {
+	if err := export.PNG(&buf, a.doc.Pages[i].Cropped(36), 3); err != nil {
 		a.notify("Export failed: " + err.Error())
 		return
 	}
@@ -981,13 +1175,61 @@ func (a *App) scopePages() []*document.Page {
 
 func (a *App) applyFormat(mut func(f *document.PageFormat)) {
 	cmd := &document.SetFormat{}
+	var moves document.Batch
 	for _, p := range a.scopePages() {
 		old := p.Format()
 		nf := old
 		mut(&nf)
+		// Picking a paper size for an unlimited page fits the page around
+		// what's drawn on it.
+		if old.Infinite && nf.Infinite && (nf.W != old.W || nf.H != old.H) {
+			nf.Infinite = false
+			if b, ok := p.ContentBounds(); ok {
+				moves = append(moves, shiftItems(p, f32.Pt(36, 36).Sub(b.Min))...)
+			}
+		}
 		cmd.Pages, cmd.Old, cmd.New = append(cmd.Pages, p), append(cmd.Old, old), append(cmd.New, nf)
 	}
-	a.hist.Do(a.doc, cmd)
+	a.hist.Do(a.doc, append(document.Batch{cmd}, moves...))
+}
+
+// makeUnlimited turns the pages in scope into unlimited canvases, with
+// what's on them in the middle, and shows that spot.
+func (a *App) makeUnlimited() {
+	cmd := &document.SetFormat{}
+	var moves document.Batch
+	for _, p := range a.scopePages() {
+		if p.Infinite || p.Background.Type == "pdf" { // a PDF page keeps its size
+			continue
+		}
+		old := p.Format()
+		nf := old
+		const s = document.InfiniteSize
+		nf.W, nf.H, nf.Infinite = s, s, true
+		moves = append(moves, shiftItems(p, f32.Pt((s-old.W)/2, (s-old.H)/2))...)
+		cmd.Pages, cmd.Old, cmd.New = append(cmd.Pages, p), append(cmd.Old, old), append(cmd.New, nf)
+	}
+	if len(cmd.Pages) == 0 {
+		a.notify("PDF pages keep their size")
+		return
+	}
+	a.hist.Do(a.doc, append(document.Batch{cmd}, moves...))
+	cur := a.doc.Pages[a.cv.Current()]
+	if cur.Infinite {
+		a.cv.CentreOn(cur, f32.Pt(cur.Width/2, cur.Height/2-200))
+	}
+}
+
+// shiftItems moves everything on p by d (one Splice per item).
+func shiftItems(p *document.Page, d f32.Point) document.Batch {
+	var b document.Batch
+	m := f32.AffineId().Offset(d)
+	for _, l := range p.Layers {
+		for _, it := range l.Items {
+			b = append(b, &document.Splice{Page: p, Layer: l, Old: it, New: []document.Item{document.Transformed(it, m, 1)}})
+		}
+	}
+	return b
 }
 
 func (a *App) setSize(w, h float32) {
@@ -1008,7 +1250,11 @@ func (a *App) insertPage(p *document.Page) {
 
 func (a *App) newPageLikeCurrent() *document.Page {
 	cur := a.doc.Pages[a.cv.Current()]
-	return document.NewPage(cur.Width, cur.Height, cur.Background.StyleOr(document.StylePlain), cur.Background.Color)
+	p := document.NewPage(cur.Width, cur.Height, cur.Background.StyleOr(document.StylePlain), cur.Background.Color)
+	if cur.Infinite { // a fresh unlimited canvas, not one as grown as this
+		p.Width, p.Height, p.Infinite = document.InfiniteSize, document.InfiniteSize, true
+	}
+	return p
 }
 
 func (a *App) undo() {
@@ -1082,6 +1328,7 @@ func (a *App) layout(gtx C) {
 		a.tour(gtx)
 	}
 	a.exportDialog(gtx)
+	a.linkDialog(gtx)
 }
 
 func (a *App) trackPointer(gtx C) {
@@ -1123,6 +1370,9 @@ func (a *App) hoverNear(gtx C, key string, r image.Rectangle) bool {
 func (a *App) addPageAtEnd() {
 	last := a.doc.Pages[len(a.doc.Pages)-1]
 	p := document.NewPage(last.Width, last.Height, last.Background.StyleOr(document.StylePlain), last.Background.Color)
+	if last.Infinite {
+		p.Width, p.Height, p.Infinite = document.InfiniteSize, document.InfiniteSize, true
+	}
 	if last.Background.Type == "pixmap" {
 		p.Background = last.Background
 	}
@@ -1139,10 +1389,14 @@ func (a *App) typing(gtx C) bool {
 		gtx.Source.Focused(&a.penPicker.hex) || gtx.Source.Focused(&a.paperPicker.hex) ||
 		gtx.Source.Focused(&a.fillPicker.hex) || gtx.Source.Focused(&a.homeUI.search) ||
 		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.exportUI.from) ||
-		gtx.Source.Focused(&a.exportUI.to)
+		gtx.Source.Focused(&a.exportUI.to) || gtx.Source.Focused(&a.linkUI.field) ||
+		gtx.Source.Focused(&a.exportUI.header)
 }
 
 func (a *App) handleKeys(gtx C) {
+	if a.keysOff { // in split view the other side has the keyboard
+		return
+	}
 	sc := key.ModShortcut
 	filters := []event.Filter{
 		key.Filter{Required: sc, Optional: key.ModShift, Name: "Z"},
@@ -1153,6 +1407,11 @@ func (a *App) handleKeys(gtx C) {
 		key.Filter{Required: sc, Name: "E"},
 		key.Filter{Required: sc, Name: "D"},
 		key.Filter{Required: sc, Name: "F"},
+		key.Filter{Required: sc, Optional: key.ModShift, Name: "G"},
+		key.Filter{Required: sc, Name: "["},
+		key.Filter{Required: sc, Name: "K"},
+		key.Filter{Required: sc | key.ModShift, Name: "L"},
+		key.Filter{Required: sc, Name: "]"},
 		key.Filter{Required: sc, Optional: key.ModShift, Name: "="},
 		key.Filter{Required: sc, Optional: key.ModShift, Name: "+"},
 		key.Filter{Required: sc, Name: "-"},
@@ -1165,7 +1424,7 @@ func (a *App) handleKeys(gtx C) {
 		key.Filter{Name: "["},
 		key.Filter{Name: "]"},
 	}
-	for _, n := range []key.Name{"V", "P", "H", "E", "S", "B", "T", "L", "G", "F"} {
+	for _, n := range []key.Name{"V", "A", "P", "H", "E", "S", "B", "T", "L", "G", "F", "Z", "I", "1", "2", "3", "4", "5", "6", "7", "8"} {
 		filters = append(filters, key.Filter{Name: n})
 	}
 	// Key events go to whoever asks first, and this runs before the text
@@ -1176,6 +1435,10 @@ func (a *App) handleKeys(gtx C) {
 			key.Filter{Required: sc, Name: "C"},
 			key.Filter{Required: sc, Name: "X"},
 			key.Filter{Required: sc, Name: "V"},
+			key.Filter{Required: sc, Name: key.NameRightArrow},
+			key.Filter{Required: sc, Name: key.NameDownArrow},
+			key.Filter{Required: sc, Name: key.NameLeftArrow},
+			key.Filter{Required: sc, Name: key.NameUpArrow},
 			key.Filter{Name: key.NameReturn}, // Return submits a field
 			key.Filter{Name: key.NameEnter},
 			key.Filter{Name: key.NameDeleteBackward},
@@ -1290,6 +1553,30 @@ func (a *App) handleKeys(gtx C) {
 			a.paste()
 		case cmd && e.Name == "D":
 			a.cv.DuplicateSelection()
+		case cmd && e.Name == "G" && (shift || a.cv.SelectionGrouped()):
+			a.cv.Ungroup()
+		case cmd && e.Name == "G":
+			a.cv.Group()
+		case cmd && e.Name == "K":
+			a.openLinkDialog(gtx)
+		case cmd && shift && e.Name == "L":
+			a.cv.LockSelection()
+		case e.Name == key.NameEscape && a.cv.Picking():
+			a.cv.CancelPick()
+		case !cmd && len(e.Name) == 1 && e.Name[0] >= '1' && e.Name[0] <= '8':
+			a.useFav(int(e.Name[0] - '1'))
+		case !cmd && e.Name == "Z":
+			a.cv.ToggleZoomWindow()
+		case !cmd && e.Name == "I":
+			a.startEyedropper()
+		case cmd && e.Name == "]":
+			a.cv.Arrange(true)
+		case cmd && e.Name == "[":
+			a.cv.Arrange(false)
+		case cmd && (e.Name == key.NameRightArrow || e.Name == key.NameDownArrow || e.Name == key.NameLeftArrow || e.Name == key.NameUpArrow):
+			// Flowchart: a connected copy of the selected box that way.
+			dir := map[key.Name]int{key.NameRightArrow: 0, key.NameDownArrow: 1, key.NameLeftArrow: 2, key.NameUpArrow: 3}[e.Name]
+			a.cv.Sprout(dir)
 		case cmd && (e.Name == "=" || e.Name == "+"):
 			a.cv.ZoomBy(1.2)
 		case cmd && e.Name == "-":
@@ -1321,10 +1608,13 @@ func (a *App) handleKeys(gtx C) {
 			a.scaleWidth(1 / 1.25)
 		case e.Name == "]":
 			a.scaleWidth(1.25)
+		case !cmd && e.Name == "A":
+			a.pickArrow()
 		case !cmd:
 			if t, ok := map[key.Name]canvas.Tool{"V": canvas.Select, "P": canvas.Pen, "H": canvas.Highlighter,
 				"E": canvas.Eraser, "S": canvas.Shape, "B": canvas.Fill, "T": canvas.Text, "L": canvas.Laser, "G": canvas.Hand}[e.Name]; ok {
 				a.cv.SetTool(t)
+				a.arrowSel, a.cv.SelectBox = false, false
 				a.showStyle = t == canvas.Shape || t == canvas.Fill
 			}
 		}

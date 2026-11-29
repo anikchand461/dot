@@ -88,8 +88,16 @@ func regular(a, b f32.Point, n int, inner float32) []f32.Point {
 }
 
 func roundRect(a, b f32.Point) []f32.Point {
+	return RoundedBox(a, b, min(abs(b.X-a.X), abs(b.Y-a.Y))*0.18)
+}
+
+// RoundedBox is the box a-b with corners rounded to radius r (0: square).
+func RoundedBox(a, b f32.Point, r float32) []f32.Point {
 	x0, y0, x1, y1 := min(a.X, b.X), min(a.Y, b.Y), max(a.X, b.X), max(a.Y, b.Y)
-	r := min(x1-x0, y1-y0) * 0.18
+	r = max(0, min(r, (x1-x0)/2, (y1-y0)/2))
+	if r < 0.05 {
+		return []f32.Point{{X: x0, Y: y0}, {X: x1, Y: y0}, {X: x1, Y: y1}, {X: x0, Y: y1}, {X: x0, Y: y0}}
+	}
 	var pts []f32.Point
 	corner := func(cx, cy float32, from float64) {
 		for i := 0; i <= 8; i++ {

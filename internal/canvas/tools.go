@@ -3,6 +3,7 @@ package canvas
 import (
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ func (c *Canvas) SetTool(t Tool) {
 	if t != Select {
 		c.ClearSelection()
 	}
+	c.lockHint = nil
 	c.Tool = t
 }
 
@@ -49,7 +51,7 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 	if double && (c.Tool == Select || c.Tool == Shape) {
 		// Excalidraw-style: double-click a shape to type inside it.
 		if page, pt, ok := c.pageAt(e.Position); ok {
-			if _, _, hit := c.shapeAt(page, pt); hit {
+			if _, _, hit := c.shapeAt(page, pt); hit || c.arrowAt(page, pt) != nil {
 				c.ClearSelection()
 				c.startText(page, pt)
 				return
@@ -59,6 +61,18 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 	if c.Tool == Select && c.sel != nil {
 		if i, ok := c.bendHandleAt(e.Position); ok {
 			c.startBend(i)
+			return
+		}
+		if i, ok := c.sproutHandleAt(e.Position); ok {
+			c.startConnect(i, e.Position)
+			return
+		}
+		if c.rotHandleAt(e.Position) {
+			c.lift()
+			b := c.sel.bounds
+			c.sel.pivot = b.Min.Add(b.Max).Mul(0.5)
+			c.sel.rotFrom = angleOf(c.local(c.sel.page, e.Position).Sub(c.sel.pivot))
+			c.gesture, c.gPage = gRotate, c.sel.page
 			return
 		}
 		if corner, ok := c.handleAt(e.Position); ok {
@@ -75,6 +89,7 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 			return
 		}
 	}
+	c.lockHint = nil
 	page, pt, ok := c.pageAt(e.Position)
 	if !ok {
 		// Off the paper there's nothing to draw on: drag moves the view
@@ -100,14 +115,17 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 		if c.Tool == Pen {
 			s.Widths = c.engine.Widths
 		}
+		s.Rainbow = c.Tool == Pen && c.PenStyle == ink.Rainbow
+		s.Glitter = c.Tool == Pen && c.PenStyle == ink.Glitter
 		c.live, c.snapped = s, false
 		c.lastMove, c.moveAt = gtx.Now, e.Position
 	case Shape:
 		c.gesture = gShape
 		c.live = &document.Stroke{Tool: document.ToolPen, Color: c.PenColor, Width: c.PenWidth,
-			Style: c.LineStyle, Points: ink.Build(c.ShapeKind, pt, pt)}
+			Style: c.LineStyle, Points: ink.Build(c.ShapeKind, pt, pt), Sketch: c.Sketch}
 		if c.ShapeKind.Bendable() {
 			c.live.Shape, c.live.Ctrl = ink.ShapeNames[c.ShapeKind], []f32.Point{pt, pt, pt}
+			c.hot = [2]*document.Stroke{c.snapTarget(page, pt, nil), nil} // starting on a box sticks to it
 		}
 		if c.ShapeKind.Closed() {
 			c.live.Fill = c.FillColor
@@ -159,11 +177,15 @@ func (c *Canvas) drag(gtx layout.Context, e pointer.Event) {
 		if c.live.Ctrl != nil {
 			c.live.Ctrl = []f32.Point{c.gStart, c.gStart.Add(pt).Mul(0.5), pt}
 			c.live.Points = ink.Curve(c.ShapeKind, c.gStart, c.live.Ctrl[1], pt)
+			c.hot[1] = c.snapTarget(c.gPage, pt, c.hot[0])
+			aim(c.live, c.hot[0], c.hot[1])
 		} else {
 			c.live.Points = ink.Build(c.ShapeKind, c.gStart, pt)
 		}
 	case gBend:
 		c.dragBend(pt)
+	case gConnect:
+		c.dragConnect(pt)
 	case gErase:
 		c.eraseAt(pt)
 	case gLaser:
@@ -172,11 +194,20 @@ func (c *Canvas) drag(gtx layout.Context, e pointer.Event) {
 			l.pts = append(l.pts, pt)
 		}
 	case gLasso:
-		if d := pt.Sub(c.lasso[len(c.lasso)-1]); d.X*d.X+d.Y*d.Y > sq(2/c.scale) {
+		if c.SelectBox { // the rectangle from the press to here
+			a := c.gStart
+			c.lasso = append(c.lasso[:0], a, f32.Pt(pt.X, a.Y), pt, f32.Pt(a.X, pt.Y))
+		} else if d := pt.Sub(c.lasso[len(c.lasso)-1]); d.X*d.X+d.Y*d.Y > sq(2/c.scale) {
 			c.lasso = append(c.lasso, pt)
 		}
 	case gMove:
-		c.sel.move = pt.Sub(c.gStart)
+		c.sel.move, c.guides = c.snapMove(pt.Sub(c.gStart))
+	case gRotate:
+		r := angleOf(pt.Sub(c.sel.pivot)) - c.sel.rotFrom
+		if e.Modifiers.Contain(key.ModShift) { // snap to 15°
+			r = float32(math.Round(float64(r)/(math.Pi/12)) * (math.Pi / 12))
+		}
+		c.sel.rot = r
 	case gScale:
 		h := c.gStart.Sub(c.sel.anchor)
 		v := pt.Sub(c.sel.anchor)
@@ -206,6 +237,12 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 		c.History.Do(c.Doc, &document.AddItem{Page: c.gPage, Layer: c.gPage.TopLayer(), Item: c.live})
 		c.appendItem(c.gPage, c.live)
 	case gShape:
+		if c.ShapeKind == ink.Rect || c.ShapeKind == ink.RoundRect { // a box: its corners can be rounded later
+			c.live.Shape = "Rectangle"
+			if lo, hi, ok := rectBox(c.live); ok && c.ShapeKind == ink.RoundRect {
+				c.live.Corner = min(hi.X-lo.X, hi.Y-lo.Y) * 0.18
+			}
+		}
 		if d := c.gLast.Sub(c.gStart); d.X*d.X+d.Y*d.Y > 1 {
 			c.History.Do(c.Doc, &document.AddItem{Page: c.gPage, Layer: c.gPage.TopLayer(), Item: c.live})
 			c.appendItem(c.gPage, c.live)
@@ -215,6 +252,8 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 		}
 	case gBend:
 		c.finishBend()
+	case gConnect:
+		c.finishConnect(e.Position)
 	case gErase:
 		if len(c.erased) > 0 {
 			c.History.Push(c.Doc, c.erased) // already applied while dragging
@@ -224,12 +263,12 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 		c.lasers[len(c.lasers)-1].end = c.now
 	case gLasso:
 		c.selectLasso(c.gPage, c.lasso)
-	case gMove, gScale:
+	case gMove, gScale, gRotate:
 		c.bake()
 	case gCrop:
 		c.crop.handle = -1
 	}
-	c.gesture, c.live, c.gPage = gNone, nil, nil
+	c.gesture, c.live, c.gPage, c.hot, c.guides = gNone, nil, nil, [2]*document.Stroke{}, nil
 }
 
 // checkHold implements "draw and hold": keeping the pen still for a
@@ -263,7 +302,7 @@ func (c *Canvas) eraseAt(pt f32.Point) {
 		}
 		for i := len(l.Items) - 1; i >= 0; i-- {
 			s, ok := l.Items[i].(*document.Stroke)
-			if !ok || !s.Bounds().Expand(c.EraserRadius).Contains(pt) || !hits(s, pt, c.EraserRadius) {
+			if !ok || s.Locked || !s.Bounds().Expand(c.EraserRadius).Contains(pt) || !hits(s, pt, c.EraserRadius) {
 				continue
 			}
 			var cmd document.Command
@@ -368,13 +407,19 @@ type selItem struct {
 }
 
 type selection struct {
-	page   *document.Page
-	items  []selItem
-	bounds document.Rect // page pt, before the live transform
-	lifted bool
-	move   f32.Point
-	scale  float32
-	anchor f32.Point
+	page  *document.Page
+	items []selItem
+	// followers: arrows stuck to the selection, re-aimed as it moves.
+	followers []follower
+	bounds    document.Rect // page pt, before the live transform
+	lifted    bool
+	move      f32.Point
+	scale     float32
+	anchor    f32.Point
+	// rot turns the selection about pivot (radians, clockwise); rotFrom
+	// is the pointer's angle when the turn began.
+	rot, rotFrom float32
+	pivot        f32.Point
 }
 
 func (s *selection) transform() (f32.Affine2D, float32) {
@@ -382,7 +427,7 @@ func (s *selection) transform() (f32.Affine2D, float32) {
 	if sc == 0 {
 		sc = 1
 	}
-	return f32.AffineId().Scale(s.anchor, f32.Pt(sc, sc)).Offset(s.move), sc
+	return f32.AffineId().Scale(s.anchor, f32.Pt(sc, sc)).Rotate(s.pivot, s.rot).Offset(s.move), sc
 }
 
 func newSelection(page *document.Page, items []selItem) *selection {
@@ -413,6 +458,7 @@ func (s *selection) recomputeBounds() {
 func (c *Canvas) HasSelection() bool { return c.sel != nil }
 
 func (c *Canvas) ClearSelection() {
+	c.CommitRestyle()
 	if c.sel != nil && c.sel.lifted {
 		c.bake()
 	}
@@ -421,7 +467,7 @@ func (c *Canvas) ClearSelection() {
 
 // SelectionRect is the selection's on-screen box, for the action bar.
 func (c *Canvas) SelectionRect() (image.Rectangle, bool) {
-	if c.sel == nil || c.gesture == gMove || c.gesture == gScale {
+	if c.sel == nil || c.gesture == gMove || c.gesture == gScale || c.gesture == gRotate {
 		return image.Rectangle{}, false
 	}
 	return c.selScreenRect(), true
@@ -432,10 +478,14 @@ func (c *Canvas) selScreenRect() image.Rectangle {
 		return image.Rectangle{}
 	}
 	m, _ := c.sel.transform()
-	a := c.toScreen(c.sel.page, m.Transform(c.sel.bounds.Min))
-	b := c.toScreen(c.sel.page, m.Transform(c.sel.bounds.Max))
+	bd := c.sel.bounds
+	lo, hi := f32.Pt(1e9, 1e9), f32.Pt(-1e9, -1e9)
+	for _, q := range []f32.Point{bd.Min, bd.Max, {X: bd.Min.X, Y: bd.Max.Y}, {X: bd.Max.X, Y: bd.Min.Y}} {
+		p := c.toScreen(c.sel.page, m.Transform(q)) // all four corners: it may be turning
+		lo, hi = f32.Pt(min(lo.X, p.X), min(lo.Y, p.Y)), f32.Pt(max(hi.X, p.X), max(hi.Y, p.Y))
+	}
 	const pad = 8
-	return image.Rect(int(min(a.X, b.X))-pad, int(min(a.Y, b.Y))-pad, int(max(a.X, b.X))+pad, int(max(a.Y, b.Y))+pad)
+	return image.Rect(int(lo.X)-pad, int(lo.Y)-pad, int(hi.X)+pad, int(hi.Y)+pad)
 }
 
 func (c *Canvas) handleAt(p f32.Point) (int, bool) {
@@ -464,6 +514,33 @@ func (c *Canvas) drawSelectionChrome(gtx layout.Context) {
 		paint.FillShape(gtx.Ops, Accent, clip.Ellipse(rect.Inset(-1)).Op(gtx.Ops))
 		paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 255}, clip.Ellipse(rect.Inset(1)).Op(gtx.Ops))
 	}
+	// The rotate handle: a round knob on a short stalk off the bottom-right
+	// corner (clear of the selection bar, the resize corners and the +s).
+	if p, ok := c.rotHandle(); ok {
+		var stalk clip.Path
+		stalk.Begin(gtx.Ops)
+		stalk.MoveTo(f32.Pt(float32(r.Max.X), float32(r.Max.Y)))
+		stalk.LineTo(p)
+		paint.FillShape(gtx.Ops, Accent, clip.Stroke{Path: stalk.End(), Width: 1.5}.Op())
+		kr := gtx.Dp(7)
+		knob := image.Rect(int(p.X)-kr, int(p.Y)-kr, int(p.X)+kr, int(p.Y)+kr)
+		paint.FillShape(gtx.Ops, Accent, clip.Ellipse(knob).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 255}, clip.Ellipse(knob.Inset(gtx.Dp(2))).Op(gtx.Ops))
+		// A small turning arrow inside.
+		var arc clip.Path
+		arc.Begin(gtx.Ops)
+		ar := float32(kr) * 0.45
+		for k := 0; k <= 10; k++ {
+			ang := -2.4 + 3.6*float64(k)/10
+			q := p.Add(f32.Pt(ar*float32(math.Cos(ang)), ar*float32(math.Sin(ang))))
+			if k == 0 {
+				arc.MoveTo(q)
+			} else {
+				arc.LineTo(q)
+			}
+		}
+		paint.FillShape(gtx.Ops, Accent, clip.Stroke{Path: arc.End(), Width: max(1, float32(gtx.Dp(1.2)))}.Op())
+	}
 	// Bend handles: ends (white) and the middle (filled) of a line/arrow.
 	if hs, ok := c.bendHandles(); ok {
 		for i, q := range hs {
@@ -477,6 +554,22 @@ func (c *Canvas) drawSelectionChrome(gtx layout.Context) {
 	}
 }
 
+// rotHandle is where the rotate knob sits, off the selection's bottom-right.
+func (c *Canvas) rotHandle() (f32.Point, bool) {
+	if c.sel == nil || c.bend != nil || c.crop != nil || (c.gesture != gNone && c.gesture != gRotate) {
+		return f32.Point{}, false
+	}
+	r := c.selScreenRect()
+	return f32.Pt(float32(r.Max.X)+22, float32(r.Max.Y)+22), true
+}
+
+func (c *Canvas) rotHandleAt(p f32.Point) bool {
+	h, ok := c.rotHandle()
+	return ok && hypot(h.Sub(p)) < 12
+}
+
+func angleOf(d f32.Point) float32 { return float32(math.Atan2(float64(d.Y), float64(d.X))) }
+
 func (c *Canvas) selectLasso(page *document.Page, poly []f32.Point) {
 	var items []selItem
 	tap := len(poly) < 3 || polyLen(poly) < 6/c.scale
@@ -485,6 +578,9 @@ func (c *Canvas) selectLasso(page *document.Page, poly []f32.Point) {
 			continue
 		}
 		for _, it := range l.Items {
+			if document.IsLocked(it) {
+				continue
+			}
 			if tap {
 				if hitItem(it, poly[0], 4/c.scale) {
 					items = []selItem{{l, it}} // topmost wins
@@ -497,6 +593,12 @@ func (c *Canvas) selectLasso(page *document.Page, poly []f32.Point) {
 		}
 	}
 	if tap && len(items) == 1 {
+		// A tapped arrow carries its label along.
+		if s, ok := items[0].item.(*document.Stroke); ok {
+			if lb, l := arrowLabel(page, s); lb != nil {
+				items = append(items, selItem{l, lb})
+			}
+		}
 		// A tapped shape carries its label along.
 		if s, ok := items[0].item.(*document.Stroke); ok && closedOutline(s) {
 			for _, l := range page.Layers {
@@ -510,7 +612,10 @@ func (c *Canvas) selectLasso(page *document.Page, poly []f32.Point) {
 			}
 		}
 	}
-	c.sel = newSelection(page, items)
+	c.sel = newSelection(page, expandGroups(page, items))
+	if tap && c.sel == nil { // tapped something locked? offer to unlock it
+		c.hintLocked(page, poly[0])
+	}
 }
 
 func hitItem(it document.Item, p f32.Point, r float32) bool {
@@ -566,6 +671,7 @@ func polyLen(poly []f32.Point) float32 {
 // lift hides the selected items from the cached page so a drag only
 // redraws the selection, not the whole page.
 func (c *Canvas) lift() {
+	c.CommitRestyle()
 	s := c.sel
 	if s.lifted {
 		return
@@ -573,7 +679,8 @@ func (c *Canvas) lift() {
 	for _, si := range s.items {
 		c.skip[si.item] = true
 	}
-	s.lifted, s.move, s.scale, s.anchor = true, f32.Point{}, 1, f32.Point{}
+	s.lifted, s.move, s.scale, s.anchor, s.rot = true, f32.Point{}, 1, f32.Point{}, 0
+	c.findFollowers()
 	s.page.Touch()
 }
 
@@ -586,20 +693,41 @@ func (c *Canvas) bake() {
 	for _, si := range s.items {
 		delete(c.skip, si.item)
 	}
-	s.lifted = false
+	for _, f := range s.followers {
+		delete(c.skip, f.old)
+		if f.label != nil {
+			delete(c.skip, f.label)
+		}
+	}
+	followers := s.followers
+	s.lifted, s.followers = false, nil
 	m, sc := s.transform()
-	if s.move == (f32.Point{}) && sc == 1 {
+	if s.move == (f32.Point{}) && sc == 1 && s.rot == 0 {
 		s.page.Touch()
 		return
 	}
 	var batch document.Batch
+	in := map[document.Item]bool{}
+	for _, si := range s.items {
+		in[si.item] = true
+	}
+	for _, f := range followers {
+		n := s.followed(f)
+		batch = append(batch, &document.Splice{Page: s.page, Layer: f.layer, Old: f.old, New: []document.Item{n}})
+		if f.label != nil {
+			batch = append(batch, &document.Splice{Page: s.page, Layer: f.llayer, Old: f.label, New: []document.Item{carried(f.label, f.old, n)}})
+		}
+	}
 	for i, si := range s.items {
-		n := document.Transformed(si.item, m, sc)
+		n := document.Turned(si.item, m, sc, s.rot)
+		if a, ok := si.item.(*document.Stroke); ok && a.Bind != 0 {
+			n.(*document.Stroke).Bind = s.keptBind(a, in)
+		}
 		batch = append(batch, &document.Splice{Page: s.page, Layer: si.layer, Old: si.item, New: []document.Item{n}})
 		s.items[i].item = n
 	}
 	c.History.Do(c.Doc, batch)
-	s.move, s.scale = f32.Point{}, 1
+	s.move, s.scale, s.rot = f32.Point{}, 1, 0
 	s.recomputeBounds()
 }
 
@@ -666,8 +794,15 @@ func (c *Canvas) Paste() {
 	layer := page.TopLayer()
 	var batch document.Batch
 	var items []selItem
+	regroup := map[string]string{} // a pasted copy is a new group, not the original's
 	for _, it := range c.clipboard {
 		n := document.Transformed(it, m, 1)
+		if g := document.GroupOf(n); g != "" {
+			if regroup[g] == "" {
+				regroup[g] = newGroupID()
+			}
+			n = document.Grouped(n, regroup[g])
+		}
 		batch = append(batch, &document.AddItem{Page: page, Layer: layer, Item: n})
 		items = append(items, selItem{layer, n})
 	}
@@ -698,7 +833,9 @@ func (c *Canvas) SelectAll() {
 			continue
 		}
 		for _, it := range l.Items {
-			items = append(items, selItem{l, it})
+			if !document.IsLocked(it) {
+				items = append(items, selItem{l, it})
+			}
 		}
 	}
 	c.Tool = Select
@@ -720,8 +857,11 @@ type textEdit struct {
 	focus  bool
 	// Labels typed into a shape wrap to the shape and are centred in it.
 	centered bool
-	center   f32.Point
-	boxW     float32
+	// onArrow: a label on a line/arrow, centred on mid with paper behind it.
+	onArrow bool
+	mid     f32.Point
+	center  f32.Point
+	boxW    float32
 }
 
 func (c *Canvas) startText(page *document.Page, pt f32.Point) {
@@ -731,7 +871,7 @@ func (c *Canvas) startText(page *document.Page, pt f32.Point) {
 		l := page.Layers[li]
 		for i := len(l.Items) - 1; i >= 0; i-- {
 			r, ok := l.Items[i].(*document.RawElement)
-			if !ok || r.Name != "text" {
+			if !ok || r.Name != "text" || document.IsLocked(r) {
 				continue
 			}
 			if b, _ := document.ItemBounds(r); b.Expand(3).Contains(pt) {
@@ -744,6 +884,10 @@ func (c *Canvas) startText(page *document.Page, pt f32.Point) {
 		te.pos = f32.Pt(te.old.Float("x"), te.old.Float("y"))
 		te.size, te.color = te.old.Float("size"), te.old.Color()
 		te.family, te.bold, te.italic = ParseFont(te.old.Attr("font"))
+		if te.old.Attr("inkBg") != "" {
+			w, h := measureText(te.old.Attr("font"), te.size, te.old.Text())
+			te.onArrow, te.mid = true, te.pos.Add(f32.Pt(w/2, h/2))
+		}
 		if w := te.old.Float("inkWidth"); w > 0 {
 			te.centered, te.boxW = true, w
 			te.center = f32.Pt(te.pos.X+w/2, 0)
@@ -760,7 +904,10 @@ func (c *Canvas) startText(page *document.Page, pt f32.Point) {
 	} else {
 		te.pos = pt.Sub(f32.Pt(0, te.size*0.6))
 		c.editor.SetText("")
-		if s, _, ok := c.shapeAt(page, pt); ok { // typing in a box: label it
+		if a := c.arrowAt(page, pt); a != nil { // on a line or arrow: label its middle
+			te.onArrow, te.mid = true, arrowMid(a)
+			te.pos = te.mid.Sub(f32.Pt(0, te.size*0.6))
+		} else if s, _, ok := c.shapeAt(page, pt); ok { // typing in a box: label it
 			c.labelIn(te, s)
 		}
 	}
@@ -822,6 +969,11 @@ func (c *Canvas) commitText() {
 			n.SetAttr("font", fontAttr)
 			n.SetAttr("size", document.FormatNum(te.size))
 			n.SetAttr("color", document.ColorString(te.color))
+			if te.onArrow {
+				p := centredAt(te.mid, fontAttr, te.size, txt)
+				n.SetAttr("x", document.FormatNum(p.X))
+				n.SetAttr("y", document.FormatNum(p.Y))
+			}
 			repl = append(repl, n)
 		}
 		c.History.Do(c.Doc, &document.Splice{Page: te.page, Layer: te.layer, Old: te.old, New: repl})
@@ -833,8 +985,14 @@ func (c *Canvas) commitText() {
 			_, h := measureWrapped(fontAttr, te.size, txt, te.boxW)
 			pos = f32.Pt(te.center.X-te.boxW/2, te.center.Y-h/2)
 		}
+		if te.onArrow {
+			pos = centredAt(te.mid, fontAttr, te.size, txt)
+		}
 		el := document.NewText(pos, te.size, te.color, txt)
 		el.SetAttr("font", fontAttr)
+		if te.onArrow {
+			el.SetAttr("inkBg", document.ColorString(te.page.Background.Color))
+		}
 		if te.centered {
 			el.SetAttr("inkWidth", document.FormatNum(te.boxW))
 		}
@@ -908,6 +1066,9 @@ func (c *Canvas) pour(page *document.Page, pt f32.Point) {
 				!s.Bounds().Contains(pt) || !pointInPoly(pt, s.Points) {
 				continue
 			}
+			if s.Locked {
+				return
+			}
 			if s.Fill == c.FillColor {
 				return
 			}
@@ -962,13 +1123,19 @@ func (c *Canvas) shapeAt(page *document.Page, pt f32.Point) (*document.Stroke, *
 		}
 		for i := len(l.Items) - 1; i >= 0; i-- {
 			s, ok := l.Items[i].(*document.Stroke)
-			if ok && s.Tool != document.ToolHighlighter && closedOutline(s) &&
+			if ok && !s.Locked && s.Tool != document.ToolHighlighter && closedOutline(s) &&
 				s.Bounds().Contains(pt) && pointInPoly(pt, s.Points) {
 				return s, l, true
 			}
 		}
 	}
 	return nil, nil, false
+}
+
+// centredAt is where text goes so that it is centred on mid.
+func centredAt(mid f32.Point, fontAttr string, size float32, txt string) f32.Point {
+	w, h := measureText(fontAttr, size, txt)
+	return mid.Sub(f32.Pt(w/2, h/2))
 }
 
 // measureText returns a text element's size in pt.
@@ -986,7 +1153,10 @@ func measureText(fontAttr string, size float32, txt string) (float32, float32) {
 type bendState struct {
 	old, cur *document.Stroke
 	layer    *document.Layer
-	handle   int // 0 start, 1 middle (bend), 2 end
+	handle   int              // 0 start, 1 middle (bend), 2 end
+	sa, sb   *document.Stroke // shapes the ends are stuck to
+	label    *document.RawElement
+	llayer   *document.Layer
 }
 
 // bendHandles: on-screen start, middle and end of a selected line/arrow.
@@ -1026,6 +1196,10 @@ func (c *Canvas) startBend(i int) {
 	si := c.sel.items[0]
 	old := si.item.(*document.Stroke)
 	c.bend = &bendState{old: old, cur: old.Clone(), layer: si.layer, handle: i}
+	c.bend.sa, c.bend.sb = stuckShapes(c.sel.page, old)
+	if c.bend.label, c.bend.llayer = arrowLabel(c.sel.page, old); c.bend.label != nil {
+		c.skip[c.bend.label] = true
+	}
 	c.skip[old] = true
 	c.sel.page.Touch()
 	c.gesture, c.gPage = gBend, c.sel.page
@@ -1052,14 +1226,32 @@ func (c *Canvas) dragBend(pt f32.Point) {
 	s.Ctrl = []f32.Point{a, ctl, b}
 	s.Points = ink.Curve(ink.ShapeByName(s.Shape), a, ctl, b)
 	s.Invalidate()
+	// Dropping an end on a box sticks it there; pulling it off unsticks it.
+	switch bs.handle {
+	case 0:
+		bs.sa = c.snapTarget(c.gPage, pt, bs.sb)
+		c.hot = [2]*document.Stroke{bs.sa, nil}
+	case 2:
+		bs.sb = c.snapTarget(c.gPage, pt, bs.sa)
+		c.hot = [2]*document.Stroke{nil, bs.sb}
+	}
+	aim(s, bs.sa, bs.sb)
 }
 
 func (c *Canvas) finishBend() {
 	bs := c.bend
 	c.bend = nil
 	delete(c.skip, bs.old)
-	c.History.Do(c.Doc, &document.Splice{Page: c.gPage, Layer: bs.layer, Old: bs.old, New: []document.Item{bs.cur}})
-	c.sel = newSelection(c.gPage, []selItem{{bs.layer, bs.cur}})
+	batch := document.Batch{&document.Splice{Page: c.gPage, Layer: bs.layer, Old: bs.old, New: []document.Item{bs.cur}}}
+	items := []selItem{{bs.layer, bs.cur}}
+	if bs.label != nil {
+		delete(c.skip, bs.label)
+		n := carried(bs.label, bs.old, bs.cur)
+		batch = append(batch, &document.Splice{Page: c.gPage, Layer: bs.llayer, Old: bs.label, New: []document.Item{n}})
+		items = append(items, selItem{bs.llayer, n})
+	}
+	c.History.Do(c.Doc, batch)
+	c.sel = newSelection(c.gPage, items)
 }
 
 // labelIn sets up a text edit as a label for shape s: wrapped to the

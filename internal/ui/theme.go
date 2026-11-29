@@ -93,6 +93,22 @@ func lassoGlyph(gtx C, sz int, col color.NRGBA) {
 	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: s * 0.09}.Op())
 }
 
+// arrowGlyph: the classic mouse pointer, "select objects".
+func arrowGlyph(gtx C, sz int, col color.NRGBA) {
+	s := float32(sz)
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	for i, q := range [][2]float32{{0.24, 0.06}, {0.24, 0.84}, {0.43, 0.66}, {0.56, 0.95}, {0.68, 0.90}, {0.55, 0.61}, {0.80, 0.61}} {
+		if i == 0 {
+			p.MoveTo(f32.Pt(q[0]*s, q[1]*s))
+		} else {
+			p.LineTo(f32.Pt(q[0]*s, q[1]*s))
+		}
+	}
+	p.Close()
+	paint.FillShape(gtx.Ops, col, clip.Outline{Path: p.End()}.Op())
+}
+
 // shapesGlyph: a circle, square and triangle — reads as "shapes".
 func shapesGlyph(gtx C, sz int, col color.NRGBA) {
 	s := float32(sz)
@@ -144,6 +160,7 @@ var (
 	gImage     = iconGlyph(icons.EditorInsertPhoto)
 	gPDF       = iconGlyph(icons.ImagePictureAsPDF)
 	gSelect    = glyph(lassoGlyph)
+	gArrow     = glyph(arrowGlyph)
 	gPen       = iconGlyph(icons.ContentCreate)
 	gHighlight = iconGlyph(icons.EditorHighlight)
 	gEraser    = glyph(eraserGlyph)
@@ -166,6 +183,19 @@ var (
 	gClose     = iconGlyph(icons.NavigationClose)
 	gExport    = iconGlyph(icons.FileFileDownload)
 	gHelp      = iconGlyph(icons.ActionHelpOutline)
+	gFront     = iconGlyph(icons.ActionFlipToFront)
+	gDropper   = iconGlyph(icons.ImageColorize)
+	gLock      = iconGlyph(icons.ActionLockOutline)
+	gLink      = iconGlyph(icons.ContentLink)
+	gSplit     = iconGlyph(icons.ActionViewColumn)
+	gStar      = iconGlyph(icons.ToggleStarBorder)
+	gStickers  = iconGlyph(icons.EditorInsertEmoticon)
+	gZoomWin   = iconGlyph(icons.ActionZoomIn)
+	gLeft      = iconGlyph(icons.NavigationChevronLeft)
+	gRight     = iconGlyph(icons.NavigationChevronRight)
+	gReturn    = iconGlyph(icons.HardwareKeyboardReturn)
+	gMinus     = iconGlyph(icons.ContentRemove)
+	gBack      = iconGlyph(icons.ActionFlipToBack)
 )
 
 // iconBtn is a square, rounded icon button with an optional tooltip.
