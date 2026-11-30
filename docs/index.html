@@ -351,6 +351,7 @@
         <ul class="ticks">
           <li>Search, sort by recent or A–Z</li>
           <li>Rename in place, move to Trash</li>
+          <li>See which folder you're in, and switch with one click</li>
           <li>Start new notebooks with your favourite paper</li>
         </ul>
       </div>
@@ -423,7 +424,31 @@
         <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="40"></div></div><span class="val">17 %</span></div>
       </div>
     </div>
-    <p class="note center reveal">Where Xournal++ wins: it uses less memory (335 MB peak vs 549 MB) and slightly less CPU while drawing (19 % vs 27 %, since dot! smooths every stroke live). Idle CPU: dot! 0.0 %, Xournal++ 3.0 %.</p>
+    <p class="note center reveal">Where Xournal++ wins: it uses less memory (335 MB peak vs 549 MB) and slightly less CPU while drawing (19 % vs 27 %, since dot! smooths every stroke live). Idle CPU: dot! 0.0 %, Xournal++ 3.0 %. This comparison was measured before the memory fixes below.</p>
+
+    <div class="bench" style="margin-top:40px">
+      <div class="metric reveal">
+        <h4>Scrolling a 65-page PDF <span>memory · lower is better</span></h4>
+        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">1.2 GB+</span></div>
+        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="40"></div></div><span class="val">490 MB</span></div>
+      </div>
+      <div class="metric reveal">
+        <h4>Busy split view, peak <span>memory · lower is better</span></h4>
+        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">4.5 GB</span></div>
+        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="27"></div></div><span class="val">1.2 GB</span></div>
+      </div>
+      <div class="metric reveal">
+        <h4>GPU memory, page with photos <span>lower is better</span></h4>
+        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">260 MB</span></div>
+        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="30"></div></div><span class="val">78 MB</span></div>
+      </div>
+      <div class="metric reveal">
+        <h4>Home with 14 notebooks <span>memory · lower is better</span></h4>
+        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">440 MB</span></div>
+        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="53"></div></div><span class="val">233 MB</span></div>
+      </div>
+    </div>
+    <p class="note center reveal">Memory after the 30 November fixes, on an Apple M1 with 8 GB: PDF pages stay within a memory budget, pages are drawn as plain rectangles on the GPU, and Home's previews are cached and shared between windows. The drawing looks the same.</p>
 
     <div class="tablewrap reveal" style="margin-top:40px">
       <table>
@@ -455,13 +480,13 @@
       </div>
       <div class="os reveal" data-os="mac-intel">
         <svg><use href="#i-apple"/></svg><h3>macOS</h3><span class="chip">Intel</span>
-        <div class="files"><a href="https://github.com/anikchand461/dot/releases/latest/download/dot-macos-intel.dmg">Download .dmg <span>13.6 MB</span></a></div>
+        <div class="files"><a href="https://github.com/anikchand461/dot/releases/latest/download/dot-macos-intel.dmg">Download .dmg <span>13.7 MB</span></a></div>
       </div>
       <div class="os reveal" data-os="win">
         <svg><use href="#i-win"/></svg><h3>Windows</h3><span class="chip">Windows 10 / 11</span>
         <div class="files">
           <a href="https://github.com/anikchand461/dot/releases/latest/download/dot.exe">x64 .exe <span>26.3 MB</span></a>
-          <a href="https://github.com/anikchand461/dot/releases/latest/download/dot-arm64.exe">ARM64 .exe <span>25.2 MB</span></a>
+          <a href="https://github.com/anikchand461/dot/releases/latest/download/dot-arm64.exe">ARM64 .exe <span>25.3 MB</span></a>
         </div>
       </div>
       <div class="os reveal" data-os="linux">

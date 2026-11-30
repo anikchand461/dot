@@ -55,7 +55,7 @@ It reads and writes Xournal++ files, so you can switch back and forth: nothing i
 | 🔤 **Handwriting fonts** | Shantell Sans (tldraw's font), Caveat, Kalam, Patrick Hand and Indie Flower, plus Sans/Serif/Mono, chosen from a live-preview dropdown. Embedded in exported PDFs. |
 | 📄 **Annotate any PDF** | Write on lecture slides or papers. The export keeps the original pages untouched, so text stays selectable, with your ink drawn on top. |
 | 🖼️ **Paste & crop** | ⌘V a screenshot or image, then resize and crop it on the page. Use any picture as a page background. |
-| 🏠 **Home** | All your notebooks as cards with live previews, plus search, rename in place, and move to Trash. |
+| 🏠 **Home** | All your notebooks as cards with live previews, plus search, rename in place, and move to Trash. Home shows which **folder** you're in; click it to switch to another. |
 | 🪟 **Many windows** | Each window has its own notebook, undo history and tools (Shift ⌘N). |
 | 🔒 **Offline & private** | No account, no cloud, no telemetry. One app file, notebooks saved where you choose, autosave every 20 s. |
 
@@ -89,7 +89,33 @@ Both apps were run through the **same automated workload** on the same Mac (Appl
 
 **In short:** dot! uses noticeably **less CPU**, which matters for battery and heat, and opens large notebooks much faster. Xournal++ uses **less RAM**, because dot! keeps visible pages ready on the GPU so scrolling and zooming stay cheap. Typical frame times in dot! are ~4–7 ms (60–120 fps headroom).
 
-<sub>Method: synthetic mouse input drove both apps; CPU and memory were sampled with <code>ps</code> twice a second. Results vary a little between runs, and Windows/Linux have not been benchmarked yet.</sub>
+<sub>Method: synthetic mouse input drove both apps; CPU and memory were sampled with <code>ps</code> twice a second. Results vary a little between runs, and Windows/Linux have not been benchmarked yet. This comparison was measured before the memory fixes below and hasn't been rerun yet.</sub>
+
+### Memory (latest build)
+
+Measured on an Apple M1 with 8 GB, after the memory fixes of 30 November 2026.
+
+| What | Before | **Now** |
+|---|---:|---:|
+| Scrolling through a 65-page PDF notebook | 1.2 GB, still climbing | **~490 MB, steady** |
+| Home with 14 notebooks (after the first launch) | peak 730 MB, then 440 MB | **peak 310 MB, then 233 MB** |
+| A second window on Home | +230 MB, reading every notebook again | **+200 MB** (previews are shared) |
+| 4 minutes of mixed use: a whiteboard and a PDF in full-screen split view | peaks up to **4.5 GB** | **0.7–1.1 GB**, peak 1.2 GB |
+
+GPU memory for one side of a full-screen split view (2100×2500 px):
+
+| Page on screen | Before | **Now** | Frame time |
+|---|---:|---:|---:|
+| Whiteboard with 119 rectangles | 228 MB | **72 MB** | 7.7 → 6.4 ms |
+| 65-page PDF notebook | 141 MB | **79 MB** | 2.7 → 1.2 ms |
+| 34-page notebook with photos | 260 MB | **78 MB** | 10.6 → 7.2 ms |
+
+What changed:
+- **PDF pages** share a 128 MB budget instead of keeping the last 10 (a page at full quality is about 30 MB). Pages pushed out keep a small copy, so scrolling back shows them at once while the sharp version renders. Pages you scroll past aren't rendered at all.
+- **Pages are drawn as true rectangles**, and lined, grid and dotted paper is drawn a line or a row at a time. Before, the paper, its clip and its ruling each needed a screen-sized scratch texture on the GPU every frame. Two fixes in Gio, the drawing library, make zoomed rectangles cheap and free its upload buffer when it's no longer needed (see `third_party/gioui.org/PATCHED.md`).
+- **Home's previews** of `.xopp` notebooks are kept on disk and shared by every window, so Home doesn't read every notebook again.
+
+The drawing looks the same; the only visible change is that a faint grey line along the edge of PDF pages is gone.
 
 ### Stress test (v0.5.0)
 
@@ -266,7 +292,7 @@ A few habits that help:
 | **`.xopp`** | The Xournal++ format, read and written compatibly. Choose it on Home if you go back and forth with Xournal++. |
 | `.pdf` | Open to annotate; ⌘E exports an annotated PDF. |
 
-Notebooks are saved in your **save folder** (`~/Documents/dot` by default; change it from the logo menu → Save folder). Older `.ink` files from before the rename still open.
+Notebooks are saved in your **save folder** (`~/Documents/dot` by default). Change it from the folder button on Home, or the logo menu → Save folder. Older `.ink` files from before the rename still open.
 
 ## How it's built
 
@@ -294,6 +320,9 @@ Design notes:
 - **Fast rendering:**
   - Each page's ink is recorded in small chunks: an edit re-records only its chunk, and chunks off screen aren't drawn.
   - When zoomed far out, pages are drawn from cached pictures.
+  - Pages, paper and ruling are drawn as rectangles and thin strips, so the GPU never needs screen-sized scratch textures for them.
+  - Rendered PDF pages stay within a memory budget; older ones keep a small stand-in.
+  - Home previews of `.xopp` notebooks are cached on disk (in the user cache folder) and shared between windows.
 - **Never blocks:** saving, opening and PDF rendering run in the background. Autosave writes a snapshot, so drawing never pauses.
 - **Fonts:** the handwriting fonts are bundled under the SIL Open Font License (see `internal/canvas/fonts/`).
 
