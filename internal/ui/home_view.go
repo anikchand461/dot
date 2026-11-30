@@ -171,25 +171,37 @@ func (a *App) homeToolbar(gtx C) D {
 			}),
 			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 			only(!narrow, layout.Rigid(func(gtx C) D {
-				return h.folderBtn.Layout(gtx, func(gtx C) D {
-					col := cMuted
-					if h.folderBtn.Hovered() {
-						col = cText
-					}
-					l := material.Body2(a.th, fmt.Sprintf("%d notebooks · %s", len(h.notes), filepath.Base(a.cfg.Dir())))
-					l.Color, l.MaxLines, l.TextSize = col, 1, unit.Sp(13)
-					if h.folderBtn.Hovered() {
-						a.tooltip(gtx, shortPath(a.cfg.Dir())+" · click to change", image.Pt(gtx.Dp(60), gtx.Dp(24)))
-					}
-					return l.Layout(gtx)
+				n := "notebooks"
+				if len(h.notes) == 1 {
+					n = "notebook"
+				}
+				return layout.Inset{Right: 8}.Layout(gtx, func(gtx C) D {
+					return a.text(gtx, fmt.Sprintf("%d %s in", len(h.notes), n), cMuted, 13)
 				})
 			})),
-			only(!narrow, space(14)),
+			layout.Rigid(a.folderButton),
+			space(14),
 			layout.Rigid(func(gtx C) D {
 				return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
 			}),
 		)
 	})
+}
+
+// folderButton shows the notebook folder Home lists (and new notebooks
+// save to); clicking it picks another.
+func (a *App) folderButton(gtx C) D {
+	h := &a.homeUI
+	dir := filepath.Clean(a.cfg.Dir())
+	label := shortPath(dir)
+	if len([]rune(label)) > 28 { // long: the folder's name, full path in the tooltip
+		label = "…/" + filepath.Base(dir)
+	}
+	dims := a.flatButton(gtx, &h.folderBtn, iconGlyph(iconsFolder), label, false)
+	if h.folderBtn.Hovered() {
+		a.tooltip(gtx, shortPath(dir)+" · click to choose another folder", image.Pt(dims.Size.X/2, dims.Size.Y+gtx.Dp(4)))
+	}
+	return dims
 }
 
 type segment struct {

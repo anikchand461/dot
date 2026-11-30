@@ -866,6 +866,9 @@ func (a *App) chooseSaveFolder() {
 			a.cfg.SaveDir = dir
 			settings.Save(a.collectSettings())
 			a.notify("New notebooks save to " + shortPath(dir))
+			if a.home {
+				a.scanNotes() // show the new folder's notebooks
+			}
 		}
 	})
 }

@@ -1,12 +1,12 @@
 package ui
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -16,7 +16,6 @@ import (
 	"gioui.org/widget"
 
 	"dot/internal/document"
-	"dot/internal/export"
 	"dot/internal/settings"
 	"dot/internal/trash"
 )
@@ -139,48 +138,35 @@ func (a *App) scanNotes() {
 	})
 }
 
-// loadThumbs reads each notebook and renders its first page, one at a
-// time, updating the cards as they become ready.
+// loadThumbs fills in each card's preview and page count, one at a time,
+// updating the cards as they become ready. Previews are shared with other
+// windows and kept on disk (see noteThumb), so this is usually quick.
 func (a *App) loadThumbs(gen int64, todo []*noteInfo) {
 	if len(todo) == 0 {
 		return
 	}
 	go func() {
+		heavy := false
 		for _, n := range todo {
 			if gen != a.homeUI.gen.Load() {
-				return
+				break
 			}
-			n := n
-			if document.IsDott(n.path) {
-				if png, pages, err := document.DottPreview(n.path); err == nil && len(png) > 0 {
-					if img, _, err := image.Decode(bytes.NewReader(png)); err == nil {
-						a.results <- func() {
-							n.loaded, n.pages = true, pages
-							n.thumb, n.thumbSize = paint.NewImageOp(img), img.Bounds().Size()
-						}
-						a.w.Invalidate()
-						continue
-					}
-				}
-			}
-			d, err := document.OpenFile(n.path)
-			if err != nil {
-				a.results <- func() { n.loaded, n.failed = true, true }
-				a.w.Invalidate()
-				continue
-			}
-			p := d.Pages[0]
-			img, err := export.Thumbnail(p, 300, 420)
+			t, h := noteThumb(n.path)
+			heavy = heavy || h
 			a.results <- func() {
-				n.loaded, n.pages = true, len(d.Pages)
-				n.pdf = p.Background.Type == "pdf"
-				if err == nil {
-					n.thumb, n.thumbSize = paint.NewImageOp(img), img.Bounds().Size()
+				n.loaded, n.pages, n.pdf = true, t.pages, t.pdf
+				if t.img != nil {
+					n.thumb, n.thumbSize = paint.NewImageOp(t.img), t.img.Bounds().Size()
 				} else {
 					n.failed = true
 				}
 			}
 			a.w.Invalidate()
+		}
+		if heavy {
+			// Reading whole notebooks left a lot of garbage: give it back
+			// to the system now rather than keeping it around.
+			debug.FreeOSMemory()
 		}
 	}()
 }

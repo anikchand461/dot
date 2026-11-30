@@ -60,7 +60,7 @@ func TestSplitViewKeepsOtherSidesPDFPages(t *testing.T) {
 	drawLeft()
 	drawRight()
 	key := pdfKey{path, 0}
-	for range 200 {
+	for range 2000 { // up to 10 s: the PDF engine may be compiling (cold cache)
 		pdfs.Lock()
 		idle := pdfs.m[key] != nil && pdfs.m[key].pending == 0
 		pdfs.Unlock()
