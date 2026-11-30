@@ -190,31 +190,28 @@ func drawRuling(ops *op.Ops, r document.Ruling) {
 func DrawStroke(ops *op.Ops, s *document.Stroke) { drawStroke(ops, s, 0) }
 
 func drawStroke(ops *op.Ops, s *document.Stroke, minSeg float32) {
+	if s.Rainbow || s.Glitter {
+		drawBatched(ops, []*document.Stroke{s}, minSeg)
+		return
+	}
 	if s.Fill.A > 0 && len(s.Points) > 2 {
 		fillPoly(ops, s.Points, s.Fill)
 	}
-	if s.Rainbow {
-		drawRainbow(ops, []*document.Stroke{s}, minSeg)
-		return
-	}
-	if s.Glitter {
-		base := s.Clone()
-		base.Glitter, base.Fill, base.Color = false, color.NRGBA{}, s.GlitterBase()
-		drawStroke(ops, base, minSeg)
-		for _, sp := range s.Sparkles() {
-			fillPoly(ops, sp.Poly, sp.Color)
-		}
-		return
-	}
+	// Every piece (dashes, dots, sketch lines) in one fill, not one each.
+	var path clip.Path
+	path.Begin(ops)
+	tracePieces(&path, s, minSeg)
+	paint.FillShape(ops, s.Color, clip.Outline{Path: path.End()}.Op())
+}
+
+// tracePieces adds s's pieces to path: dots as discs, the rest as outlines.
+func tracePieces(path Pather, s *document.Stroke, minSeg float32) {
 	for _, pc := range s.Pieces() {
 		if pc.Dot {
-			var path clip.Path
-			path.Begin(ops)
-			circle(&path, pc.Points[0], pc.Widths[0]/2)
-			paint.FillShape(ops, s.Color, clip.Outline{Path: path.End()}.Op())
+			circle(path, pc.Points[0], pc.Widths[0]/2)
 			continue
 		}
-		drawSolid(ops, &document.Stroke{Points: pc.Points, Widths: pc.Widths, Width: s.Width, Color: s.Color}, minSeg)
+		solidOutline(path, &document.Stroke{Points: pc.Points, Widths: pc.Widths, Width: s.Width}, minSeg)
 	}
 }
 
@@ -223,45 +220,95 @@ func drawStroke(ops *op.Ops, s *document.Stroke, minSeg float32) {
 // costs per frame.
 const rainbowBands = 48
 
-// isRainbowRun reports whether it can join a run drawn by drawRainbow.
-func isRainbowRun(it document.Item) bool {
+// isBatched reports whether it can join a run drawn by drawBatched.
+func isBatched(it document.Item) bool {
 	s, ok := it.(*document.Stroke)
-	return ok && s.Rainbow && s.Fill.A == 0
+	return ok && (s.Rainbow || s.Glitter) && s.Fill.A == 0
 }
 
-// drawRainbow draws rainbow strokes as one shape per hue band, in the
-// order the bands first appear. Drawn a segment at a time instead, every
-// few points of rainbow ink was its own fill, redrawn each frame.
-func drawRainbow(ops *op.Ops, strokes []*document.Stroke, minSeg float32) {
-	var segs [rainbowBands][]*document.Stroke
-	var order []int
+// fillBatch gathers shapes by colour and fills each colour once, in the
+// order the colours first appear.
+type fillBatch struct {
+	order   []color.NRGBA
+	strokes map[color.NRGBA][]*document.Stroke
+	polys   map[color.NRGBA][][]f32.Point
+}
+
+func (b *fillBatch) seen(c color.NRGBA) {
+	if b.strokes == nil {
+		b.strokes, b.polys = map[color.NRGBA][]*document.Stroke{}, map[color.NRGBA][][]f32.Point{}
+	}
+	if _, ok := b.strokes[c]; ok {
+		return
+	}
+	if _, ok := b.polys[c]; ok {
+		return
+	}
+	b.order = append(b.order, c)
+}
+
+func (b *fillBatch) addStroke(c color.NRGBA, s *document.Stroke) {
+	b.seen(c)
+	b.strokes[c] = append(b.strokes[c], s)
+}
+
+func (b *fillBatch) addPoly(c color.NRGBA, poly []f32.Point) {
+	b.seen(c)
+	b.polys[c] = append(b.polys[c], poly)
+}
+
+func (b *fillBatch) fill(ops *op.Ops, minSeg float32) {
+	for _, c := range b.order {
+		var path clip.Path
+		path.Begin(ops)
+		for _, s := range b.strokes[c] {
+			tracePieces(&path, s, minSeg)
+		}
+		for _, poly := range b.polys[c] {
+			path.MoveTo(poly[0])
+			for _, p := range poly[1:] {
+				path.LineTo(p)
+			}
+			path.Close()
+		}
+		paint.FillShape(ops, c, clip.Outline{Path: path.End()}.Op())
+	}
+}
+
+// sparkleColor rounds a glitter fleck's colour a little, so a run of
+// glitter ink needs a few dozen fills instead of one per fleck.
+func sparkleColor(c color.NRGBA) color.NRGBA {
+	q := func(v uint8, step int) uint8 { return uint8(min(255, (int(v)+step/2)/step*step)) }
+	return color.NRGBA{q(c.R, 32), q(c.G, 32), q(c.B, 32), q(c.A, 64)}
+}
+
+// drawBatched draws rainbow and glitter strokes: the ink (rainbow bands,
+// glitter bases) one fill per colour, then the sparkles one fill per
+// colour on top. Drawn piece by piece instead, every few points of this
+// ink was its own fill, redrawn each frame, so writing slowed as it piled up.
+func drawBatched(ops *op.Ops, strokes []*document.Stroke, minSeg float32) {
+	var ink, sparkles fillBatch
 	for _, s := range strokes {
 		if s.Fill.A > 0 && len(s.Points) > 2 {
 			fillPoly(ops, s.Points, s.Fill)
 		}
-		parts, bands := s.RainbowBands(rainbowBands)
-		for i, seg := range parts {
-			b := bands[i]
-			if segs[b] == nil {
-				order = append(order, b)
+		switch {
+		case s.Rainbow:
+			segs, _ := s.RainbowBands(rainbowBands)
+			for _, seg := range segs {
+				ink.addStroke(seg.Color, seg)
 			}
-			segs[b] = append(segs[b], seg)
-		}
-	}
-	for _, b := range order {
-		var path clip.Path
-		path.Begin(ops)
-		for _, seg := range segs[b] {
-			for _, pc := range seg.Pieces() {
-				if pc.Dot {
-					circle(&path, pc.Points[0], pc.Widths[0]/2)
-					continue
-				}
-				solidOutline(&path, &document.Stroke{Points: pc.Points, Widths: pc.Widths, Width: seg.Width}, minSeg)
+		case s.Glitter:
+			base := s.Clone()
+			base.Glitter, base.Fill = false, color.NRGBA{}
+			ink.addStroke(s.GlitterBase(), base)
+			for _, sp := range s.Sparkles() {
+				sparkles.addPoly(sparkleColor(sp.Color), sp.Poly)
 			}
 		}
-		paint.FillShape(ops, segs[b][0].Color, clip.Outline{Path: path.End()}.Op())
 	}
+	ink.fill(ops, minSeg)
+	sparkles.fill(ops, minSeg)
 }
 
 // fillPoly paints the inside of a (closed or implicitly closed) outline.
@@ -274,16 +321,6 @@ func fillPoly(ops *op.Ops, pts []f32.Point, c color.NRGBA) {
 	}
 	path.Close()
 	paint.FillShape(ops, c, clip.Outline{Path: path.End()}.Op())
-}
-
-func drawSolid(ops *op.Ops, s *document.Stroke, minSeg float32) {
-	if len(s.Points) == 0 {
-		return
-	}
-	var path clip.Path
-	path.Begin(ops)
-	solidOutline(&path, s, minSeg)
-	paint.FillShape(ops, s.Color, clip.Outline{Path: path.End()}.Op())
 }
 
 // Pather receives an outline; *clip.Path is one.

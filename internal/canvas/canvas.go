@@ -516,14 +516,14 @@ func bgKey(p *document.Page) string {
 func (c *Canvas) recordChunk(items []document.Item, lod float32) *inkChunk {
 	ch := &inkChunk{items: append([]document.Item(nil), items...)}
 	m := op.Record(&ch.ops)
-	var rainbow []*document.Stroke // a run of rainbow strokes, drawn together
+	var run []*document.Stroke // a run of rainbow and glitter strokes, drawn together
 	for k, it := range ch.items {
-		if isRainbowRun(it) {
-			rainbow = append(rainbow, it.(*document.Stroke))
+		if isBatched(it) {
+			run = append(run, it.(*document.Stroke))
 		} else {
-			if len(rainbow) > 0 {
-				drawRainbow(&ch.ops, rainbow, lod)
-				rainbow = rainbow[:0]
+			if len(run) > 0 {
+				drawBatched(&ch.ops, run, lod)
+				run = run[:0]
 			}
 			drawItem(&ch.ops, it, Shaper(), lod)
 		}
@@ -538,8 +538,8 @@ func (c *Canvas) recordChunk(items []document.Item, lod float32) *inkChunk {
 			}
 		}
 	}
-	if len(rainbow) > 0 {
-		drawRainbow(&ch.ops, rainbow, lod)
+	if len(run) > 0 {
+		drawBatched(&ch.ops, run, lod)
 	}
 	ch.call = m.Stop()
 	return ch
