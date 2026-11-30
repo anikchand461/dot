@@ -24,3 +24,5 @@ require (
 	golang.org/x/net v0.61.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 )
+
+replace gioui.org => ./third_party/gioui.org
