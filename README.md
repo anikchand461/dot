@@ -15,6 +15,7 @@
   <img alt="Linux" src="https://img.shields.io/badge/Linux-x64%20%7C%20ARM64-8b6cff">
   <img alt="Go" src="https://img.shields.io/badge/Go-1.26-00ADD8">
   <img alt="Offline" src="https://img.shields.io/badge/works-100%25%20offline-2ea043">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
 </p>
 
 <p align="center">
@@ -417,6 +418,17 @@ Run the tests with `go test ./...`. They cover ink, shape recognition, file roun
 - Faster PDF export of big notebooks (build pages in parallel)
 - Smaller "Small" PDFs for ink-heavy notebooks (simplify strokes)
 - Benchmarks on Windows and Linux
+
+## License
+
+dot! is open source under the [Apache License 2.0](LICENSE). You can use, change and share it, including commercially, as long as you keep the license and copyright notices and say what you changed.
+
+Copyright 2026 Anik Chand.
+
+Bundled third-party parts keep their own licenses:
+- **Gio** (the UI toolkit, patched under `third_party/gioui.org/`): Unlicense or MIT, see `third_party/gioui.org/LICENSE`.
+- **Handwriting fonts** (Shantell Sans, Caveat, Kalam, Patrick Hand, Indie Flower): SIL Open Font License, see `internal/canvas/fonts/`.
+- **Go libraries** listed in `go.mod`, including PDFium through go-pdfium: their own licenses.
 
 ---
 
