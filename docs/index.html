@@ -245,6 +245,40 @@
   .change h4 { margin: 6px 0 8px; font-size: 16px; }
   .change p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
 
+  /* market comparison */
+  .ptable.matrix th, .ptable.matrix td { padding: 11px 9px; }
+  .ptable.matrix td:not(:first-child), .ptable.matrix th:not(:first-child) { text-align: center; white-space: normal; }
+  .ptable.matrix th { font-size: 11.5px; line-height: 1.3; vertical-align: bottom; }
+  .ptable.matrix td:first-child { white-space: nowrap; font-weight: 500; }
+  .ptable.matrix td.price:not(:first-child) { color: #cfcfd8; font-size: 13px; min-width: 150px; text-align: left; }
+  .ptable.matrix th.price:not(:first-child) { text-align: left; }
+  .ptable.matrix td.wrap:not(:first-child) { text-align: left; }
+  .ptable tr.me td { background: rgba(139, 108, 255, .09); }
+  .ptable tr.me td:first-child { color: var(--accent2); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+  .ptable .y { color: var(--good); font-weight: 700; }
+  .ptable .n { color: #5b5c68; }
+  .ptable .p { color: #e8c063; font-size: 13px; }
+  .ptable tr.group td {
+    background: transparent; color: var(--accent2); font-size: 12px; font-weight: 600; letter-spacing: .08em;
+    text-transform: uppercase; padding-top: 18px; text-align: left;
+  }
+  .ptable td.wrap { white-space: normal; text-align: left; color: var(--muted); font-size: 13.5px; min-width: 260px; padding-left: 14px; }
+  .sizes { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 24px 14px; }
+  .sizes .row { grid-template-columns: 150px 1fr 92px; margin: 11px 0; }
+  .sizes .row.dot .val { color: var(--accent2); font-weight: 700; }
+  .sizes .cap { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+  .duel > div { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px; }
+  .duel > div.lead { border-color: rgba(63, 185, 80, .3); background: linear-gradient(160deg, rgba(63, 185, 80, .07), transparent 55%), var(--card); }
+  .duel > div.gap { border-color: rgba(227, 179, 65, .28); background: linear-gradient(160deg, rgba(227, 179, 65, .06), transparent 55%), var(--card); }
+  .duel h4 { margin: 0 0 12px; font-size: 16px; }
+  .duel ul { list-style: none; margin: 0; padding: 0; }
+  .duel li { position: relative; padding-left: 26px; margin: 10px 0; color: #cfcfd8; font-size: 14.5px; line-height: 1.5; }
+  .duel li::before { position: absolute; left: 0; top: 0; font-weight: 700; }
+  .duel .lead li::before { content: "✓"; color: var(--good); }
+  .duel .gap li::before { content: "→"; color: #e8c063; }
+  .duel li b { color: var(--text); }
+
   /* performance: method */
   .method { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 4px; }
   .method div { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
@@ -348,6 +382,8 @@
     .m .row { grid-template-columns: 64px 1fr 62px; }
     .pen, .pens .head { grid-template-columns: 62px 1fr 50px; }
     .pen .cpu, .pen .cv, .pens .head .cpuh { display: none; }
+    .duel { grid-template-columns: 1fr; }
+    .sizes .row { grid-template-columns: 96px 1fr 70px; font-size: 13px; }
     th, td { padding: 12px 8px; font-size: 14px; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -371,6 +407,7 @@
     <div class="links">
       <a href="#features">Features</a>
       <a href="#compare">Performance</a>
+      <a href="#market">Compare</a>
       <a href="#download">Download</a>
       <a class="gh-btn" href="https://github.com/anikchand461/dot" target="_blank" rel="noopener"><svg><use href="#i-gh"/></svg>GitHub</a>
     </div>
@@ -724,6 +761,103 @@
         <tr><td>Single-file notebooks with images &amp; PDF inside (<code>.dott</code>)</td><td class="no">—</td><td class="yes">✓</td></tr>
         <tr><td>Layers, LaTeX, audio recording, plugins</td><td class="yes">✓</td><td class="no">not yet</td></tr>
       </table>
+    </div>
+  </div>
+</section>
+
+<section id="market">
+  <div class="wrap">
+    <div class="center reveal">
+      <div class="eyebrow">dot! and the alternatives</div>
+      <h2>How it stacks up.</h2>
+      <p class="sub">The best-known handwriting and whiteboard apps, paid and free, on every desktop. Compiled from the makers' own listings and public user reports, November 2026. Prices change, so check before you buy.</p>
+    </div>
+
+    <h3 class="ph">Platforms, price and features</h3>
+    <div class="twrap reveal">
+      <table class="ptable matrix">
+        <tr><th>App</th><th>Windows</th><th>Mac</th><th>Linux</th><th>iPad · Android</th><th class="price">Price</th><th>Offline, no account</th><th>PDF notes</th><th>Diagrams</th><th>Handwriting → text</th></tr>
+        <tr class="me"><td>dot!</td><td class="y">✓</td><td class="y">✓</td><td class="p">0.4</td><td class="n">—</td><td class="price"><b>Free</b>, no ads, no account</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓ Excalidraw-style</td><td class="n">—</td></tr>
+        <tr class="group"><td colspan="10">Paid, iPad-first</td></tr>
+        <tr><td>Goodnotes</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="y">✓ ✓</td><td class="price">Free tier · $11.99 / yr · Pro $35.99 / yr</td><td class="p">partly</td><td class="y">✓</td><td class="p">basic</td><td class="y">✓</td></tr>
+        <tr><td>Notability</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="y">✓ —</td><td class="price">Free tier · paid plans</td><td class="p">partly</td><td class="y">✓</td><td class="p">basic</td><td class="y">✓ paid</td></tr>
+        <tr><td>Noteshelf 3</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="y">✓ ✓</td><td class="price">Bought per system · ~$15 lifetime on Apple</td><td class="p">partly</td><td class="y">✓</td><td class="p">basic</td><td class="y">✓</td></tr>
+        <tr><td>MyScript Notes (Nebo)</td><td class="p">frozen</td><td class="p">?</td><td class="n">—</td><td class="y">✓ ✓</td><td class="price">Paid</td><td class="p">partly</td><td class="y">✓</td><td class="p">recognised</td><td class="y">✓ best</td></tr>
+        <tr><td>Concepts</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="y">✓ ✓</td><td class="price">Free · Pro ~$30 / yr</td><td class="y">✓</td><td class="p">limited</td><td class="y">✓ precise</td><td class="n">—</td></tr>
+        <tr><td>Drawboard PDF</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="price">Free basic · Pro subscription</td><td class="y">✓</td><td class="y">✓ focus</td><td class="p">markup</td><td class="n">—</td></tr>
+        <tr class="group"><td colspan="10">Free, from Microsoft and Apple</td></tr>
+        <tr><td>OneNote</td><td class="y">✓</td><td class="y">✓</td><td class="p">web</td><td class="y">✓ ✓</td><td class="price">Free</td><td class="n">account</td><td class="p">printouts</td><td class="p">basic</td><td class="y">✓ Windows</td></tr>
+        <tr><td>Microsoft Journal</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="price">Free · last update Oct 2025</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="p">partly</td></tr>
+        <tr><td>Microsoft Whiteboard</td><td class="n">retired</td><td class="n">—</td><td class="n">—</td><td class="n">retired</td><td class="price">App retired Oct 2026 · Teams &amp; web only</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td></tr>
+        <tr><td>Apple Freeform</td><td class="n">—</td><td class="p">mouse</td><td class="n">—</td><td class="y">✓ —</td><td class="price">Free</td><td class="n">account</td><td class="n">—</td><td class="y">✓</td><td class="p">iPad</td></tr>
+        <tr class="group"><td colspan="10">Free and open source</td></tr>
+        <tr><td>Xournal++</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="price">Free</td><td class="y">✓</td><td class="y">✓</td><td class="p">basic</td><td class="n">—</td></tr>
+        <tr><td>Rnote</td><td class="y">✓</td><td class="p">unofficial</td><td class="y">✓</td><td class="n">—</td><td class="price">Free</td><td class="y">✓</td><td class="p">import</td><td class="y">✓</td><td class="n">—</td></tr>
+        <tr><td>Saber</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓ ✓</td><td class="price">Free</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td></tr>
+        <tr><td>Stylus Labs Write</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓ ✓</td><td class="price">Free · iOS full $8.99</td><td class="y">✓</td><td class="p">basic</td><td class="n">—</td><td class="n">—</td></tr>
+        <tr class="group"><td colspan="10">Whiteboards</td></tr>
+        <tr><td>Excalidraw</td><td class="p">web</td><td class="p">web</td><td class="p">web</td><td class="p">web</td><td class="price">Free · Plus $6–7 / month</td><td class="p">mostly</td><td class="n">—</td><td class="y">✓ focus</td><td class="n">—</td></tr>
+      </table>
+    </div>
+
+    <h3 class="ph">How heavy is each app?</h3>
+    <p class="pl">App size as listed by each store, against dot! installed. Smaller downloads, faster updates, less disk.</p>
+    <div class="sizes reveal">
+      <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="3.4"></div></div><span class="val">24–26 MB</span></div>
+      <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="32"></div></div><span class="val">~243 MB</span></div>
+      <div class="row"><span class="who">Noteshelf 3</span><div class="track"><div class="fill" data-w="55"></div></div><span class="val">~416 MB</span></div>
+      <div class="row"><span class="who">Notability</span><div class="track"><div class="fill" data-w="55"></div></div><span class="val">~417 MB</span></div>
+      <div class="row"><span class="who">Goodnotes</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">~759 MB</span></div>
+      <p class="cap">Xournal++: installed size on Windows. Goodnotes, Notability, Noteshelf: App Store size. OneNote ships inside Microsoft 365, which asks for 4 GB of disk on Windows and 10 GB on a Mac.</p>
+    </div>
+
+    <div class="mgrid" style="margin-top:16px">
+      <div class="m reveal"><div class="top"><h4>Goodnotes for Windows<span class="unit">official minimum</span></h4><span class="badge even">4 GB RAM</span></div><p class="foot">Windows 10 or later. Recommends an internet connection; offline use may be limited.</p></div>
+      <div class="m reveal"><div class="top"><h4>Microsoft Journal<span class="unit">official minimum</span></h4><span class="badge even">4 GB RAM</span></div><p class="foot">8 GB recommended, and made for pen-and-touch Windows devices.</p></div>
+      <div class="m reveal"><div class="top"><h4>dot!<span class="unit">measured, Apple M1 · 8 GB</span></h4><span class="badge">0.0 % idle</span></div><p class="foot">72–132 MB with a heavy notebook open and idle; about 230 MB on Home; under 1.2 GB at its busiest.</p></div>
+    </div>
+
+    <h3 class="ph">Memory in everyday use</h3>
+    <p class="pl">No maker publishes memory figures, so this is what users report. Reports come mostly from people with problems, on different machines, so they show the worst cases, not the typical one.</p>
+    <div class="twrap reveal">
+      <table class="ptable matrix">
+        <tr><th>App</th><th class="price">What's reported</th></tr>
+        <tr class="me"><td>dot!</td><td class="wrap">Measured: <b>0.0 %</b> CPU at rest, ~230 MB on Home, ~490 MB scrolling a 65-page PDF, peak 1.2 GB in a busy split view. Notebooks are plain files, the size of what's in them.</td></tr>
+        <tr><td>Xournal++</td><td class="wrap">Measured alongside dot!: 147 MB idle, 335 MB peak on a 58-page notebook, 3.0 % CPU at rest.</td></tr>
+        <tr><td>Goodnotes</td><td class="wrap">Users report several GB of memory with a few documents open, slowdowns over long sessions, and storage far larger than the notes themselves (a 6 GB library taking 27 GB).</td></tr>
+        <tr><td>OneNote</td><td class="wrap">Typically 100–400 MB. Users report much more with large PDF printouts or sync problems, and big local caches on Mac.</td></tr>
+        <tr><td>Notability</td><td class="wrap">Users report high CPU on Mac while it indexes notes, then settling down.</td></tr>
+        <tr><td>Apple Freeform</td><td class="wrap">Users report boards taking up tens of GB of disk.</td></tr>
+        <tr><td>Rnote</td><td class="wrap">Open reports of memory climbing to 3.5–4 GB when zooming out over big documents, and of large PDF imports running out of memory.</td></tr>
+        <tr><td>Saber</td><td class="wrap">Users report large notes taking around 30 seconds to open, and pauses of 10–60 seconds with PDFs.</td></tr>
+        <tr><td>Excalidraw</td><td class="wrap">Slows down with thousands of shapes in one drawing.</td></tr>
+      </table>
+    </div>
+
+    <h3 class="ph">The honest summary</h3>
+    <div class="duel">
+      <div class="lead reveal">
+        <h4>Where dot! leads</h4>
+        <ul>
+          <li><b>The only app here that's free</b> and combines pen pressure, PDF annotation and Excalidraw-style diagrams on both Windows and Mac, offline, with no account.</li>
+          <li><b>Opens Xournal++ notebooks as they are</b>, and saves them back, so switching costs nothing.</li>
+          <li><b>15–30× smaller</b> than the popular paid apps, and <b>0 % CPU</b> when you aren't writing.</li>
+          <li><b>PDF export keeps the original pages</b>: selectable text, clickable links, your choice of quality.</li>
+          <li><b>Your notes are files you own</b>, in a folder you choose; no hidden storage that keeps growing.</li>
+          <li>Nine pens including rainbow and glitter, handwriting fonts, stickers, split view and templates: a set none of the other desktop apps here has together.</li>
+        </ul>
+      </div>
+      <div class="gap reveal">
+        <h4>Where others lead, for now</h4>
+        <ul>
+          <li><b>iPad and Android:</b> Goodnotes, Notability and Noteshelf live there; dot! is for computers with a pen or tablet.</li>
+          <li><b>Sync across devices:</b> built into Goodnotes, OneNote and Saber. With dot!, keep your notebook folder in iCloud Drive or Dropbox.</li>
+          <li><b>Handwriting search and conversion to text:</b> MyScript is the best at it; Goodnotes and Notability do it too.</li>
+          <li><b>Layers, LaTeX and audio recording:</b> in Xournal++, not in dot! yet.</li>
+          <li><b>Linux:</b> Xournal++, Rnote and Saber ship current Linux builds; dot!'s Linux build is still 0.4.</li>
+          <li><b>Real-time collaboration:</b> Excalidraw, Freeform and Goodnotes Pro.</li>
+        </ul>
+      </div>
     </div>
   </div>
 </section>

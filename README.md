@@ -199,6 +199,85 @@ Earlier, rainbow, glitter, dashed and dotted ink were drawn as hundreds of tiny 
 
 Xournal++ is still the better choice if you rely on layers, LaTeX, audio notes or plugins.
 
+## dot! and the alternatives
+
+The best-known handwriting and whiteboard apps, paid and free, compared from the makers' own listings and public user reports (November 2026). Prices change, so check before you buy.
+
+### Platforms, price and features
+
+✅ yes · ➖ no · 🟡 partly
+
+| App | Windows | Mac | Linux | iPad · Android | Price | Offline, no account | PDF notes | Diagrams | Handwriting → text |
+|---|:-:|:-:|:-:|:-:|---|:-:|:-:|:-:|:-:|
+| **dot!** | ✅ | ✅ | 🟡 0.4 | ➖ | **Free**, no ads, no account | ✅ | ✅ | ✅ Excalidraw-style | ➖ |
+| ***Paid, iPad-first*** | | | | | | | | | |
+| Goodnotes | ✅ | ✅ | ➖ | ✅ ✅ | Free tier · $11.99/yr · Pro $35.99/yr | 🟡 | ✅ | 🟡 basic | ✅ |
+| Notability | ➖ | ✅ | ➖ | ✅ ➖ | Free tier · paid plans | 🟡 | ✅ | 🟡 basic | ✅ paid |
+| Noteshelf 3 | ✅ | ✅ | ➖ | ✅ ✅ | Bought per system · ~$15 lifetime on Apple | 🟡 | ✅ | 🟡 basic | ✅ |
+| MyScript Notes (Nebo) | 🟡 no new features | ❓ | ➖ | ✅ ✅ | Paid | 🟡 | ✅ | 🟡 recognised | ✅ best |
+| Concepts | ✅ | ➖ | ➖ | ✅ ✅ | Free · Pro ~$30/yr | ✅ | 🟡 | ✅ precise | ➖ |
+| Drawboard PDF | ✅ | ➖ | ➖ | ➖ | Free basic · Pro subscription | ✅ | ✅ its focus | 🟡 markup | ➖ |
+| ***Free, from Microsoft and Apple*** | | | | | | | | | |
+| OneNote | ✅ | ✅ | 🟡 web | ✅ ✅ | Free | ➖ account | 🟡 printouts | 🟡 basic | ✅ Windows |
+| Microsoft Journal | ✅ | ➖ | ➖ | ➖ | Free · last update Oct 2025 | ✅ | ✅ | ➖ | 🟡 |
+| Microsoft Whiteboard | ➖ retired | ➖ | ➖ | ➖ retired | App retired Oct 2026; Teams & web only | ➖ | ➖ | ✅ | ➖ |
+| Apple Freeform | ➖ | 🟡 mouse | ➖ | ✅ ➖ | Free | ➖ account | ➖ | ✅ | 🟡 iPad |
+| ***Free and open source*** | | | | | | | | | |
+| Xournal++ | ✅ | ✅ | ✅ | ➖ | Free | ✅ | ✅ | 🟡 basic | ➖ |
+| Rnote | ✅ | 🟡 unofficial | ✅ | ➖ | Free | ✅ | 🟡 import | ✅ | ➖ |
+| Saber | ✅ | ✅ | ✅ | ✅ ✅ | Free | ✅ | ✅ | ➖ | ➖ |
+| Stylus Labs Write | ✅ | ✅ | ✅ | ✅ ✅ | Free · iOS full $8.99 | ✅ | 🟡 basic | ➖ | ➖ |
+| ***Whiteboards*** | | | | | | | | | |
+| Excalidraw | 🟡 web | 🟡 web | 🟡 web | 🟡 web | Free · Plus $6–7/month | 🟡 mostly | ➖ | ✅ its focus | ➖ |
+
+### How heavy is each app?
+
+| App | Size | Official minimum |
+|---|---:|---|
+| **dot!** | **24–26 MB** installed (12–14 MB Mac download) | — (measured: 0.0 % CPU idle, 72–132 MB with a heavy notebook open) |
+| Xournal++ | ~243 MB installed (Windows) | — |
+| Noteshelf 3 | ~416 MB (App Store) | macOS 14 |
+| Notability | ~417 MB (App Store) | macOS 14 |
+| Goodnotes | ~759 MB (App Store) | Windows: 4 GB RAM, Windows 10; internet recommended |
+| Microsoft Journal | — | 4 GB RAM (8 GB recommended), pen-and-touch device |
+| OneNote | inside Microsoft 365: 4 GB disk (Windows), 10 GB (Mac) | 4 GB RAM |
+
+dot! is **15–30× smaller** than the popular paid apps.
+
+### Memory in everyday use
+
+No maker publishes memory figures, so this is what users report. Reports come mostly from people with problems, on different machines, so they show the worst cases rather than the typical one.
+
+| App | What's reported |
+|---|---|
+| **dot!** | Measured: **0.0 %** CPU at rest, ~230 MB on Home, ~490 MB scrolling a 65-page PDF, peak 1.2 GB in a busy split view. Notebooks are plain files, the size of what's in them. |
+| Xournal++ | Measured alongside dot!: 147 MB idle, 335 MB peak on a 58-page notebook, 3.0 % CPU at rest. |
+| Goodnotes | Several GB of memory with a few documents open, slowdowns over long sessions, and storage far larger than the notes (a 6 GB library taking 27 GB). |
+| OneNote | Typically 100–400 MB; much more with large PDF printouts or sync problems, and big local caches on Mac. |
+| Notability | High CPU on Mac while it indexes notes, then settling down. |
+| Apple Freeform | Boards taking up tens of GB of disk. |
+| Rnote | Open reports of memory climbing to 3.5–4 GB when zooming out over big documents, and of large PDF imports running out of memory. |
+| Saber | Large notes taking around 30 seconds to open; pauses of 10–60 seconds with PDFs. |
+| Excalidraw | Slows down with thousands of shapes in one drawing. |
+
+### The honest summary
+
+**Where dot! leads**
+- ✅ **The only app here that's free** and combines pen pressure, PDF annotation and Excalidraw-style diagrams on both Windows and Mac, offline, with no account.
+- ✅ **Opens Xournal++ notebooks as they are**, and saves them back, so switching costs nothing.
+- ✅ **15–30× smaller** than the popular paid apps, and **0 % CPU** when you aren't writing.
+- ✅ **PDF export keeps the original pages**: selectable text, clickable links, your choice of quality.
+- ✅ **Your notes are files you own**, in a folder you choose; no hidden storage that keeps growing.
+- ✅ Nine pens including rainbow and glitter, handwriting fonts, stickers, split view and templates: a set none of the other desktop apps here has together.
+
+**Where others lead, for now**
+- ➡️ **iPad and Android:** Goodnotes, Notability and Noteshelf live there; dot! is for computers with a pen or tablet.
+- ➡️ **Sync across devices:** built into Goodnotes, OneNote and Saber. With dot!, keep your notebook folder in iCloud Drive or Dropbox.
+- ➡️ **Handwriting search and conversion to text:** MyScript is the best at it; Goodnotes and Notability do it too.
+- ➡️ **Layers, LaTeX and audio recording:** in Xournal++, not in dot! yet.
+- ➡️ **Linux:** Xournal++, Rnote and Saber ship current Linux builds; dot!'s Linux build is still 0.4.
+- ➡️ **Real-time collaboration:** Excalidraw, Freeform and Goodnotes Pro.
+
 ## Install & run
 
 ### Download
