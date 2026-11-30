@@ -154,6 +154,105 @@
   .row .val { text-align: right; font-variant-numeric: tabular-nums; }
   .note { color: var(--muted); font-size: 13px; margin-top: 22px; }
 
+  /* performance: headline numbers */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 48px; }
+  .stat {
+    position: relative; overflow: hidden; padding: 22px 22px 20px; border-radius: var(--radius);
+    background: linear-gradient(160deg, rgba(139, 108, 255, .14), rgba(139, 108, 255, .02) 60%), var(--card);
+    border: 1px solid rgba(139, 108, 255, .25);
+  }
+  .stat b {
+    display: block; font-size: clamp(32px, 4vw, 42px); line-height: 1.05; font-weight: 800; letter-spacing: -.03em;
+    background: linear-gradient(90deg, #fff, var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat span { display: block; margin-top: 8px; font-size: 14px; color: #cfcfd8; line-height: 1.4; }
+  .stat small { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+
+  /* performance: tabs */
+  .ptabs {
+    display: flex; gap: 6px; margin: 44px auto 0; padding: 5px; width: max-content; max-width: 100%;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; scrollbar-width: none;
+  }
+  .ptabs::-webkit-scrollbar { display: none; }
+  .ptabs button {
+    flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer;
+    font: 500 14px Inter, system-ui, sans-serif; padding: 9px 16px; border-radius: 10px; transition: .2s; white-space: nowrap;
+  }
+  .ptabs button:hover { color: var(--text); }
+  .ptabs button[aria-selected="true"] { background: #2b2c36; color: var(--text); box-shadow: inset 0 0 0 1px rgba(139, 108, 255, .35); }
+  .ptabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ppanel { margin-top: 28px; }
+  .ppanel > .setup {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 0 auto 22px; max-width: 900px;
+  }
+  .chip2 {
+    font-size: 13px; color: #cfcfd8; padding: 5px 12px; border-radius: 999px;
+    background: rgba(255, 255, 255, .04); border: 1px solid var(--line); white-space: nowrap;
+  }
+  .chip2 b { color: var(--text); font-weight: 600; }
+  .ppanel h3.ph { font-size: 18px; margin: 38px 0 6px; }
+  .ppanel p.pl { color: var(--muted); font-size: 15px; margin: 0 0 4px; max-width: 760px; }
+
+  /* performance: metric cards */
+  .mgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+  .mgrid.two { grid-template-columns: repeat(2, 1fr); }
+  .m { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px 18px; display: flex; flex-direction: column; }
+  .m .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .m h4 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+  .m .unit { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; margin-top: 2px; }
+  .badge {
+    flex: none; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+    color: #7ee08a; background: rgba(63, 185, 80, .12); border: 1px solid rgba(63, 185, 80, .3);
+  }
+  .badge.them { color: #e8c063; background: rgba(227, 179, 65, .1); border-color: rgba(227, 179, 65, .3); }
+  .badge.even { color: var(--muted); background: rgba(255, 255, 255, .04); border-color: var(--line); }
+  .m .row { grid-template-columns: 76px 1fr 70px; margin: 7px 0; }
+  .m .foot { margin-top: auto; padding-top: 10px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .row.them .fill { background: #8a7a4a; }
+  .row.them .who { color: var(--text); }
+
+  /* performance: tables */
+  .ptable { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 0; }
+  .ptable th, .ptable td { padding: 12px 14px; border-bottom: 1px solid var(--line); text-align: right; width: auto; font-variant-numeric: tabular-nums; }
+  .ptable th:first-child, .ptable td:first-child { text-align: left; }
+  .ptable td:not(:first-child), .ptable th:not(:first-child) { text-align: right; width: auto; white-space: nowrap; }
+  .ptable tr:last-child td { border-bottom: 0; }
+  .ptable td.hl { color: var(--text); font-weight: 600; }
+  .ptable td .down { color: #7ee08a; font-size: 12.5px; margin-left: 6px; font-weight: 500; }
+  .ptable td.minor { color: var(--muted); }
+  .twrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; overflow-x: auto; margin-top: 18px; }
+
+  /* performance: pen frame times against the 60 Hz budget */
+  .pens { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px 16px; margin-top: 18px; }
+  .pen { display: grid; grid-template-columns: 84px 1fr 64px 1fr 48px; gap: 14px; align-items: center; margin: 12px 0; font-size: 14px; }
+  .pen .n { color: #cfcfd8; }
+  .pen .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .pen .track { position: relative; height: 10px; background: #24252d; border-radius: 99px; overflow: visible; }
+  .pen .fill { height: 100%; border-radius: 99px; width: 0; transition: width 1.2s cubic-bezier(.2, .8, .2, 1); background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .pen .track.cpu .fill { background: linear-gradient(90deg, #3a7b5a, #59c08a); }
+  .pen .track.budget::after {
+    content: ""; position: absolute; right: 0; top: -5px; bottom: -5px; width: 2px; border-radius: 2px; background: rgba(255, 255, 255, .35);
+  }
+  .pens .legend { display: flex; flex-wrap: wrap; gap: 18px; color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  .pens .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .pens .head { display: grid; grid-template-columns: 84px 1fr 64px 1fr 48px; gap: 14px; color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; }
+
+  /* performance: what changed */
+  .changes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+  .change { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
+  .change .k { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent2); font-weight: 600; }
+  .change h4 { margin: 6px 0 8px; font-size: 16px; }
+  .change p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+
+  /* performance: method */
+  .method { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 4px; }
+  .method div { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
+  .method h4 { margin: 0 0 8px; font-size: 15px; }
+  .method p, .method li { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 0; }
+  .method ul { margin: 0; padding-left: 18px; }
+  .method code { font-size: 12.5px; color: #cfcfd8; background: rgba(255, 255, 255, .06); padding: 1px 6px; border-radius: 6px; }
+
   table { width: 100%; border-collapse: collapse; margin-top: 40px; font-size: 15px; }
   th, td { padding: 14px 16px; border-bottom: 1px solid var(--line); text-align: left; }
   th { color: var(--muted); font-weight: 500; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
@@ -232,6 +331,9 @@
   @media (max-width: 900px) {
     .grid, .dl, .help { grid-template-columns: 1fr 1fr; }
     .split, .split.rev, .bench { grid-template-columns: 1fr; gap: 32px; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .mgrid, .changes { grid-template-columns: 1fr 1fr; }
+    .ptabs { margin-left: 0; }
     .split.rev .text { order: -1; }
     nav .links a:not(.gh-btn) { display: none; }
   }
@@ -242,6 +344,10 @@
     .hero { padding-top: 64px; }
     .duo { flex-direction: column; }
     .row { grid-template-columns: 70px 1fr 54px; }
+    .stats, .mgrid, .mgrid.two, .changes, .method { grid-template-columns: 1fr; }
+    .m .row { grid-template-columns: 64px 1fr 62px; }
+    .pen, .pens .head { grid-template-columns: 62px 1fr 50px; }
+    .pen .cpu, .pen .cv, .pens .head .cpuh { display: none; }
     th, td { padding: 12px 8px; font-size: 14px; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -264,7 +370,7 @@
     <a class="brand" href="#"><img src="images/logo.png" alt=""><span>dot<span class="bang">!</span></span></a>
     <div class="links">
       <a href="#features">Features</a>
-      <a href="#compare">vs Xournal++</a>
+      <a href="#compare">Performance</a>
       <a href="#download">Download</a>
       <a class="gh-btn" href="https://github.com/anikchand461/dot" target="_blank" rel="noopener"><svg><use href="#i-gh"/></svg>GitHub</a>
     </div>
@@ -398,57 +504,213 @@
 <section id="compare">
   <div class="wrap">
     <div class="center reveal">
-      <div class="eyebrow">dot! vs Xournal++</div>
-      <h2>Lighter on your CPU. Faster to open.</h2>
-      <p class="sub">Both apps ran the same automated workload on the same Apple Silicon Mac: a 58-page notebook with 17,464 strokes, with drawing, scrolling, zooming and erasing.</p>
+      <div class="eyebrow">Performance</div>
+      <h2>Fast, light, and measured.</h2>
+      <p class="sub">Every number below was measured on a real Mac, an Apple M1 with 8 GB of memory, with real notebooks. Where Xournal++ does better, we say so.</p>
     </div>
-    <div class="bench">
-      <div class="metric reveal">
-        <h4>Open a 17 MB notebook <span>seconds · lower is better</span></h4>
-        <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">3.5 s</span></div>
-        <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="31"></div></div><span class="val">1.1 s</span></div>
-      </div>
-      <div class="metric reveal">
-        <h4>Average CPU under load <span>lower is better</span></h4>
-        <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">54 %</span></div>
-        <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="69"></div></div><span class="val">37 %</span></div>
-      </div>
-      <div class="metric reveal">
-        <h4>CPU while scrolling <span>lower is better</span></h4>
-        <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">75 %</span></div>
-        <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="53"></div></div><span class="val">40 %</span></div>
-      </div>
-      <div class="metric reveal">
-        <h4>CPU while erasing <span>lower is better</span></h4>
-        <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">43 %</span></div>
-        <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="40"></div></div><span class="val">17 %</span></div>
-      </div>
-    </div>
-    <p class="note center reveal">Where Xournal++ wins: it uses less memory (335 MB peak vs 549 MB) and slightly less CPU while drawing (19 % vs 27 %, since dot! smooths every stroke live). Idle CPU: dot! 0.0 %, Xournal++ 3.0 %. This comparison was measured before the memory fixes below.</p>
 
-    <div class="bench" style="margin-top:40px">
-      <div class="metric reveal">
-        <h4>Scrolling a 65-page PDF <span>memory · lower is better</span></h4>
-        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">1.2 GB+</span></div>
-        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="40"></div></div><span class="val">490 MB</span></div>
+    <div class="stats">
+      <div class="stat reveal"><b>3×</b><span>faster to open a 17 MB notebook</span><small>1.1 s vs 3.5 s in Xournal++</small></div>
+      <div class="stat reveal"><b>0.0 %</b><span>CPU while idle</span><small>Xournal++ keeps using 3.0 %</small></div>
+      <div class="stat reveal"><b>−73 %</b><span>peak memory in a busy split view</span><small>4.5 GB → 1.2 GB after the 30 Nov fixes</small></div>
+      <div class="stat reveal"><b>−70 %</b><span>GPU memory for a page with photos</span><small>260 MB → 78 MB, frames 32 % faster</small></div>
+    </div>
+
+    <div class="ptabs" role="tablist" aria-label="Performance details">
+      <button role="tab" id="tab-vs" aria-controls="p-vs" aria-selected="true">vs Xournal++</button>
+      <button role="tab" id="tab-mem" aria-controls="p-mem" aria-selected="false" tabindex="-1">Memory</button>
+      <button role="tab" id="tab-pen" aria-controls="p-pen" aria-selected="false" tabindex="-1">Writing</button>
+      <button role="tab" id="tab-stress" aria-controls="p-stress" aria-selected="false" tabindex="-1">Stress test</button>
+      <button role="tab" id="tab-how" aria-controls="p-how" aria-selected="false" tabindex="-1">How we measured</button>
+    </div>
+
+    <!-- vs Xournal++ -->
+    <div class="ppanel" id="p-vs" role="tabpanel" aria-labelledby="tab-vs">
+      <div class="setup">
+        <span class="chip2">Same workload, same Mac</span>
+        <span class="chip2"><b>58</b> pages</span>
+        <span class="chip2"><b>17,464</b> handwritten strokes</span>
+        <span class="chip2">drawing · scrolling · zooming · erasing · idle</span>
       </div>
-      <div class="metric reveal">
-        <h4>Busy split view, peak <span>memory · lower is better</span></h4>
-        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">4.5 GB</span></div>
-        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="27"></div></div><span class="val">1.2 GB</span></div>
-      </div>
-      <div class="metric reveal">
-        <h4>GPU memory, page with photos <span>lower is better</span></h4>
-        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">260 MB</span></div>
-        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="30"></div></div><span class="val">78 MB</span></div>
-      </div>
-      <div class="metric reveal">
-        <h4>Home with 14 notebooks <span>memory · lower is better</span></h4>
-        <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">440 MB</span></div>
-        <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="53"></div></div><span class="val">233 MB</span></div>
+      <div class="mgrid">
+        <div class="m reveal">
+          <div class="top"><h4>Open the 17 MB notebook<span class="unit">seconds · lower is better</span></h4><span class="badge">3× faster</span></div>
+          <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">3.5 s</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="31"></div></div><span class="val">1.1 s</span></div>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>CPU when idle<span class="unit">share of one core · lower is better</span></h4><span class="badge">sleeps fully</span></div>
+          <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">3.0 %</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="0"></div></div><span class="val">0.0 %</span></div>
+          <p class="foot">dot! only draws when something changes, which is good for battery and heat.</p>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>Average CPU under load<span class="unit">all tasks · lower is better</span></h4><span class="badge">−31 %</span></div>
+          <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">54 %</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="69"></div></div><span class="val">37 %</span></div>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>CPU while scrolling<span class="unit">through every page · lower is better</span></h4><span class="badge">−47 %</span></div>
+          <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">75 %</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="53"></div></div><span class="val">40 %</span></div>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>CPU while zooming<span class="unit">10 – 800 % · lower is better</span></h4><span class="badge">−23 %</span></div>
+          <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">84 %</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="77"></div></div><span class="val">65 %</span></div>
+          <p class="foot">In this test dot! was also zooming further, across 10 – 800 %.</p>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>CPU while erasing<span class="unit">lower is better</span></h4><span class="badge">−60 %</span></div>
+          <div class="row"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">43 %</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="40"></div></div><span class="val">17 %</span></div>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>CPU while drawing<span class="unit">lower is better</span></h4><span class="badge them">Xournal++ wins</span></div>
+          <div class="row them"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="70"></div></div><span class="val">19 %</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">27 %</span></div>
+          <p class="foot">dot! smooths every stroke into curves while you write.</p>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>Memory when idle<span class="unit">lower is better</span></h4><span class="badge them">Xournal++ wins</span></div>
+          <div class="row them"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="73"></div></div><span class="val">147 MB</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">202 MB</span></div>
+          <p class="foot">Measured before the 30 Nov memory fixes; not rerun yet.</p>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>Peak memory<span class="unit">lower is better</span></h4><span class="badge them">Xournal++ wins</span></div>
+          <div class="row them"><span class="who">Xournal++</span><div class="track"><div class="fill" data-w="61"></div></div><span class="val">335 MB</span></div>
+          <div class="row dot"><span class="who">dot!</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">549 MB</span></div>
+          <p class="foot">dot! keeps visible pages ready on the GPU so scrolling stays cheap. Measured before the memory fixes.</p>
+        </div>
       </div>
     </div>
-    <p class="note center reveal">Memory after the 30 November fixes, on an Apple M1 with 8 GB: PDF pages stay within a memory budget, pages are drawn as plain rectangles on the GPU, and Home's previews are cached and shared between windows. The drawing looks the same.</p>
+
+    <!-- Memory -->
+    <div class="ppanel" id="p-mem" role="tabpanel" aria-labelledby="tab-mem">
+      <div class="setup">
+        <span class="chip2">Before vs after the <b>30 Nov 2026</b> fixes</span>
+        <span class="chip2">Apple M1 · <b>8 GB</b></span>
+        <span class="chip2">the drawing looks the same</span>
+      </div>
+      <div class="mgrid two">
+        <div class="m reveal">
+          <div class="top"><h4>Scrolling a 65-page PDF<span class="unit">app memory · lower is better</span></h4><span class="badge">−59 %</span></div>
+          <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">1.2 GB+</span></div>
+          <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="41"></div></div><span class="val">490 MB</span></div>
+          <p class="foot">Before, it kept climbing as you scrolled. Now it levels off and stays there.</p>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>Busy split view, 4 minutes<span class="unit">peak app memory · whiteboard + PDF, full screen</span></h4><span class="badge">−73 %</span></div>
+          <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">4.5 GB</span></div>
+          <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="27"></div></div><span class="val">1.2 GB</span></div>
+          <p class="foot">Now 0.7 – 1.1 GB while writing, scrolling and zooming, and the Mac's swap didn't grow.</p>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>Home with 14 notebooks<span class="unit">app memory · from the second launch on</span></h4><span class="badge">−47 %</span></div>
+          <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">440 MB</span></div>
+          <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="53"></div></div><span class="val">233 MB</span></div>
+          <p class="foot">Peak while loading: 730 MB → 310 MB. Previews of Xournal++ notebooks are kept on disk, so Home no longer reads every notebook.</p>
+        </div>
+        <div class="m reveal">
+          <div class="top"><h4>Two windows on Home<span class="unit">app memory · lower is better</span></h4><span class="badge">−35 %</span></div>
+          <div class="row"><span class="who">Before</span><div class="track"><div class="fill" data-w="100"></div></div><span class="val">670 MB</span></div>
+          <div class="row dot"><span class="who">Now</span><div class="track"><div class="fill" data-w="65"></div></div><span class="val">433 MB</span></div>
+          <p class="foot">Windows share their previews; the second window costs only its own screen buffers.</p>
+        </div>
+      </div>
+
+      <h3 class="ph">GPU memory for what's on screen</h3>
+      <p class="pl">One side of a full-screen split view (2100 × 2500 pixels). Frame time is the time to draw one frame; under 16.7 ms keeps up with a 60 Hz screen.</p>
+      <div class="twrap reveal">
+        <table class="ptable">
+          <tr><th>Page on screen</th><th>GPU before</th><th>GPU now</th><th>Frame before</th><th>Frame now</th></tr>
+          <tr><td>Whiteboard with 119 rectangles</td><td class="minor">228 MB</td><td class="hl">72 MB<span class="down">−68 %</span></td><td class="minor">7.7 ms</td><td class="hl">6.4 ms</td></tr>
+          <tr><td>65-page PDF notebook</td><td class="minor">141 MB</td><td class="hl">79 MB<span class="down">−44 %</span></td><td class="minor">2.7 ms</td><td class="hl">1.2 ms</td></tr>
+          <tr><td>34-page notebook with photos</td><td class="minor">260 MB</td><td class="hl">78 MB<span class="down">−70 %</span></td><td class="minor">10.6 ms</td><td class="hl">7.2 ms</td></tr>
+        </table>
+      </div>
+
+      <h3 class="ph">What changed</h3>
+      <div class="changes">
+        <div class="change reveal"><div class="k">PDF pages</div><h4>A memory budget, not a page count</h4><p>A PDF page at full quality is about 30 MB. Sharp pages now share 128 MB; older pages keep a small copy that shows at once when you scroll back. Pages you scroll past aren't rendered at all.</p></div>
+        <div class="change reveal"><div class="k">GPU</div><h4>Pages drawn as rectangles</h4><p>The paper, its edges and the ruling each needed a screen-sized scratch texture every frame. They're now plain rectangles and thin strips, with two fixes in Gio, the drawing library, so zoomed rectangles stay cheap.</p></div>
+        <div class="change reveal"><div class="k">Home</div><h4>Previews cached and shared</h4><p>Previews of <code>.xopp</code> notebooks are saved on disk and remade only when a notebook changes. Every window uses the same previews.</p></div>
+      </div>
+    </div>
+
+    <!-- Writing -->
+    <div class="ppanel" id="p-pen" role="tabpanel" aria-labelledby="tab-pen">
+      <div class="setup">
+        <span class="chip2"><b>120</b> strokes per pen, written in a row</span>
+        <span class="chip2">through the real canvas and GPU</span>
+        <span class="chip2">pen read at <b>~240</b> samples a second</span>
+      </div>
+      <div class="pens reveal">
+        <div class="head"><span>Pen</span><span>Frame after 120 strokes</span><span></span><span class="cpuh">CPU while writing</span><span></span></div>
+        <div class="pen"><span class="n">Normal</span><div class="track budget"><div class="fill" data-w="21"></div></div><span class="v">3.5 ms</span><div class="track cpu"><div class="fill" data-w="12"></div></div><span class="v cv">12 %</span></div>
+        <div class="pen"><span class="n">Rainbow</span><div class="track budget"><div class="fill" data-w="34"></div></div><span class="v">5.6 ms</span><div class="track cpu"><div class="fill" data-w="11"></div></div><span class="v cv">11 %</span></div>
+        <div class="pen"><span class="n">Glitter</span><div class="track budget"><div class="fill" data-w="50"></div></div><span class="v">8.4 ms</span><div class="track cpu"><div class="fill" data-w="17"></div></div><span class="v cv">17 %</span></div>
+        <div class="pen"><span class="n">Dashed</span><div class="track budget"><div class="fill" data-w="33"></div></div><span class="v">5.5 ms</span><div class="track cpu"><div class="fill" data-w="5"></div></div><span class="v cv">5 %</span></div>
+        <div class="pen"><span class="n">Dotted</span><div class="track budget"><div class="fill" data-w="22"></div></div><span class="v">3.6 ms</span><div class="track cpu"><div class="fill" data-w="6"></div></div><span class="v cv">6 %</span></div>
+        <div class="legend"><span><i style="background:rgba(255,255,255,.35)"></i>end of the bar: 16.7 ms, one frame at 60 Hz</span><span><i style="background:#59c08a"></i>CPU: share of one core</span></div>
+      </div>
+      <div class="mgrid">
+        <div class="m reveal"><div class="top"><h4>One pen sample<span class="unit">smoothing and pressure, per sample</span></h4><span class="badge">0.6 µs</span></div><p class="foot">Was 1.7 µs. Every sample reaches the stroke, so fast handwriting stays round instead of turning into corners.</p></div>
+        <div class="m reveal"><div class="top"><h4>Ink piling up<span class="unit">rainbow, 200 strokes</span></h4><span class="badge">flat</span></div><p class="foot">Rainbow ink used to reach 45 ms a frame after 200 strokes. Each colour is now one shape per group of strokes, so the cost stays flat.</p></div>
+        <div class="m reveal"><div class="top"><h4>Redraw after a new stroke<span class="unit">heavy notebook</span></h4><span class="badge">0.9 ms</span></div><p class="foot">Only the chunk of ink that changed is recorded again; the rest stays cached on the GPU.</p></div>
+      </div>
+    </div>
+
+    <!-- Stress test -->
+    <div class="ppanel" id="p-stress" role="tabpanel" aria-labelledby="tab-stress">
+      <div class="setup">
+        <span class="chip2">A deliberately heavy notebook</span>
+        <span class="chip2"><b>50</b> pages</span>
+        <span class="chip2"><b>20,000</b> strokes</span>
+        <span class="chip2"><b>2.4 million</b> points</span>
+        <span class="chip2"><b>5</b> photos, 3000 × 2000</span>
+        <span class="chip2"><b>60 MB</b> file</span>
+      </div>
+      <div class="mgrid">
+        <div class="m reveal"><div class="top"><h4>Idle, notebook open<span class="unit">CPU · memory</span></h4><span class="badge">0.0 %</span></div><p class="foot"><b style="color:var(--text)">72 – 132 MB</b> of memory. The notebook and its drawing caches take about 58 MB.</p></div>
+        <div class="m reveal"><div class="top"><h4>Opening<span class="unit">first ~3 seconds</span></h4><span class="badge even">~1 core</span></div><p class="foot">Peak <b style="color:var(--text)">532 MB</b>, mostly decoding the five photos.</p></div>
+        <div class="m reveal"><div class="top"><h4>Typical frame<span class="unit">while working</span></h4><span class="badge">1.5 – 7 ms</span></div><p class="foot">The first paint of a dense page takes ~220 ms, once.</p></div>
+      </div>
+      <div class="mgrid two" style="margin-top:16px">
+        <div class="twrap reveal" style="margin-top:0">
+          <table class="ptable">
+            <tr><th>Benchmark</th><th>Time</th></tr>
+            <tr><td>One pen sample while writing</td><td class="hl">0.6 µs</td></tr>
+            <tr><td>Redraw, nothing changed</td><td class="hl">0.03 ms</td></tr>
+            <tr><td>Redraw just after a new stroke</td><td class="hl">0.9 ms</td></tr>
+            <tr><td>Drag a box with 6 stuck arrows</td><td class="hl">0.04 ms</td></tr>
+            <tr><td>Full frame incl. GPU, dense page</td><td class="hl">9.9 ms</td></tr>
+            <tr><td>Record 100 strokes (normal / rainbow / glitter)</td><td class="hl">2.1 / 3.9 / 7.4 ms</td></tr>
+          </table>
+        </div>
+        <div class="twrap reveal" style="margin-top:0">
+          <table class="ptable">
+            <tr><th>File task (in the background)</th><th>Time</th><th>Size</th></tr>
+            <tr><td>Save / open <code>.xopp</code></td><td class="hl">1.3 s / 2.0 s</td><td class="minor">60 MB</td></tr>
+            <tr><td>Export PDF · Original</td><td class="hl">7.3 s</td><td class="minor">73 MB</td></tr>
+            <tr><td>Export PDF · Balanced</td><td class="hl">4.9 s</td><td class="hl">18 MB</td></tr>
+            <tr><td>PNG of a page (3×)</td><td class="hl">0.6 s</td><td class="minor">1.7 MB</td></tr>
+            <tr><td>Selection → SVG / PNG</td><td class="hl">0.015 / 0.14 s</td><td class="minor">100 strokes</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Method -->
+    <div class="ppanel" id="p-how" role="tabpanel" aria-labelledby="tab-how">
+      <div class="method">
+        <div class="reveal"><h4>The machine</h4><p>An Apple M1 Mac with 8 GB of memory, running macOS. Windows and Linux haven't been benchmarked yet.</p></div>
+        <div class="reveal"><h4>dot! vs Xournal++</h4><p>Xournal++ 1.3 and dot! ran the same automated workload: synthetic mouse input drew, scrolled through every page, zoomed from 10 to 800 % and erased, with idle periods before and after. CPU and memory were sampled with <code>ps</code> twice a second. Results vary a little between runs.</p></div>
+        <div class="reveal"><h4>Memory before and after</h4><p>App memory is macOS's "physical footprint" (<code>vmmap</code>), the number Activity Monitor shows, including GPU memory. GPU numbers come from rendering the same notebooks through dot!'s real canvas and GPU, before and after the fixes, and comparing every pixel of the result.</p></div>
+        <div class="reveal"><h4>Run them yourself</h4><ul><li><code>go test ./internal/canvas -run '^$' -bench .</code></li><li><code>PERF=1 go test ./internal/canvas -run PerfWriting -v</code></li><li>Full details in the <a href="https://github.com/anikchand461/dot#performance-measured" style="color:var(--accent2)">README</a>.</li></ul></div>
+      </div>
+    </div>
 
     <div class="tablewrap reveal" style="margin-top:40px">
       <table>
@@ -565,6 +827,26 @@
     io.unobserve(e.target);
   }), { threshold: .15 });
   document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+
+  // Performance tabs. Without JavaScript every panel simply shows, one after another.
+  const ptabs = [...document.querySelectorAll('.ptabs [role="tab"]')];
+  const pick = (t, focus) => {
+    ptabs.forEach(b => {
+      const on = b === t;
+      b.setAttribute("aria-selected", on);
+      b.tabIndex = on ? 0 : -1;
+      document.getElementById(b.getAttribute("aria-controls")).hidden = !on;
+    });
+    if (focus) t.focus();
+  };
+  ptabs.forEach((t, i) => {
+    t.addEventListener("click", () => pick(t));
+    t.addEventListener("keydown", e => {
+      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (d) { e.preventDefault(); pick(ptabs[(i + d + ptabs.length) % ptabs.length], true); }
+    });
+  });
+  if (ptabs.length) pick(ptabs[0]);
 
   // ---- Hero demo: a page writes itself, like using dot! ----
   (() => {
