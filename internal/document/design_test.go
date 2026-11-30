@@ -84,6 +84,31 @@ func TestRainbowStrokesCycleAndConnect(t *testing.T) {
 	}
 }
 
+func TestRainbowBandsMatchSegmentsWithFewColours(t *testing.T) {
+	var pts []f32.Point
+	for x := float32(0); x <= 2000; x += 1.2 { // many cycles
+		pts = append(pts, f32.Pt(x, 0))
+	}
+	s := &Stroke{Color: Black, Width: 2, Rainbow: true, Points: pts}
+	segs, bands := s.RainbowBands(48)
+	if want := len(s.RainbowStrokes()); len(segs) != want || len(bands) != want {
+		t.Fatalf("%d segments, %d bands; want %d", len(segs), len(bands), want)
+	}
+	colour := map[int]color.NRGBA{}
+	for i, b := range bands {
+		if b < 0 || b >= 48 {
+			t.Fatalf("band %d out of range", b)
+		}
+		if c, ok := colour[b]; ok && c != segs[i].Color {
+			t.Fatal("one band, two colours")
+		}
+		colour[b] = segs[i].Color
+	}
+	if len(colour) < 40 {
+		t.Fatalf("only %d of 48 bands used over many cycles", len(colour))
+	}
+}
+
 func TestGlitterSparklesStayPutAndInside(t *testing.T) {
 	var pts []f32.Point
 	for x := float32(0); x <= 100; x += 1.2 {

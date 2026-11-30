@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/f32"
@@ -61,6 +62,22 @@ var (
 	shadowColor = color.NRGBA{0, 0, 0, 0x60}
 	Accent      = color.NRGBA{0x8b, 0x6c, 0xff, 0xff}
 )
+
+// sharedFrame counts frames across every canvas. The caches all canvases
+// share (PDF pages, page pictures) are stamped with it rather than with a
+// canvas's own frame count, which starts at zero when the canvas opens: in
+// split view the newer side's smaller count made the other side's visible
+// pages look ancient, so they were evicted and re-rendered every frame.
+var sharedFrame atomic.Uint64
+
+// framesSince is how many shared frames ago stamp was taken (0 if another
+// window stamped it after this frame began).
+func framesSince(now, stamp uint64) uint64 {
+	if stamp >= now {
+		return 0
+	}
+	return now - stamp
+}
 
 // pageCache holds a page's recorded drawing: the paper, plus the ink in
 // chunks of consecutive items (in document order, so stacking is kept).
@@ -176,6 +193,7 @@ type Canvas struct {
 	panLast  f32.Point // screen px
 	hover    f32.Point // screen px
 	hovering bool
+	pointer  f32.Point // screen px, before the zoom window remaps it
 
 	// pen
 	engine   ink.Engine
@@ -224,6 +242,7 @@ type Canvas struct {
 
 	caches map[*document.Page]*pageCache
 	frame  uint64
+	shared uint64 // sharedFrame at the start of this frame
 
 	// Smooth zoom/scroll animations.
 	now        time.Time
@@ -497,8 +516,17 @@ func bgKey(p *document.Page) string {
 func (c *Canvas) recordChunk(items []document.Item, lod float32) *inkChunk {
 	ch := &inkChunk{items: append([]document.Item(nil), items...)}
 	m := op.Record(&ch.ops)
+	var rainbow []*document.Stroke // a run of rainbow strokes, drawn together
 	for k, it := range ch.items {
-		drawItem(&ch.ops, it, Shaper(), lod)
+		if isRainbowRun(it) {
+			rainbow = append(rainbow, it.(*document.Stroke))
+		} else {
+			if len(rainbow) > 0 {
+				drawRainbow(&ch.ops, rainbow, lod)
+				rainbow = rainbow[:0]
+			}
+			drawItem(&ch.ops, it, Shaper(), lod)
+		}
 		if b, ok := document.ItemBounds(it); ok {
 			if s, isStroke := it.(*document.Stroke); isStroke && s.Fill.A > 0 {
 				b = s.Bounds()
@@ -509,6 +537,9 @@ func (c *Canvas) recordChunk(items []document.Item, lod float32) *inkChunk {
 				ch.bounds = union(ch.bounds, b)
 			}
 		}
+	}
+	if len(rainbow) > 0 {
+		drawRainbow(&ch.ops, rainbow, lod)
 	}
 	ch.call = m.Stop()
 	return ch
@@ -641,6 +672,7 @@ func (c *Canvas) toScreen(p *document.Page, pt f32.Point) f32.Point {
 
 func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 	c.frame++
+	c.shared = sharedFrame.Add(1)
 	c.now = gtx.Now
 	c.view = gtx.Constraints.Max
 	c.layoutPages()
@@ -722,6 +754,7 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 		circle(&path, c.hover, c.EraserRadius*c.scale)
 		paint.FillShape(gtx.Ops, Accent, clip.Stroke{Path: path.End(), Width: 1.5}.Op())
 	}
+	c.drawPenDot(gtx)
 
 	// Register for input over the whole canvas.
 	event.Op(gtx.Ops, c)
@@ -751,7 +784,7 @@ func (c *Canvas) cursor() pointer.Cursor {
 		return pointer.CursorPointer
 	case c.SpacePan || c.Tool == Hand:
 		return pointer.CursorGrab
-	case c.Tool == Eraser:
+	case c.Tool == Eraser, c.Tool == Pen, c.Tool == Highlighter: // drawn by the canvas
 		return pointer.CursorNone
 	case c.Tool == Text:
 		return pointer.CursorText
@@ -775,6 +808,31 @@ func (c *Canvas) cursor() pointer.Cursor {
 		return pointer.CursorDefault
 	}
 	return pointer.CursorCrosshair
+}
+
+// drawPenDot draws the pen and highlighter pointer: a dot in the ink's
+// colour, as wide as the ink on screen within limits, ringed so it shows
+// on any paper.
+func (c *Canvas) drawPenDot(gtx layout.Context) {
+	if !c.hovering || c.cursor() != pointer.CursorNone || c.Tool != Pen && c.Tool != Highlighter {
+		return
+	}
+	col, w := c.PenColor, c.PenWidth
+	if c.Tool == Highlighter {
+		col, w = c.HighlighterColor, c.HighlighterWidth
+	}
+	r := max(float32(gtx.Dp(1.5)), min(float32(gtx.Dp(9)), w*c.scale/2))
+	ring := color.NRGBA{0xff, 0xff, 0xff, 0xd0}
+	if lum := 0.299*float32(col.R) + 0.587*float32(col.G) + 0.114*float32(col.B); lum > 150 {
+		ring = color.NRGBA{0x17, 0x18, 0x1c, 0xc0}
+	}
+	var path clip.Path
+	path.Begin(gtx.Ops)
+	circle(&path, c.pointer, r)
+	paint.FillShape(gtx.Ops, col, clip.Outline{Path: path.End()}.Op())
+	path.Begin(gtx.Ops)
+	circle(&path, c.pointer, r+0.5)
+	paint.FillShape(gtx.Ops, ring, clip.Stroke{Path: path.End(), Width: 1}.Op())
 }
 
 // drawOverlay draws live, not-yet-committed content in page coordinates.
@@ -848,6 +906,7 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 		if !ok {
 			continue
 		}
+		c.pointer = e.Position
 		if !c.zoomEvent(&e) {
 			continue
 		}

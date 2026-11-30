@@ -57,7 +57,7 @@ func (c *Canvas) wantPDF(key pdfKey, scale float32) {
 		e = &pdfEntry{}
 		pdfs.m[key] = e
 	}
-	e.lastUsed = c.frame
+	e.lastUsed = c.shared
 	start := !e.failed && e.dpi < want && e.pending < want
 	if start {
 		e.pending = want
@@ -128,7 +128,7 @@ func (c *Canvas) syncPDFs(visible []*document.Page) {
 			if len(pdfs.m) <= pdfKeep {
 				break
 			}
-			if c.frame-e.lastUsed > 30 && e.pending == 0 {
+			if framesSince(c.shared, e.lastUsed) > 30 && e.pending == 0 {
 				delete(pdfs.m, k)
 			}
 		}

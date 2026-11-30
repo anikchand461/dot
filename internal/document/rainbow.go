@@ -3,6 +3,8 @@ package document
 import (
 	"image/color"
 	"math"
+
+	"gioui.org/f32"
 )
 
 // rainbowCycle is how far (pt) the ink travels through the whole spectrum.
@@ -12,33 +14,50 @@ const rainbowCycle = 220
 // the colour for its distance along the line. Neighbours share an end
 // point so the ink has no gaps; the renderers draw them in order.
 func (s *Stroke) RainbowStrokes() []*Stroke {
+	segs, _ := s.rainbow(0)
+	return segs
+}
+
+// RainbowBands is RainbowStrokes with each hue rounded to one of n bands,
+// band[i] being segs[i]'s. The screen fills every segment of a band (across
+// strokes) as one shape, so rainbow ink costs at most n fills, not one per
+// few points, which slowed every frame as rainbow writing piled up.
+func (s *Stroke) RainbowBands(n int) (segs []*Stroke, band []int) {
+	return s.rainbow(n)
+}
+
+func (s *Stroke) rainbow(bands int) ([]*Stroke, []int) {
 	h0, _, _ := hsv(s.Color)
 	var out []*Stroke
+	var idx []int
 	var dist float64
+	add := func(pts []f32.Point, ws []float32) {
+		h, b := math.Mod(h0+dist/rainbowCycle*360, 360), 0
+		if bands > 0 {
+			b = int(h/360*float64(bands)) % bands
+			h = (float64(b) + 0.5) * 360 / float64(bands)
+		}
+		c := fromHSV(h, 0.85, 0.95)
+		c.A = s.Color.A
+		out = append(out, &Stroke{Tool: s.Tool, Width: s.Width, Color: c, Points: pts, Widths: ws})
+		idx = append(idx, b)
+	}
 	for _, pc := range s.Pieces() {
 		if pc.Dot || len(pc.Points) < 2 {
-			out = append(out, &Stroke{Tool: s.Tool, Width: s.Width, Color: rainbowAt(h0, dist, s.Color.A),
-				Points: pc.Points, Widths: pc.Widths})
+			add(pc.Points, pc.Widths)
 			continue
 		}
 		const span = 3 // points per segment: short enough that the hue looks continuous
 		for i := 0; i < len(pc.Points)-1; i += span {
 			j := min(i+span, len(pc.Points)-1)
-			out = append(out, &Stroke{Tool: s.Tool, Width: s.Width, Color: rainbowAt(h0, dist, s.Color.A),
-				Points: pc.Points[i : j+1], Widths: pc.Widths[i : j+1]})
+			add(pc.Points[i:j+1], pc.Widths[i:j+1])
 			for k := i; k < j; k++ {
 				d := pc.Points[k+1].Sub(pc.Points[k])
 				dist += math.Hypot(float64(d.X), float64(d.Y))
 			}
 		}
 	}
-	return out
-}
-
-func rainbowAt(h0, dist float64, a uint8) color.NRGBA {
-	c := fromHSV(math.Mod(h0+dist/rainbowCycle*360, 360), 0.85, 0.95)
-	c.A = a
-	return c
+	return out, idx
 }
 
 // hsv returns hue (0–360), saturation and value (0–1).

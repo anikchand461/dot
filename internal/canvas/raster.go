@@ -127,7 +127,7 @@ func (c *Canvas) pageRaster(p *document.Page, scale float32) (paint.ImageOp, ima
 		e = &pageBitmap{seenVer: p.Version}
 		raster.m[p] = e
 	}
-	e.lastUsed = c.frame
+	e.lastUsed = c.shared
 	if e.seenVer != p.Version {
 		e.seenVer, e.changedAt = p.Version, c.now
 	}
@@ -143,7 +143,7 @@ func (c *Canvas) pageRaster(p *document.Page, scale float32) (paint.ImageOp, ima
 func (c *Canvas) evictRasters() {
 	raster.Lock()
 	for p, e := range raster.m {
-		if c.frame-e.lastUsed > cacheKeep && !e.pending {
+		if framesSince(c.shared, e.lastUsed) > cacheKeep && !e.pending {
 			delete(raster.m, p)
 		}
 	}

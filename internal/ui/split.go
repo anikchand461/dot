@@ -33,6 +33,23 @@ func (a *App) closeLeftSide() {
 	p.updateTitle()
 }
 
+// swapSides puts the left notebook on the right and the right on the
+// left. The left side owns the window, so the right one takes it over (as
+// when the left side closes) with the left one as its pane; each keeps
+// its width and whether it has the keyboard.
+func (a *App) swapSides() {
+	p := a.pane
+	if p == nil {
+		return
+	}
+	a.pane, a.isPane = nil, true
+	p.pane, p.isPane = a, false
+	p.splitFrac, p.paneActive = 1-a.splitFrac, !a.paneActive
+	p.splitHover, a.splitHover = a.splitHover, false
+	a.promote = p
+	p.updateTitle()
+}
+
 // toggleSplit opens the right side on Home, or closes it (saving it).
 func (a *App) toggleSplit() {
 	if a.pane != nil {
@@ -70,6 +87,11 @@ func (a *App) layoutWindow(gtx C) {
 	}
 	if a.closeSide.Clicked(gtx) {
 		a.closeLeftSide()
+		a.promote.layoutWindow(gtx)
+		return
+	}
+	if a.swapBtn.Clicked(gtx) {
+		a.swapSides()
 		a.promote.layoutWindow(gtx)
 		return
 	}
@@ -161,4 +183,30 @@ func (a *App) layoutWindow(gtx C) {
 	event.Op(gtx.Ops, &a.splitFrac)
 	pointer.CursorColResize.Add(gtx.Ops)
 	area.Pop()
+
+	// Hovering the bar shows a ⇄ above the grip that swaps the sides.
+	m := op.Record(gtx.Ops)
+	dims := pill(gtx, func(gtx C) D { return a.iconBtn(gtx, &a.swapBtn, gSwap, false, "Swap sides") })
+	swap := m.Stop()
+	at := image.Pt(bar.Min.X+div/2-dims.Size.X/2, grip.Min.Y-gtx.Dp(10)-dims.Size.Y)
+	btn := image.Rectangle{Min: at, Max: at.Add(dims.Size)}
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &a.splitHover, Kinds: pointer.Enter | pointer.Leave | pointer.Move})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok {
+			a.splitHover = e.Kind != pointer.Leave
+		}
+	}
+	hover := clip.Rect(bar.Inset(-gtx.Dp(4)).Union(btn)).Push(gtx.Ops)
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &a.splitHover)
+	pass.Pop()
+	hover.Pop()
+	if (a.splitHover || a.swapBtn.Hovered()) && !a.splitDrag {
+		t := op.Offset(at).Push(gtx.Ops)
+		swap.Add(gtx.Ops)
+		t.Pop()
+	}
 }

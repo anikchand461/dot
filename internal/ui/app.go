@@ -427,10 +427,12 @@ type App struct {
 	paneActive                                                       bool    // the right side was clicked last
 	splitFrac                                                        float32 // the left side's share of the width
 	splitDrag                                                        bool
+	splitHover                                                       bool             // the pointer is over the middle bar
+	swapBtn                                                          widget.Clickable // the ⇄ on the middle bar
 	splitBtn                                                         widget.Clickable
 	closeSide                                                        widget.Clickable    // closes this side of a split view
 	inSplit                                                          bool                // this app is one side of a split view
-	promote                                                          *App                // the right side, taking over the window
+	promote                                                          *App                // the other side, taking over the window
 	lastDock                                                         image.Rectangle     // where the toolbar was last frame
 	actionsW                                                         int                 // px width of the top-right buttons
 	zoomCtl                                                          [6]widget.Clickable // back, forward, new line, less, more, close
@@ -505,11 +507,16 @@ func Run(w *app.Window, path string, opts Options) error {
 		a.scanNotes()
 	}
 
-	go a.releaseMemoryWhenIdle()
+	// The idle watcher keeps this app; after a swap or a closed left side
+	// another one has the window, so frames are clocked here.
+	idle := a
+	go idle.releaseMemoryWhenIdle()
 	var ops op.Ops
 	for {
-		if a.promote != nil { // the left side was closed: the right one is the window now
-			a = a.promote
+		if a.promote != nil { // the left side was closed, or the sides swapped
+			next := a.promote
+			a.promote = nil // or swapping back would hand the window straight back
+			a = next
 		}
 		ev := w.Event()
 		a.exp.ListenEvents(ev)
@@ -527,7 +534,7 @@ func Run(w *app.Window, path string, opts Options) error {
 				}
 			}
 		case app.FrameEvent:
-			a.lastFrame.Store(time.Now().UnixNano())
+			idle.lastFrame.Store(time.Now().UnixNano())
 			t0 := time.Now()
 			gtx := app.NewContext(&ops, e)
 			a.drainResults()

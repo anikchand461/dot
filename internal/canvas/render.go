@@ -194,9 +194,7 @@ func drawStroke(ops *op.Ops, s *document.Stroke, minSeg float32) {
 		fillPoly(ops, s.Points, s.Fill)
 	}
 	if s.Rainbow {
-		for _, seg := range s.RainbowStrokes() {
-			drawStroke(ops, seg, minSeg)
-		}
+		drawRainbow(ops, []*document.Stroke{s}, minSeg)
 		return
 	}
 	if s.Glitter {
@@ -217,6 +215,52 @@ func drawStroke(ops *op.Ops, s *document.Stroke, minSeg float32) {
 			continue
 		}
 		drawSolid(ops, &document.Stroke{Points: pc.Points, Widths: pc.Widths, Width: s.Width, Color: s.Color}, minSeg)
+	}
+}
+
+// rainbowBands is how many hues rainbow ink shows on screen: fine enough
+// that the steps don't show, and the most fills a run of rainbow strokes
+// costs per frame.
+const rainbowBands = 48
+
+// isRainbowRun reports whether it can join a run drawn by drawRainbow.
+func isRainbowRun(it document.Item) bool {
+	s, ok := it.(*document.Stroke)
+	return ok && s.Rainbow && s.Fill.A == 0
+}
+
+// drawRainbow draws rainbow strokes as one shape per hue band, in the
+// order the bands first appear. Drawn a segment at a time instead, every
+// few points of rainbow ink was its own fill, redrawn each frame.
+func drawRainbow(ops *op.Ops, strokes []*document.Stroke, minSeg float32) {
+	var segs [rainbowBands][]*document.Stroke
+	var order []int
+	for _, s := range strokes {
+		if s.Fill.A > 0 && len(s.Points) > 2 {
+			fillPoly(ops, s.Points, s.Fill)
+		}
+		parts, bands := s.RainbowBands(rainbowBands)
+		for i, seg := range parts {
+			b := bands[i]
+			if segs[b] == nil {
+				order = append(order, b)
+			}
+			segs[b] = append(segs[b], seg)
+		}
+	}
+	for _, b := range order {
+		var path clip.Path
+		path.Begin(ops)
+		for _, seg := range segs[b] {
+			for _, pc := range seg.Pieces() {
+				if pc.Dot {
+					circle(&path, pc.Points[0], pc.Widths[0]/2)
+					continue
+				}
+				solidOutline(&path, &document.Stroke{Points: pc.Points, Widths: pc.Widths, Width: seg.Width}, minSeg)
+			}
+		}
+		paint.FillShape(ops, segs[b][0].Color, clip.Outline{Path: path.End()}.Op())
 	}
 }
 

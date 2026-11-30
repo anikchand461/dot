@@ -188,6 +188,7 @@ var (
 	gLock      = iconGlyph(icons.ActionLockOutline)
 	gLink      = iconGlyph(icons.ContentLink)
 	gSplit     = iconGlyph(icons.ActionViewColumn)
+	gSwap      = iconGlyph(icons.ActionSwapHoriz)
 	gStar      = iconGlyph(icons.ToggleStarBorder)
 	gStickers  = iconGlyph(icons.EditorInsertEmoticon)
 	gZoomWin   = iconGlyph(icons.ActionZoomIn)
