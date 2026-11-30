@@ -565,7 +565,7 @@ func (c *Canvas) drawPageVisible(ops *op.Ops, p *document.Page, view document.Re
 			drawRuling(ops, p.RulingIn(view))
 		}
 	}
-	cl := clip.Outline{Path: rectPath(ops, 0, 0, p.Width, p.Height)}.Op().Push(ops)
+	cl := pushBox(ops, 0, 0, p.Width, p.Height)
 	for _, ch := range pc.chunks {
 		b := ch.bounds.Expand(4)
 		if b.Max.X >= view.Min.X && b.Min.X <= view.Max.X && b.Max.Y >= view.Min.Y && b.Min.Y <= view.Max.Y {
@@ -735,7 +735,7 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 		if !drawn {
 			c.drawPageVisible(gtx.Ops, p, view)
 		}
-		cl := clip.Outline{Path: rectPath(gtx.Ops, 0, 0, p.Width, p.Height)}.Op().Push(gtx.Ops)
+		cl := pushBox(gtx.Ops, 0, 0, p.Width, p.Height)
 		c.drawOverlay(gtx, p)
 		cl.Pop()
 		t.Pop()

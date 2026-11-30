@@ -1521,6 +1521,16 @@ func (d *drawOps) boundsForTransformedRect(r f32.Rectangle, tr f32.Affine2D) (au
 		bnd = r
 		return
 	}
+	// dot patch: a rectangle that is only scaled up or down (no rotation,
+	// shear or mirroring) is still a rectangle, and maps onto its bounds
+	// with the identity, as below. Without this, every rectangle clip and
+	// every paint under a zoom went through the stencil path: a page's clip
+	// and paper each needed a screen-sized stencil texture every frame, and
+	// each filled shape was stenciled a second time for its paint.
+	if sx, hx, _, hy, sy, _ := tr.Elems(); hx == 0 && hy == 0 && sx > 0 && sy > 0 {
+		bnd = f32.Rectangle{Min: tr.Transform(r.Min), Max: tr.Transform(r.Max)}
+		return
+	}
 
 	// transform all corners, find new bounds
 	corners := [4]f32.Point{

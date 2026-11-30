@@ -224,7 +224,7 @@ func (c *Canvas) layoutZoom(gtx layout.Context) {
 		Offset(f32.Pt(float32(z.panel.Min.X), float32(z.panel.Min.Y)))).Push(gtx.Ops)
 	view := document.Rect{Min: z.box, Max: z.box.Add(f32.Pt(z.w, z.h()))}
 	c.drawPageVisible(gtx.Ops, z.page, view)
-	pc := clip.Outline{Path: rectPath(gtx.Ops, 0, 0, z.page.Width, z.page.Height)}.Op().Push(gtx.Ops)
+	pc := pushBox(gtx.Ops, 0, 0, z.page.Width, z.page.Height)
 	c.drawOverlay(gtx, z.page)
 	pc.Pop()
 	t.Pop()

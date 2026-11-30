@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"time"
 	"unsafe"
 
 	"gioui.org/gpu/internal/driver"
@@ -436,6 +437,10 @@ type Backend struct {
 
 	stagingBuf C.CFTypeRef
 	stagingOff int
+	// dot patch: the most a frame uploaded since stagingSince (see
+	// shrinkStaging).
+	stagingPeak  int
+	stagingSince time.Time
 
 	indexBuf *Buffer
 
@@ -512,6 +517,7 @@ func newMetalDevice(api driver.Metal) (driver.Device, error) {
 func (b *Backend) BeginFrame(target driver.RenderTarget, clear bool, viewport image.Point) driver.Texture {
 	if b.lastCmdBuffer != 0 {
 		C.cmdBufferWaitUntilCompleted(b.lastCmdBuffer)
+		b.shrinkStaging()
 		b.stagingOff = 0
 	}
 	if target == nil {
@@ -896,6 +902,29 @@ func (b *Backend) DispatchCompute(x, y, z int) {
 		width: C.NSUInteger(sz[0]), height: C.NSUInteger(sz[1]), depth: C.NSUInteger(sz[2]),
 	}
 	C.computeEncDispatch(enc, threadgroupsPerGrid, threadsPerThreadgroup)
+}
+
+// shrinkStaging (dot patch) gives back a staging buffer much bigger than
+// recent frames need. It grows to twice the most one frame has uploaded,
+// and a frame that uploads a PDF page or a picture can need tens of MB, but
+// it was never given back. Called with the GPU idle, between frames.
+func (b *Backend) shrinkStaging() {
+	if b.stagingBuf == 0 {
+		return
+	}
+	b.stagingPeak = max(b.stagingPeak, b.stagingOff)
+	now := time.Now()
+	if b.stagingSince.IsZero() {
+		b.stagingSince = now
+	}
+	if now.Sub(b.stagingSince) < 2*time.Second {
+		return
+	}
+	if size := len(bufferStore(b.stagingBuf)); size > 4<<20 && size > 4*b.stagingPeak {
+		C.CFRelease(b.stagingBuf) // the next upload makes one that fits
+		b.stagingBuf = 0
+	}
+	b.stagingPeak, b.stagingSince = 0, now
 }
 
 func (b *Backend) stagingBuffer(size int) (C.CFTypeRef, int) {

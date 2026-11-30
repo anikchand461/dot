@@ -9,7 +9,6 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/op"
-	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	xdraw "golang.org/x/image/draw"
 
@@ -93,6 +92,6 @@ func drawImageBackground(ops *op.Ops, p *document.Page) {
 	if b.Soften > 0 {
 		c := b.Color
 		c.A = uint8(min(0.95, b.Soften) * 255)
-		paint.FillShape(ops, c, clip.Outline{Path: rectPath(ops, 0, 0, p.Width, p.Height)}.Op())
+		fillBox(ops, c, 0, 0, p.Width, p.Height)
 	}
 }

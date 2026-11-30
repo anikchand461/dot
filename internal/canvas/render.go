@@ -38,7 +38,7 @@ func DrawPageWith(ops *op.Ops, p *document.Page, skip map[document.Item]bool, sh
 // need detail finer than a pixel, and skipping it saves memory and GPU.
 func DrawPageLOD(ops *op.Ops, p *document.Page, skip map[document.Item]bool, sh *text.Shaper, minSeg float32) {
 	DrawBackground(ops, p)
-	defer clip.Outline{Path: rectPath(ops, 0, 0, p.Width, p.Height)}.Op().Push(ops).Pop()
+	defer pushBox(ops, 0, 0, p.Width, p.Height).Pop()
 	for _, l := range p.Layers {
 		if l.Hidden {
 			continue
@@ -55,9 +55,8 @@ func DrawItem(ops *op.Ops, it document.Item) { drawItem(ops, it, Shaper(), 0) }
 
 // DrawBackground draws the paper: colour, ruling, PDF page or picture.
 func DrawBackground(ops *op.Ops, p *document.Page) {
-	page := rectPath(ops, 0, 0, p.Width, p.Height)
-	paint.FillShape(ops, p.Background.Color, clip.Outline{Path: page}.Op())
-	defer clip.Outline{Path: rectPath(ops, 0, 0, p.Width, p.Height)}.Op().Push(ops).Pop()
+	fillBox(ops, p.Background.Color, 0, 0, p.Width, p.Height)
+	defer pushBox(ops, 0, 0, p.Width, p.Height).Pop()
 	switch p.Background.Type {
 	case "solid":
 		if !p.Infinite { // unlimited pages are ruled where they're seen (drawPageVisible)
@@ -139,6 +138,36 @@ func turn(ops *op.Ops, e *document.RawElement) op.TransformStack {
 	return op.Affine(f32.AffineId().Rotate(r.Min.Add(r.Max).Mul(0.5), document.Rotation(e))).Push(ops)
 }
 
+// Pages are clipped and filled with true rectangles (pushBox, fillBox),
+// not rectPath shapes. The GPU fills a general shape through a scratch
+// "stencil" texture as big as the shape on screen, every frame, so a page
+// shape needed a screen-sized one (several, with its paper and ruling); a
+// rectangle that is only scaled needs none (see the dot patch in Gio's
+// gpu.go). clip.Rect takes whole numbers, so boxes are in 1/boxUnits pt.
+const boxUnits = 64
+
+func boxRect(x0, y0, x1, y1 float32) clip.Rect {
+	r := func(v float32) int { return int(math.Round(float64(v * boxUnits))) }
+	return clip.Rect{Min: image.Pt(r(x0), r(y0)), Max: image.Pt(r(x1), r(y1))}
+}
+
+func boxScale(ops *op.Ops) op.TransformStack {
+	return op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(1.0/boxUnits, 1.0/boxUnits))).Push(ops)
+}
+
+// pushBox clips to the box x0,y0–x1,y1 (pt) until popped.
+func pushBox(ops *op.Ops, x0, y0, x1, y1 float32) clip.Stack {
+	t := boxScale(ops)
+	defer t.Pop() // the clip keeps the scale it was pushed with
+	return boxRect(x0, y0, x1, y1).Push(ops)
+}
+
+// fillBox paints the box x0,y0–x1,y1 (pt) in c.
+func fillBox(ops *op.Ops, c color.NRGBA, x0, y0, x1, y1 float32) {
+	defer boxScale(ops).Pop()
+	paint.FillShape(ops, c, boxRect(x0, y0, x1, y1).Op())
+}
+
 func rectPath(ops *op.Ops, x0, y0, x1, y1 float32) clip.PathSpec {
 	var p clip.Path
 	p.Begin(ops)
@@ -150,28 +179,30 @@ func rectPath(ops *op.Ops, x0, y0, x1, y1 float32) clip.PathSpec {
 	return p.End()
 }
 
+// drawRuling draws each line, and each row of dots, as its own shape: one
+// shape for all of them spans the page and needs a page-sized stencil
+// texture every frame (see boxUnits); a line or a row needs a thin strip.
 func drawRuling(ops *op.Ops, r document.Ruling) {
 	lines := func(segs [][2]f32.Point, col color.NRGBA) {
-		if len(segs) == 0 {
-			return
-		}
-		var path clip.Path
-		path.Begin(ops)
 		for _, s := range segs {
+			var path clip.Path
+			path.Begin(ops)
 			path.MoveTo(s[0])
 			path.LineTo(s[1])
+			paint.FillShape(ops, col, clip.Stroke{Path: path.End(), Width: document.RuleWidth}.Op())
 		}
-		paint.FillShape(ops, col, clip.Stroke{Path: path.End(), Width: document.RuleWidth}.Op())
 	}
 	lines(r.Lines, r.LineColor)
 	lines(r.Margin, document.MarginColor)
-	if len(r.Dots) > 0 {
+	for i := 0; i < len(r.Dots); {
 		var path clip.Path
 		path.Begin(ops)
-		for _, d := range r.Dots {
-			circle(&path, d, 0.75)
+		j := i
+		for ; j < len(r.Dots) && r.Dots[j].Y == r.Dots[i].Y; j++ {
+			circle(&path, r.Dots[j], 0.75)
 		}
 		paint.FillShape(ops, r.DotColor, clip.Outline{Path: path.End()}.Op())
+		i = j
 	}
 }
 
