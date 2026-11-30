@@ -19,13 +19,17 @@
 </p>
 
 <p align="center">
+  <a href="https://www.producthunt.com/posts/dot-22d0e82e-f6ef-4a08-a2f2-3d18724cb9c3?embed=true&utm_source=badge-featured&utm_medium=badge&utm_campaign=badge-dot" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1337431&theme=neutral" alt="dot! on Product Hunt" width="250" height="54"></a>
+</p>
+
+<p align="center">
   <a href="https://dot-docs-brown.vercel.app/"><b>🌐 Website</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/anikchand461/dot/releases/latest"><b>⬇️ Download</b></a> &nbsp;·&nbsp;
   <a href="#dot-vs-xournal">⚖️ vs Xournal++</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/editor.png" alt="Writing in dot!: handwriting fonts and a diagram" width="860">
+  <img src="docs/images/editor.png" alt="dot!: rainbow handwriting, the main menu and page setup" width="860">
 </p>
 
 ---
@@ -61,11 +65,17 @@ It reads and writes Xournal++ files, so you can switch back and forth: nothing i
 | 🔒 **Offline & private** | No account, no cloud, no telemetry. One app file, notebooks saved where you choose, autosave every 20 s. |
 
 <p align="center">
-  <img src="docs/images/home.png" alt="Home: all your notebooks" width="860">
+  <img src="docs/images/notes.png" alt="Handwritten notes in dot!: tables, highlights and working" width="425">
+  &nbsp;
+  <img src="docs/images/split.png" alt="Split view: notes on one side, the pen panel on the other" width="425">
 </p>
 
 <p align="center">
-  <img src="docs/images/pens.png" alt="Pen types with real nib previews" width="420">
+  <img src="docs/images/home.png" alt="Home: all your notebooks, templates and the notebook folder" width="860">
+</p>
+
+<p align="center">
+  <img src="docs/images/pens.png" alt="The pen panel: nine pen types with real nib previews, colours, line styles and feel" width="400">
   &nbsp;
   <img src="docs/images/fonts.png" alt="Font dropdown with handwriting fonts" width="300">
 </p>

@@ -245,6 +245,16 @@
   .change h4 { margin: 6px 0 8px; font-size: 16px; }
   .change p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
 
+  /* in use: real screenshots */
+  .showcase { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 44px; }
+  .showcase figure { margin: 0; }
+  .showcase figure.wide { grid-column: 1 / -1; }
+  .showcase .img { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .8); }
+  .showcase figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; text-align: center; }
+  .showcase figcaption b { color: var(--text); font-weight: 600; }
+  .ph-badge { display: flex; justify-content: center; margin-top: 18px; }
+  .ph-badge img { display: block; width: 250px; height: 54px; }
+
   /* market comparison */
   .ptable.matrix th, .ptable.matrix td { padding: 11px 9px; }
   .ptable.matrix td:not(:first-child), .ptable.matrix th:not(:first-child) { text-align: center; white-space: normal; }
@@ -383,6 +393,7 @@
     .pen, .pens .head { grid-template-columns: 62px 1fr 50px; }
     .pen .cpu, .pen .cv, .pens .head .cpuh { display: none; }
     .duel { grid-template-columns: 1fr; }
+    .showcase { grid-template-columns: 1fr; }
     .sizes .row { grid-template-columns: 96px 1fr 70px; font-size: 13px; }
     th, td { padding: 12px 8px; font-size: 14px; }
   }
@@ -425,6 +436,7 @@
       <a class="btn ghost" href="#download">Other platforms</a>
     </div>
     <div class="meta"><span id="version">v0.5.0</span> · Free · No account, no cloud</div>
+    <div class="ph-badge"><a href="https://www.producthunt.com/posts/dot-22d0e82e-f6ef-4a08-a2f2-3d18724cb9c3?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-dot" target="_blank" rel="noopener"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1337431&amp;theme=dark" alt="dot! on Product Hunt" width="250" height="54"></a></div>
     <div class="shot reveal">
       <div class="bar"><i></i><i></i><i></i><span>Weekly ideas — dot!</span></div>
       <svg id="demo" viewBox="0 0 1000 600" role="img" aria-label="Animation: dot! writing a page of notes, drawing boxes and bending arrows">
@@ -485,8 +497,23 @@
 
 <section style="padding-top:0">
   <div class="wrap">
+    <div class="center reveal">
+      <div class="eyebrow">In use</div>
+      <h2>Real notes, on a real page.</h2>
+      <p class="sub">Lecture working, colour-coded tables, a PDF beside your notes: this is dot! as it's used every day.</p>
+    </div>
+    <div class="showcase">
+      <figure class="wide reveal"><div class="img"><img src="images/editor.png" alt="dot!: rainbow handwriting with the main menu and page setup open" width="1600" height="1000" loading="lazy"></div><figcaption><b>Every tool, one tap away.</b> The menu, page setup and nine pens, around a clean full-screen page.</figcaption></figure>
+      <figure class="reveal"><div class="img"><img src="images/notes.png" alt="Handwritten notes: simplex tables with highlights and working" width="1600" height="1000" loading="lazy"></div><figcaption><b>Notes that stay neat.</b> Highlights, tables and working, zoomed in to 210 %.</figcaption></figure>
+      <figure class="reveal"><div class="img"><img src="images/split.png" alt="Split view: notes on one side, the pen panel on the other" width="1600" height="1000" loading="lazy"></div><figcaption><b>Split view.</b> Two notebooks side by side, each with its own tools.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
     <div class="split reveal">
-      <div class="img"><img src="images/home.png" alt="Home page with notebook previews" width="1400" height="560"></div>
+      <div class="img"><img src="images/home.png" alt="Home page with notebook previews, templates and the notebook folder" width="1600" height="714"></div>
       <div class="text">
         <div class="eyebrow">Home</div>
         <h2>All your notebooks, at a glance.</h2>
@@ -510,13 +537,13 @@
         <h2>Pick a nib. Pick a voice.</h2>
         <p class="sub">Tune pressure sensitivity, stabiliser and tapered ends, then type in a font that still looks handwritten.</p>
         <ul class="ticks">
-          <li>Four real pen types with nib previews</li>
+          <li>Nine pen types with real nib previews</li>
           <li>Colour wheel and your 10 recent colours</li>
           <li>Plain, ruled, grid and dot paper in 15 colours</li>
         </ul>
       </div>
       <div class="duo">
-        <div class="img"><img src="images/pens.png" alt="Pen types"></div>
+        <div class="img"><img src="images/pens.png" alt="The pen panel: nine pen types, colours, line styles and feel" width="840" height="900"></div>
         <div class="img"><img src="images/fonts.png" alt="Font dropdown"></div>
       </div>
     </div>
