@@ -10,6 +10,7 @@ import (
 	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
@@ -69,11 +70,14 @@ func TestSplitViewKeepsOtherSidesPDFPages(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	// Fill the cache past pdfKeep with pages that are never stale, so the
-	// shown page is the only one eviction may pick.
+	// Fill the cache past its budget with pages that are never stale, so
+	// the shown page is the only one eviction may pick.
+	defer func(b int) { pdfBudget = b }(pdfBudget)
+	pdfBudget = 1
 	pdfs.Lock()
-	for i := 1; i <= pdfKeep+2; i++ {
-		pdfs.m[pdfKey{path, i}] = &pdfEntry{failed: true, lastUsed: math.MaxUint64}
+	for i := 1; i <= 3; i++ {
+		img := paint.NewImageOp(image.NewRGBA(image.Rect(0, 0, 4, 4)))
+		pdfs.m[pdfKey{path, i}] = &pdfEntry{img: img, dpi: 72, lastUsed: math.MaxUint64}
 	}
 	shown := pdfs.m[key]
 	pdfs.Unlock()

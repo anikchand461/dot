@@ -9,8 +9,9 @@ Changes, all marked "dot patch":
   for the crosshair image below.
 - app/dot_cursor*.go, app/os_macos.m, app/os_windows.go:
   app.SetCrosshairImage lets pointer.CursorCrosshair be an image drawn by
-  the system (macOS and Windows; elsewhere it reports false). dot uses it
-  for the pen dot, which then follows the pen with no lag.
+  the system (macOS and Windows; elsewhere it reports false). dot no
+  longer uses it (the pen shows the plain system crosshair), so it can be
+  dropped on the next Gio upgrade.
 
 To upgrade Gio: copy the new release here, reapply these changes, and
 bump the version in go.mod.

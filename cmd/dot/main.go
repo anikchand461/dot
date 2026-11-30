@@ -8,6 +8,7 @@ package main
 import (
 	"log"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -16,6 +17,12 @@ import (
 
 	"dot/internal/ui"
 )
+
+// memoryLimit is a soft cap on the Go heap: past it the garbage collector
+// runs sooner instead of letting freed page pictures pile up to twice the
+// live memory. Live use is about 250 MB with a large PDF open, so this
+// leaves plenty of room; GOMEMLIMIT overrides it.
+const memoryLimit = 512 << 20
 
 var windows sync.WaitGroup
 
@@ -32,6 +39,9 @@ func openWindow(path string) {
 }
 
 func main() {
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(memoryLimit)
+	}
 	var paths []string
 	for _, a := range os.Args[1:] {
 		if !strings.HasPrefix(a, "-psn") { // macOS Finder process serial number

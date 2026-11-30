@@ -577,7 +577,6 @@ func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input
 	a.opts, a.id = opts, windowSeq.Add(1)
 	in.SetWake(w.Invalidate) // trackpad gestures arrive outside Gio's event loop
 	a.cv.Wake = w.Invalidate // PDF pages finish rendering in the background
-	a.cv.SetPointerImage = app.SetCrosshairImage
 	a.cv.OnScrollPastEnd, a.cv.OnAddPage = a.addPageAtEnd, a.addPageAtEnd
 	a.cv.OnOpenLink = a.openWebLink
 	return a
