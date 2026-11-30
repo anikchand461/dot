@@ -24,6 +24,16 @@ type Reading struct {
 	// T is the OS event timestamp, on the same clock Gio uses for
 	// pointer.Event.Time on that platform.
 	T time.Duration
+	// Merged are earlier pen samples the OS bundled into this event,
+	// oldest first (Windows does when the app is busy).
+	Merged []Sample
+}
+
+// Sample is a pen sample the OS bundled into a later event.
+type Sample struct {
+	Off      f32.Point // px from that event's position
+	Pressure float32   // 0..1
+	T        time.Duration
 }
 
 // Native is a platform stylus hook.
@@ -84,6 +94,9 @@ type Provider struct {
 
 func NewProvider() *Provider { return &Provider{native: newNative()} }
 
+// NewProviderFor uses n as the stylus hook (tests stand in a pen with it).
+func NewProviderFor(n Native) *Provider { return &Provider{native: n} }
+
 func (p *Provider) Attach(e app.ViewEvent) { p.native.Attach(e) }
 
 // Mode describes the active pressure source for the status bar.
@@ -115,6 +128,17 @@ func (p *Provider) Next(pos f32.Point, t time.Duration) (pressure float32, real 
 		p.sim = clamp(0.8-speed/1400, 0.2, 0.8)
 	}
 	return p.sim, false
+}
+
+// Merged returns the pen samples the OS bundled into the pointer event at
+// time t, oldest first. Without them, fast writing on Windows keeps only
+// one sample per frame and curves come out as polygons. (macOS is told not
+// to bundle at all; elsewhere there are none.)
+func (p *Provider) Merged(t time.Duration) []Sample {
+	if r, ok := p.native.At(t); ok {
+		return r.Merged
+	}
+	return nil
 }
 
 func clamp(v, lo, hi float32) float32 { return max(lo, min(hi, v)) }

@@ -656,9 +656,9 @@ func (a *App) penPreview(gtx C) D {
 	press := func(i int) float32 {
 		return float32(0.05 + 0.95*math.Pow(math.Sin(math.Pi*float64(i)/float64(n)), 1.2))
 	}
-	e.Begin(pt(0), press(0), true)
+	e.Begin(pt(0), press(0), true, 0)
 	for i := 1; i <= n; i++ {
-		e.Add(pt(i), press(i), 0.1)
+		e.Add(pt(i), press(i), 0.1, 0)
 	}
 	pts, ws := e.Finish(pt(n))
 	col := a.cv.PenColor

@@ -3,6 +3,7 @@ package ink
 import (
 	"math"
 	"testing"
+	"time"
 
 	"gioui.org/f32"
 )
@@ -20,9 +21,9 @@ func TestCurveSensitivity(t *testing.T) {
 
 func TestPressureChangesWidth(t *testing.T) {
 	e := Engine{Cfg: Config{Sensitivity: 0.5}, Base: 2}
-	e.Begin(f32.Pt(0, 0), 0.1, true)
+	e.Begin(f32.Pt(0, 0), 0.1, true, 0)
 	for i := 1; i < 40; i++ {
-		e.Add(f32.Pt(float32(i), 0), 1, 0.1)
+		e.Add(f32.Pt(float32(i), 0), 1, 0.1, 0)
 	}
 	if e.Widths[len(e.Widths)-1] < 3*e.Widths[0] {
 		t.Fatalf("pressure 0.1 -> 1 should widen a lot: %v -> %v", e.Widths[0], e.Widths[len(e.Widths)-1])
@@ -92,11 +93,11 @@ func TestResampleSmooth(t *testing.T) {
 // The live preview must match the final stroke (no jump on pen lift).
 func TestLiveMatchesFinish(t *testing.T) {
 	e := Engine{Cfg: Config{Sensitivity: 0.5, Smoothing: 0.3}, Base: 2, Style: Ballpoint}
-	e.Begin(f32.Pt(0, 0), 0.5, true)
+	e.Begin(f32.Pt(0, 0), 0.5, true, 0)
 	var last f32.Point
 	for i := 1; i < 50; i++ {
 		last = f32.Pt(float32(i)*3, 20*float32(math.Sin(float64(i)/4)))
-		e.Add(last, 0.5, 0.1)
+		e.Add(last, 0.5, 0.1, 0)
 		e.Live(last)
 	}
 	live, _ := e.Live(e.Points[len(e.Points)-1])
@@ -136,5 +137,30 @@ func TestCurve(t *testing.T) {
 	pts := Curve(Arrow, a, c, b)
 	if pts[0] != a || len(pts) < 30 {
 		t.Fatalf("bad arrow curve: %d points", len(pts))
+	}
+}
+
+// The same movement sampled at 60 Hz (coalesced) or 240 Hz (every pen
+// sample) must give the same ink: smoothing and speed go by time.
+func TestSampleRateDoesNotChangeInk(t *testing.T) {
+	draw := func(hz int) (f32.Point, float32) {
+		e := Engine{Cfg: Config{Sensitivity: 0.5, Smoothing: 0.4}, Base: 2, Style: Signature}
+		e.Begin(f32.Pt(0, 0), 0.5, true, time.Second)
+		const speed = 120 // pt/s
+		n := hz / 2       // half a second
+		for i := 1; i <= n; i++ {
+			at := time.Second + time.Duration(i)*time.Second/time.Duration(hz)
+			x := float32(speed) * float32(i) / float32(hz)
+			e.Add(f32.Pt(x, 3*float32(math.Sin(float64(x)/9))), 0.5, 0.05, at)
+		}
+		return e.pos, e.Widths[len(e.Widths)-1]
+	}
+	p60, w60 := draw(60)
+	p240, w240 := draw(240)
+	if d := p60.Sub(p240); math.Hypot(float64(d.X), float64(d.Y)) > 0.6 {
+		t.Fatalf("stabiliser lags differently: %v at 60 Hz, %v at 240 Hz", p60, p240)
+	}
+	if r := w240 / w60; r < 0.9 || r > 1.1 {
+		t.Fatalf("signature width %v at 60 Hz, %v at 240 Hz", w60, w240)
 	}
 }

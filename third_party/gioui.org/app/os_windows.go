@@ -46,6 +46,8 @@ type window struct {
 	// to the most recent WM_SETCURSOR.
 	cursorIn bool
 	cursor   syscall.Handle
+	// dot patch: which cursor it is, for the crosshair image.
+	cursorKind pointer.Cursor
 
 	animating bool
 
@@ -431,7 +433,7 @@ func windowProc(hwnd syscall.Handle, msg uint32, wParam, lParam uintptr) uintptr
 	case windows.WM_SETCURSOR:
 		w.cursorIn = (lParam & 0xffff) == windows.HTCLIENT
 		if w.cursorIn {
-			windows.SetCursor(w.cursor)
+			windows.SetCursor(w.currentCursor())
 			return windows.TRUE
 		}
 	case _WM_WAKEUP:
@@ -983,10 +985,21 @@ func (w *window) SetCursor(cursor pointer.Cursor) {
 	if err != nil {
 		c = resources.cursor
 	}
-	w.cursor = c
+	w.cursor, w.cursorKind = c, cursor
 	if w.cursorIn {
-		windows.SetCursor(w.cursor)
+		windows.SetCursor(w.currentCursor())
 	}
+}
+
+// currentCursor is w.cursor, or the crosshair image when one is set
+// (dot patch; see dot_cursor_windows.go).
+func (w *window) currentCursor() syscall.Handle {
+	if w.cursorKind == pointer.CursorCrosshair {
+		if c := crosshairImage(); c != 0 {
+			return c
+		}
+	}
+	return w.cursor
 }
 
 // windowsCursor contains mapping from pointer.Cursor to an IDC.

@@ -108,12 +108,12 @@ dot! 0.5 on an Apple M1 (8 GB) with a deliberately heavy notebook: **50 pages, 2
 
 | What | Time |
 |---|---:|
-| One pen sample while writing | **1.2 µs** |
+| One pen sample while writing | **0.6 µs** |
 | Redraw, nothing changed (heavy notebook) | **0.03 ms** |
 | Redraw just after a new stroke | **0.9 ms** |
 | Dragging a box with 6 stuck arrows (30 boxes, 60 arrows) | **0.04 ms** |
 | Full frame including the GPU, dense page | 9.9 ms |
-| Draw 100 strokes: normal / rainbow / hand-drawn / glitter | 1.1 / 2.7 / 2.8 / 10.5 ms |
+| Record 100 strokes: normal / rainbow / glitter / dashed / dotted | 2.1 / 3.9 / 7.4 / 1.8 / 0.9 ms |
 
 | File task (runs in the background) | Time | Size |
 |---|---:|---:|
@@ -124,6 +124,24 @@ dot! 0.5 on an Apple M1 (8 GB) with a deliberately heavy notebook: **50 pages, 2
 | Selection → SVG / PNG (100 strokes) | 0.015 s / 0.14 s | |
 
 The heavy notebook's data plus its drawing caches take about **58 MB** of memory; most of the opening peak is decoding the photos.
+
+### Writing stays smooth
+
+Every pen kind, 120 strokes written in a row through the real canvas and GPU (Apple M1). A frame under 16 ms keeps up with a 60 Hz screen.
+
+| Pen | Frame after 120 strokes | CPU while writing |
+|---|---:|---:|
+| Normal | 3.5 ms | 12 % |
+| Rainbow | 5.6 ms | 11 % |
+| Glitter | 8.4 ms | 17 % |
+| Dashed | 5.5 ms | 5 % |
+| Dotted | 3.6 ms | 6 % |
+
+The pen is read at its full rate (every sample, ~240 a second, instead of one per frame), so fast handwriting stays round. CPU is the share of one core, at 240 samples a second.
+
+Earlier, rainbow, glitter, dashed and dotted ink were drawn as hundreds of tiny shapes, so frames slowed as ink piled up (rainbow reached 45 ms after 200 strokes). Each colour is now one shape per group of strokes, so the cost stays flat. Recording that ink also got faster: rainbow 15 %, glitter 25–30 %, dashed 20 % and dotted 45 % less time than in 0.5.0.
+
+<sub>Rerun with <code>go test ./internal/canvas -run '^$' -bench .</code> and <code>PERF=1 go test ./internal/canvas -run PerfWriting -v</code>. Memory when opening and scrolling a real 34-page notebook is unchanged from 0.5.0.</sub>
 
 ### Features
 

@@ -263,8 +263,38 @@ void gio_setDisplayLinkDisplay(CFTypeRef dl, uint64_t did) {
 	CVDisplayLinkSetCurrentCGDisplay((CVDisplayLinkRef)dl, (CGDirectDisplayID)did);
 }
 
+// dot patch: the crosshair can be an image (see dot_cursor.go).
+// gio_cursorID is the cursor Gio set last; both are main-thread only.
+static NSCursor *gio_crosshair;
+static NSUInteger gio_cursorID;
+
+void gio_setCrosshairImage(const uint8_t *rgba, int w, int h, CGFloat scale) {
+	NSData *data = rgba != NULL ? [NSData dataWithBytes:rgba length:(NSUInteger)w*h*4] : nil;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		@autoreleasepool {
+			gio_crosshair = nil;
+			if (data != nil) {
+				NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+					pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+					colorSpaceName:NSDeviceRGBColorSpace bitmapFormat:NSBitmapFormatAlphaNonpremultiplied
+					bytesPerRow:w*4 bitsPerPixel:32];
+				memcpy([rep bitmapData], data.bytes, data.length);
+				NSSize size = NSMakeSize(w/scale, h/scale);
+				[rep setSize:size];
+				NSImage *img = [[NSImage alloc] initWithSize:size];
+				[img addRepresentation:rep];
+				gio_crosshair = [[NSCursor alloc] initWithImage:img hotSpot:NSMakePoint(size.width/2, size.height/2)];
+			}
+			if (gio_cursorID == 5) {
+				[(gio_crosshair != nil ? gio_crosshair : NSCursor.crosshairCursor) set];
+			}
+		}
+	});
+}
+
 void gio_hideCursor() {
 	@autoreleasepool {
+		gio_cursorID = 1;
 		[NSCursor hide];
 	}
 }
@@ -290,6 +320,7 @@ static void trySetPrivateCursor(SEL cursorName, NSCursor* fallback) {
 
 void gio_setCursor(NSUInteger curID) {
 	@autoreleasepool {
+		gio_cursorID = curID;
 		switch (curID) {
 			case 0: // pointer.CursorDefault
 				[NSCursor.arrowCursor set];
@@ -305,7 +336,7 @@ void gio_setCursor(NSUInteger curID) {
 				[NSCursor.pointingHandCursor set];
 				break;
 			case 5: // pointer.CursorCrosshair
-				[NSCursor.crosshairCursor set];
+				[(gio_crosshair != nil ? gio_crosshair : NSCursor.crosshairCursor) set];
 				break;
 			case 6: // pointer.CursorAllScroll
 				// For some reason, using _moveCursor fails on Monterey.

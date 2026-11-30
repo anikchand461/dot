@@ -110,7 +110,8 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 			c.engine.Cfg.Taper, c.engine.Style, c.engine.Base = false, ink.Ballpoint, c.HighlighterWidth
 			s.Tool, s.Color, s.Width = document.ToolHighlighter, c.HighlighterColor, c.HighlighterWidth
 		}
-		c.engine.Begin(pt, pressure, real)
+		c.engine.Begin(pt, pressure, real, e.Time)
+		c.inkT = e.Time
 		s.Points = c.engine.Points
 		if c.Tool == Pen {
 			s.Widths = c.engine.Widths
@@ -163,13 +164,20 @@ func (c *Canvas) drag(gtx layout.Context, e pointer.Event) {
 		if d := e.Position.Sub(c.moveAt); d.X*d.X+d.Y*d.Y > 9 {
 			c.lastMove, c.moveAt = gtx.Now, e.Position
 		}
-		pressure, _ := c.Input.Next(pt, e.Time)
-		c.engine.Add(pt, pressure, 0.6/c.scale)
-		pts, ws := c.engine.Live(pt)
-		c.live.Points = pts
-		if c.live.Widths != nil {
-			c.live.Widths = ws
+		// Samples Windows bundled into this event come first. (Not in the
+		// zoom window, which maps positions with its own scale.)
+		if c.zoom == nil || !c.zoom.inPanel {
+			for _, m := range c.Input.Merged(e.Time) {
+				if m.T > c.inkT && m.T < e.Time {
+					c.engine.Add(c.local(c.gPage, e.Position.Add(m.Off)), m.Pressure, 0.6/c.scale, m.T)
+					c.inkT = m.T
+				}
+			}
 		}
+		pressure, _ := c.Input.Next(pt, e.Time)
+		c.engine.Add(pt, pressure, 0.6/c.scale, e.Time)
+		c.inkT = e.Time
+		c.liveAt, c.liveStale = pt, true
 	case gShape:
 		if e.Modifiers.Contain(key.ModShift) { // square / circle / 45° line
 			pt = ink.Constrain(c.ShapeKind, c.gStart, pt)
@@ -269,6 +277,24 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 		c.crop.handle = -1
 	}
 	c.gesture, c.live, c.gPage, c.hot, c.guides = gNone, nil, nil, [2]*document.Stroke{}, nil
+}
+
+// refreshLive updates the stroke being written from the pen engine, once
+// a frame: a pen can deliver several samples a frame, and the preview,
+// which costs more as the stroke grows, is only drawn once.
+func (c *Canvas) refreshLive() {
+	if !c.liveStale {
+		return
+	}
+	c.liveStale = false
+	if c.gesture != gInk || c.snapped || c.live == nil {
+		return
+	}
+	pts, ws := c.engine.Live(c.liveAt)
+	c.live.Points = pts
+	if c.live.Widths != nil {
+		c.live.Widths = ws
+	}
 }
 
 // checkHold implements "draw and hold": keeping the pen still for a

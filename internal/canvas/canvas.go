@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -157,6 +158,10 @@ type Canvas struct {
 	// SpacePan is set while the space bar is held: drag pans.
 	SpacePan bool
 
+	// SetPointerImage, when set, makes the system's crosshair cursor an
+	// image (app.SetCrosshairImage), reporting false where it can't.
+	SetPointerImage func(img *image.NRGBA, scale float32) bool
+
 	// Wake schedules a frame from another goroutine (window.Invalidate).
 	Wake func()
 	// OnScrollPastEnd is called when the user keeps scrolling down past the
@@ -196,11 +201,14 @@ type Canvas struct {
 	pointer  f32.Point // screen px, before the zoom window remaps it
 
 	// pen
-	engine   ink.Engine
-	live     *document.Stroke
-	lastMove time.Time
-	moveAt   f32.Point
-	snapped  bool
+	liveAt    f32.Point // page pt: the newest sample, not yet in the preview
+	liveStale bool
+	inkT      time.Duration // time of the newest sample in the stroke
+	engine    ink.Engine
+	live      *document.Stroke
+	lastMove  time.Time
+	moveAt    f32.Point
+	snapped   bool
 
 	// eraser
 	erased document.Batch
@@ -754,6 +762,7 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 		circle(&path, c.hover, c.EraserRadius*c.scale)
 		paint.FillShape(gtx.Ops, Accent, clip.Stroke{Path: path.End(), Width: 1.5}.Op())
 	}
+	c.syncPointer(gtx)
 	c.drawPenDot(gtx)
 
 	// Register for input over the whole canvas.
@@ -784,7 +793,12 @@ func (c *Canvas) cursor() pointer.Cursor {
 		return pointer.CursorPointer
 	case c.SpacePan || c.Tool == Hand:
 		return pointer.CursorGrab
-	case c.Tool == Eraser, c.Tool == Pen, c.Tool == Highlighter: // drawn by the canvas
+	case c.Tool == Eraser: // drawn by the canvas
+		return pointer.CursorNone
+	case c.Tool == Pen, c.Tool == Highlighter: // the pen dot
+		if c.systemDrawsDot() {
+			return pointer.CursorCrosshair
+		}
 		return pointer.CursorNone
 	case c.Tool == Text:
 		return pointer.CursorText
@@ -810,29 +824,106 @@ func (c *Canvas) cursor() pointer.Cursor {
 	return pointer.CursorCrosshair
 }
 
-// drawPenDot draws the pen and highlighter pointer: a dot in the ink's
-// colour, as wide as the ink on screen within limits, ringed so it shows
-// on any paper.
-func (c *Canvas) drawPenDot(gtx layout.Context) {
-	if !c.hovering || c.cursor() != pointer.CursorNone || c.Tool != Pen && c.Tool != Highlighter {
-		return
+// penDot is the pen and highlighter pointer: a dot in the ink's colour,
+// as wide as the ink on screen within limits, ringed so it shows on any
+// paper. r is 0 for the other tools.
+type penDot struct {
+	r         float32 // px
+	col, ring color.NRGBA
+}
+
+func (c *Canvas) penDot(gtx layout.Context) penDot {
+	if c.Tool != Pen && c.Tool != Highlighter {
+		return penDot{}
 	}
 	col, w := c.PenColor, c.PenWidth
 	if c.Tool == Highlighter {
 		col, w = c.HighlighterColor, c.HighlighterWidth
 	}
 	r := max(float32(gtx.Dp(1.5)), min(float32(gtx.Dp(9)), w*c.scale/2))
+	r = float32(math.Round(float64(r*2))) / 2 // half-pixel steps: zooming needn't remake it every frame
 	ring := color.NRGBA{0xff, 0xff, 0xff, 0xd0}
 	if lum := 0.299*float32(col.R) + 0.587*float32(col.G) + 0.114*float32(col.B); lum > 150 {
 		ring = color.NRGBA{0x17, 0x18, 0x1c, 0xc0}
 	}
+	return penDot{r, col, ring}
+}
+
+// image draws d in physical pixels, centred, for the system cursor.
+func (d penDot) image() *image.NRGBA {
+	n := int(math.Ceil(float64(d.r)+1.5))*2 + 1
+	img := image.NewNRGBA(image.Rect(0, 0, n, n))
+	mid := float32(n) / 2
+	cov := func(r, dist float32) float32 { return max(0, min(1, r-dist+0.5)) }
+	for y := range n {
+		for x := range n {
+			dist := float32(math.Hypot(float64(float32(x)+0.5-mid), float64(float32(y)+0.5-mid)))
+			fill := cov(d.r, dist)
+			af := fill * float32(d.col.A) / 255
+			ar := (cov(d.r+1, dist) - fill) * float32(d.ring.A) / 255
+			a := af + ar
+			if a <= 0 {
+				continue
+			}
+			mix := func(f, r uint8) uint8 { return uint8((float32(f)*af + float32(r)*ar) / a) }
+			img.SetNRGBA(x, y, color.NRGBA{mix(d.col.R, d.ring.R), mix(d.col.G, d.ring.G), mix(d.col.B, d.ring.B), uint8(min(255, a*255+0.5))})
+		}
+	}
+	return img
+}
+
+// systemDot is the dot last handed to the system as its crosshair. It is
+// shared because a split view's two canvases share one pointer.
+var systemDot struct {
+	sync.Mutex
+	dot      penDot
+	sent, ok bool // ok: the system draws it (macOS, Windows)
+}
+
+// syncPointer gives the pen dot to the system, which draws the pointer
+// with no lag (drawn by the canvas it trails the pen by a frame or two).
+// Only the canvas under the pointer does, as split view's sides may hold
+// different pens.
+func (c *Canvas) syncPointer(gtx layout.Context) {
+	if c.SetPointerImage == nil || !c.hovering {
+		return
+	}
+	d := c.penDot(gtx)
+	systemDot.Lock()
+	defer systemDot.Unlock()
+	if systemDot.sent && systemDot.dot == d {
+		return
+	}
+	var img *image.NRGBA
+	if d.r > 0 {
+		img = d.image()
+	}
+	systemDot.dot, systemDot.sent, systemDot.ok = d, true, c.SetPointerImage(img, gtx.Metric.PxPerDp)
+}
+
+// systemDrawsDot reports whether the pen dot is the system's crosshair.
+func (c *Canvas) systemDrawsDot() bool {
+	if c.SetPointerImage == nil {
+		return false
+	}
+	systemDot.Lock()
+	defer systemDot.Unlock()
+	return systemDot.ok
+}
+
+// drawPenDot draws the pen dot where the system can't (Linux).
+func (c *Canvas) drawPenDot(gtx layout.Context) {
+	if !c.hovering || c.cursor() != pointer.CursorNone || c.Tool != Pen && c.Tool != Highlighter {
+		return
+	}
+	d := c.penDot(gtx)
 	var path clip.Path
 	path.Begin(gtx.Ops)
-	circle(&path, c.pointer, r)
-	paint.FillShape(gtx.Ops, col, clip.Outline{Path: path.End()}.Op())
+	circle(&path, c.pointer, d.r)
+	paint.FillShape(gtx.Ops, d.col, clip.Outline{Path: path.End()}.Op())
 	path.Begin(gtx.Ops)
-	circle(&path, c.pointer, r+0.5)
-	paint.FillShape(gtx.Ops, ring, clip.Stroke{Path: path.End(), Width: 1}.Op())
+	circle(&path, c.pointer, d.r+0.5)
+	paint.FillShape(gtx.Ops, d.ring, clip.Stroke{Path: path.End(), Width: 1}.Op())
 }
 
 // drawOverlay draws live, not-yet-committed content in page coordinates.
@@ -892,6 +983,7 @@ func (c *Canvas) drawOverlay(gtx layout.Context, p *document.Page) {
 }
 
 func (c *Canvas) handleEvents(gtx layout.Context) {
+	defer c.refreshLive()
 	big := pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{

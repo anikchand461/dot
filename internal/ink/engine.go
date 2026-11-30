@@ -13,6 +13,7 @@ package ink
 
 import (
 	"math"
+	"time"
 
 	"gioui.org/f32"
 )
@@ -88,8 +89,9 @@ type Engine struct {
 	pressure float32   // smoothed pressure
 	real     bool
 	length   float32 // arc length so far
-	speed    float32 // smoothed pt moved per input sample (Signature)
+	speed    float32 // smoothed pt moved per frame (Signature)
 	lastRaw  f32.Point
+	lastT    time.Duration
 
 	// Incremental spline for the live preview: segments before the last
 	// two input points never change, so they are smoothed once and kept.
@@ -101,27 +103,42 @@ type Engine struct {
 // liveSpacing matches Finish, so the stroke doesn't change shape on lift.
 const liveSpacing = 1.2
 
-// Begin starts a stroke. real reports whether pressure came from hardware.
-func (e *Engine) Begin(pt f32.Point, pressure float32, real bool) {
+// tuned is the sample interval the smoothing was tuned for: one sample per
+// 60 Hz frame. Pens that report every sample (several per frame) are
+// smoothed by time, so they feel the same, not more jittery.
+const tuned = time.Second / 60
+
+// Begin starts a stroke at time t (the pointer event's). real reports
+// whether pressure came from hardware.
+func (e *Engine) Begin(pt f32.Point, pressure float32, real bool, t time.Duration) {
 	e.Points, e.Widths = e.Points[:0], e.Widths[:0]
 	e.sPts, e.sWs, e.sDone = e.sPts[:0], e.sWs[:0], 0
 	e.pos, e.pressure, e.real, e.length = pt, pressure, real, 0
-	e.speed, e.lastRaw = 0, pt
+	e.speed, e.lastRaw, e.lastT = 0, pt, t
 	e.Points = append(e.Points, pt)
 	e.Widths = append(e.Widths, e.width(pressure, f32.Point{}))
 }
 
-// Add feeds the next raw sample. minDist (pt) drops jitter-level moves.
-func (e *Engine) Add(pt f32.Point, pressure float32, minDist float32) {
-	e.speed += (hypot(pt.Sub(e.lastRaw)) - e.speed) * 0.25
+// Add feeds the next raw sample, taken at time t. minDist (pt) drops
+// jitter-level moves.
+func (e *Engine) Add(pt f32.Point, pressure float32, minDist float32, t time.Duration) {
+	// k is how many tuned frames this sample covers; each smoothing step
+	// is scaled to it. Unknown or equal times count as one frame.
+	k := float32(1)
+	if dt := t - e.lastT; dt > 0 && t > 0 {
+		k = min(4, float32(dt)/float32(tuned))
+	}
+	e.lastT = t
+	step := func(a float32) float32 { return 1 - float32(math.Pow(float64(1-a), float64(k))) }
+	e.speed += (hypot(pt.Sub(e.lastRaw))/k - e.speed) * step(0.25)
 	e.lastRaw = pt
 	alpha := 1 - 0.75*clamp(e.Cfg.Smoothing, 0, 1)
-	e.pos = e.pos.Add(pt.Sub(e.pos).Mul(alpha))
+	e.pos = e.pos.Add(pt.Sub(e.pos).Mul(step(alpha)))
 	beta := float32(0.35)
 	if !e.real {
 		beta = 0.2
 	}
-	e.pressure += (pressure - e.pressure) * beta
+	e.pressure += (pressure - e.pressure) * step(beta)
 
 	last := e.Points[len(e.Points)-1]
 	d := e.pos.Sub(last)

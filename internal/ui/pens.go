@@ -133,9 +133,9 @@ func (a *App) writeSample(gtx C, st ink.Style, size image.Point, col color.NRGBA
 		}
 		return 0.35 + 0.55*max(0, d.Y/l) // down-strokes press harder
 	}
-	e.Begin(pt(0), press(0), true)
+	e.Begin(pt(0), press(0), true, 0)
 	for i := 1; i <= n; i++ {
-		e.Add(pt(i), press(i), 0.15)
+		e.Add(pt(i), press(i), 0.15, 0)
 	}
 	pts, ws := e.Finish(pt(n))
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s))).Push(gtx.Ops)

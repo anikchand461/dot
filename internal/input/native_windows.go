@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"gioui.org/app"
+	"gioui.org/f32"
 	"golang.org/x/sys/windows"
 )
 
@@ -15,6 +16,7 @@ var (
 	user32                = windows.NewLazySystemDLL("user32.dll")
 	procGetPointerType    = user32.NewProc("GetPointerType")
 	procGetPointerPenInfo = user32.NewProc("GetPointerPenInfo")
+	procGetPenHistory     = user32.NewProc("GetPointerPenInfoHistory")
 	procSetWindowLongPtrW = user32.NewProc("SetWindowLongPtrW")
 	procCallWindowProcW   = user32.NewProc("CallWindowProcW")
 	procGetMessageTime    = user32.NewProc("GetMessageTime")
@@ -112,6 +114,9 @@ func (n *winNative) wndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 				if info.PenMask&penMaskTiltY != 0 {
 					rd.TiltY = float32(info.TiltY) / 90
 				}
+				if msg == wmPointerUpdate && info.PointerInfo.HistoryCount > 1 {
+					rd.Merged = penHistory(id, info, rd.T)
+				}
 				n.mu.Lock()
 				n.ring.add(rd)
 				n.mu.Unlock()
@@ -120,6 +125,30 @@ func (n *winNative) wndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	}
 	r, _, _ := procCallWindowProcW.Call(n.prev, hwnd, msg, wParam, lParam)
 	return r
+}
+
+// penHistory reads the pen samples Windows bundled into this update
+// (newest first in the API), oldest first, relative to the update's.
+func penHistory(id uintptr, cur pointerPenInfo, t time.Duration) []Sample {
+	n := min(cur.PointerInfo.HistoryCount, 64)
+	hist := make([]pointerPenInfo, n)
+	if r, _, _ := procGetPenHistory.Call(id, uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&hist[0]))); r == 0 {
+		return nil
+	}
+	hist = hist[:min(int(n), len(hist))]
+	at, ms := cur.PointerInfo.PtPixelLocation, cur.PointerInfo.Time
+	var out []Sample
+	for i := len(hist) - 1; i >= 1; i-- {
+		h := hist[i]
+		p := h.PointerInfo.PtPixelLocation
+		s := Sample{Off: f32.Pt(float32(p[0]-at[0]), float32(p[1]-at[1])), Pressure: 0.5,
+			T: t - time.Duration(ms-h.PointerInfo.Time)*time.Millisecond}
+		if h.PenMask&penMaskPressure != 0 {
+			s.Pressure = float32(h.Pressure) / 1024
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func (n *winNative) At(t time.Duration) (Reading, bool) {

@@ -28,6 +28,10 @@ extern void dotSmartMagnify(uintptr_t view);
 static void np_install(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (np_monitor != nil) return;
+		// By default AppKit merges the drags between two frames into one,
+		// leaving fast writing a handful of points per curve: polygons
+		// instead of round letters. Take every pen sample instead.
+		[NSEvent setMouseCoalescingEnabled:NO];
 		NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged |
 			NSEventMaskLeftMouseUp | NSEventMaskTabletPoint;
 		static int dbg = -1;
