@@ -25,7 +25,8 @@
 <p align="center">
   <a href="https://dot-docs-brown.vercel.app/"><b>🌐 Website</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/anikchand461/dot/releases/latest"><b>⬇️ Download</b></a> &nbsp;·&nbsp;
-  <a href="#dot-vs-xournal">⚖️ vs Xournal++</a>
+  <a href="#dot-vs-xournal">⚖️ vs Xournal++</a> &nbsp;·&nbsp;
+  <a href="https://dev.to/anikchand461/my-notes-app-idles-at-0-cpu-34kc">📝 How it's built (DEV post)</a>
 </p>
 
 <p align="center">
