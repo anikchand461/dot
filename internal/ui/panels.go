@@ -17,10 +17,12 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"dot/internal/canvas"
 	"dot/internal/document"
 	"dot/internal/ink"
+	"dot/internal/update"
 )
 
 // at places w inside the current area, aligned by dir, inset by in.
@@ -458,6 +460,10 @@ func (a *App) stylePanel(gtx C) D {
 				return a.slider(gtx, &a.hiW, "Thickness", fmt.Sprintf("%.0f pt", cv.HighlighterWidth))
 			},
 			func(gtx C) D { return a.toggle(gtx, &a.snapB, "Hold to straighten") },
+			func(gtx C) D { return a.toggle(gtx, &a.hlSnapB, "Snap to text") },
+			func(gtx C) D {
+				return a.text(gtx, "Snap to text: highlight along a line and it straightens to fit the words under it.", cMuted, 12)
+			},
 		)
 	case canvas.Eraser:
 		add("ERASER",
@@ -1208,6 +1214,32 @@ func (a *App) menuCard(gtx C) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				return a.menuRow(gtx, &a.revealFolderBtn, gWindow, "Show save folder", "")
+			}),
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Left: 8, Top: 6}.Layout(gtx, func(gtx C) D { return a.title(gtx, "LOOK") })
+			}),
+			layout.Rigid(func(gtx C) D {
+				g, label := gMoon, "Switch to dark theme"
+				if !lightTheme {
+					g, label = gSun, "Switch to light theme"
+				}
+				return a.menuRow(gtx, &a.themeBtn, g, label, "")
+			}),
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Left: 8, Top: 6}.Layout(gtx, func(gtx C) D { return a.title(gtx, "DOT! "+update.Version) })
+			}),
+			layout.Rigid(func(gtx C) D {
+				if rel, ok := newerRelease(); ok {
+					return a.menuRow(gtx, &a.getUpdBtn, gExport, "Get dot! "+rel.Version, "new")
+				}
+				return a.menuRow(gtx, &a.checkUpdBtn, iconGlyph(icons.ActionAutorenew), "Check for updates", "")
+			}),
+			layout.Rigid(func(gtx C) D {
+				state := "On"
+				if a.cfg.NoUpdateCheck {
+					state = "Off"
+				}
+				return a.menuRow(gtx, &a.autoUpdBtn, gSetup, "Check automatically, daily", state)
 			}),
 		)
 		if len(a.cfg.Recent) > 0 {

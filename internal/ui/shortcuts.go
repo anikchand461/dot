@@ -249,7 +249,7 @@ func (a *App) shortcutsSheet(gtx C) {
 	a.overlayBackdrop(gtx, true)
 	full := gtx.Constraints.Max
 	at(gtx, layout.Center, layout.Inset{}, func(gtx C) D {
-		gtx.Constraints.Max.X = min(full.X-gtx.Dp(32), gtx.Dp(620))
+		gtx.Constraints.Max.X = min(full.X-gtx.Dp(32), gtx.Dp(1240))
 		gtx.Constraints.Max.Y = full.Y - gtx.Dp(48)
 		gtx.Constraints.Min = image.Point{}
 		return card(gtx, func(gtx C) D {
@@ -272,10 +272,31 @@ func (a *App) shortcutsSheet(gtx C) {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(a.sheetHeader),
 				layout.Flexed(1, func(gtx C) D {
-					rows := sheetRows()
-					return material.List(a.th, &s.list).Layout(gtx, len(rows), func(gtx C, i int) D {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return a.sheetRow(gtx, rows[i]) })
+					// The sections side by side, in as many columns as fit, so
+					// the whole list shows at once (it scrolls only if the
+					// window is too short even so).
+					cols := sheetColumns(sheetRows(), max(1, min(3, gtx.Constraints.Max.X/gtx.Dp(380))))
+					gap := gtx.Dp(28)
+					w := (gtx.Constraints.Max.X - (len(cols)-1)*gap - gtx.Dp(10)) / len(cols)
+					return material.List(a.th, &s.list).Layout(gtx, 1, func(gtx C, _ int) D {
+						var ch []layout.FlexChild
+						for i, col := range cols {
+							if i > 0 {
+								ch = append(ch, layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gap, 0)} }))
+							}
+							ch = append(ch, layout.Rigid(func(gtx C) D {
+								gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+								var rs []layout.FlexChild
+								for _, r := range col {
+									rs = append(rs, layout.Rigid(func(gtx C) D {
+										gtx.Constraints.Min.X = gtx.Constraints.Max.X
+										return a.sheetRow(gtx, r)
+									}))
+								}
+								return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rs...)
+							}))
+						}
+						return layout.Flex{}.Layout(gtx, ch...)
 					})
 				}),
 			)
@@ -310,7 +331,7 @@ func (a *App) sheetHeader(gtx C) D {
 func (a *App) sheetRow(gtx C, r sheetRow) D {
 	s := &a.keysUI
 	line := func(gtx C, label layout.Widget, right ...layout.FlexChild) D {
-		return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+		return layout.Inset{Top: 3, Bottom: 3}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				append([]layout.FlexChild{layout.Flexed(1, label)}, right...)...)
 		})
@@ -401,4 +422,29 @@ func (a *App) sheetRow(gtx C, r sheetRow) D {
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
+}
+
+// sheetColumns splits the rows into n columns, keeping each section (a
+// heading and its shortcuts) together and the columns about as long.
+func sheetColumns(rows []sheetRow, n int) [][]sheetRow {
+	var sections [][]sheetRow
+	for _, r := range rows {
+		if r.head != "" || len(sections) == 0 {
+			sections = append(sections, nil)
+		}
+		sections[len(sections)-1] = append(sections[len(sections)-1], r)
+	}
+	target := (len(rows) + n - 1) / n
+	cols := make([][]sheetRow, 1, n)
+	for i, sec := range sections {
+		last := &cols[len(cols)-1]
+		// Start a new column when this one is full enough, if columns are
+		// left and there are sections left to fill them.
+		if len(*last) > 0 && len(*last)+len(sec)/2 > target && len(cols) < n && i < len(sections) {
+			cols = append(cols, nil)
+			last = &cols[len(cols)-1]
+		}
+		*last = append(*last, sec...)
+	}
+	return cols
 }

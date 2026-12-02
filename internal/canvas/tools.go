@@ -21,6 +21,7 @@ import (
 
 	"dot/internal/document"
 	"dot/internal/ink"
+	"dot/internal/stats"
 )
 
 // SetTool switches tools, finishing any text edit and dropping the
@@ -109,6 +110,9 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 			s.Style = ""
 			c.engine.Cfg.Taper, c.engine.Style, c.engine.Base = false, ink.Ballpoint, c.HighlighterWidth
 			s.Tool, s.Color, s.Width = document.ToolHighlighter, c.HighlighterColor, c.HighlighterWidth
+			if c.HighlightSnap {
+				prefetchHighlight(page) // the PDF's letters, ready by the time the pen lifts
+			}
 		}
 		c.engine.Begin(pt, pressure, real, e.Time)
 		c.inkT = e.Time
@@ -133,10 +137,12 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 		}
 	case Fill:
 		c.pour(page, pt)
+		stats.Count("fill")
 	case Eraser:
 		c.gesture, c.erased = gErase, nil
 		c.eraseAt(pt)
 	case Laser:
+		stats.Count("laser")
 		c.gesture = gLaser
 		c.lasers = append(c.lasers, laserStroke{page: page, pts: []f32.Point{pt}})
 	case Text:
@@ -235,6 +241,11 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 			if c.live.Widths != nil {
 				c.live.Widths = ws
 			}
+			if c.live.Tool == document.ToolHighlighter && c.HighlightSnap {
+				if pts, w, ok := snapHighlight(c.gPage, c.live.Points, c.live.Width); ok {
+					c.live.Points, c.live.Width = pts, w
+				}
+			}
 		}
 		if len(c.live.Points) == 1 { // a tap leaves a dot
 			c.live.Points = append(c.live.Points, c.live.Points[0].Add(f32.Pt(0.01, 0)))
@@ -244,6 +255,12 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 		}
 		c.History.Do(c.Doc, &document.AddItem{Page: c.gPage, Layer: c.gPage.TopLayer(), Item: c.live})
 		c.appendItem(c.gPage, c.live)
+		stats.Count("stroke")
+		if c.live.Tool == document.ToolHighlighter {
+			stats.Count("highlight")
+		} else if int(c.PenStyle) < len(ink.StyleNames) {
+			stats.Count("pen." + ink.StyleNames[c.PenStyle])
+		}
 	case gShape:
 		if c.ShapeKind == ink.Rect || c.ShapeKind == ink.RoundRect { // a box: its corners can be rounded later
 			c.live.Shape = "Rectangle"
@@ -254,6 +271,7 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 		if d := c.gLast.Sub(c.gStart); d.X*d.X+d.Y*d.Y > 1 {
 			c.History.Do(c.Doc, &document.AddItem{Page: c.gPage, Layer: c.gPage.TopLayer(), Item: c.live})
 			c.appendItem(c.gPage, c.live)
+			stats.Count("shape")
 			if c.live.Ctrl != nil { // select it so it can be bent right away
 				c.sel = newSelection(c.gPage, []selItem{{c.gPage.TopLayer(), c.live}})
 			}
@@ -265,12 +283,16 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 	case gErase:
 		if len(c.erased) > 0 {
 			c.History.Push(c.Doc, c.erased) // already applied while dragging
+			stats.Count("erase")
 		}
 		c.erased = nil
 	case gLaser:
 		c.lasers[len(c.lasers)-1].end = c.now
 	case gLasso:
 		c.selectLasso(c.gPage, c.lasso)
+		if c.sel != nil {
+			stats.Count("lasso")
+		}
 	case gMove, gScale, gRotate:
 		c.bake()
 	case gCrop:
@@ -1023,6 +1045,7 @@ func (c *Canvas) commitText() {
 			el.SetAttr("inkWidth", document.FormatNum(te.boxW))
 		}
 		c.History.Do(c.Doc, &document.AddItem{Page: te.page, Layer: te.layer, Item: el})
+		stats.Count("text")
 	}
 }
 
@@ -1030,6 +1053,10 @@ func (c *Canvas) layoutEditor(gtx layout.Context) {
 	te := c.editing
 	if te == nil || c.Theme == nil {
 		return
+	}
+	if n := c.editor.Len(); n != c.typed { // typing counts as use
+		c.typed = n
+		stats.Active(gtx.Now)
 	}
 	for {
 		ev, ok := gtx.Event(key.Filter{Focus: &c.editor, Name: key.NameEscape})

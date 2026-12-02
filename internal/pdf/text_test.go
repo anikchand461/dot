@@ -79,3 +79,31 @@ func TestPageTextAndRects(t *testing.T) {
 		t.Fatalf("turned page box %v not where %q is drawn", r, "dot")
 	}
 }
+
+func TestCharBoxes(t *testing.T) {
+	path := textPDF(t)
+	boxes, size, err := CharBoxes(path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size != [2]float32{612, 792} {
+		t.Fatalf("size %v", size)
+	}
+	// "Hello dot search": 14 letters, the two spaces left out.
+	if len(boxes) != 14 {
+		t.Fatalf("%d boxes, want 14", len(boxes))
+	}
+	// One line: shared top and bottom around the baseline (792-700 = 92
+	// from the top), left to right from x=100.
+	for i, b := range boxes {
+		if b[1] != boxes[0][1] || b[3] != boxes[0][3] {
+			t.Errorf("box %d %v not level with %v", i, b, boxes[0])
+		}
+		if i > 0 && b[0] < boxes[i-1][0] {
+			t.Errorf("box %d %v left of the one before", i, b)
+		}
+	}
+	if b := boxes[0]; b[0] < 99 || b[0] > 101 || b[1] > 92 || b[3] < 92 || b[3]-b[1] < 15 {
+		t.Errorf("first box %v, want from x≈100 around y=92", b)
+	}
+}

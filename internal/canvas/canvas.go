@@ -26,6 +26,7 @@ import (
 	"dot/internal/document"
 	"dot/internal/ink"
 	"dot/internal/input"
+	"dot/internal/stats"
 )
 
 type Tool int
@@ -59,7 +60,10 @@ const (
 )
 
 var (
-	DeskColor   = color.NRGBA{0x17, 0x18, 0x1c, 0xff}
+	DeskColor = color.NRGBA{0x17, 0x18, 0x1c, 0xff}
+	// lightDesk: the app's light theme is on, so marks drawn on the desk
+	// (the add-page ring, page labels) are dark instead of white.
+	lightDesk   bool
 	shadowColor = color.NRGBA{0, 0, 0, 0x60}
 	Accent      = color.NRGBA{0x8b, 0x6c, 0xff, 0xff}
 )
@@ -137,9 +141,12 @@ type Canvas struct {
 	Ink              ink.Config
 	HighlighterColor color.NRGBA
 	HighlighterWidth float32
-	EraserRadius     float32
-	EraserMode       EraserMode
-	ShapeKind        ink.Shape
+	// HighlightSnap straightens highlights drawn along a line and fits
+	// them to the words under them.
+	HighlightSnap bool
+	EraserRadius  float32
+	EraserMode    EraserMode
+	ShapeKind     ink.Shape
 	// LineStyle is the pen/shape pattern: "", "dash", "dot", "dashdot".
 	LineStyle string
 	// FillColor fills new shapes and is what the Fill tool pours;
@@ -199,6 +206,7 @@ type Canvas struct {
 	// pen
 	liveAt    f32.Point // page pt: the newest sample, not yet in the preview
 	liveStale bool
+	typed     int           // the text box's length last frame (typing counts as use)
 	inkT      time.Duration // time of the newest sample in the stroke
 	engine    ink.Engine
 	live      *document.Stroke
@@ -303,6 +311,7 @@ func New(doc *document.Document, hist *document.History, in *input.Provider, th 
 		Ink:              ink.DefaultConfig(),
 		HighlighterColor: color.NRGBA{0xff, 0xe0, 0x00, 0x7f},
 		HighlighterWidth: 8.5,
+		HighlightSnap:    true,
 		EraserRadius:     6,
 		ShapeKind:        ink.Rect,
 		TextSize:         14,
@@ -451,23 +460,27 @@ func (c *Canvas) syncPage(p *document.Page) *pageCache {
 	if pc.valid && pc.version == p.Version && pc.lod == lod {
 		return pc
 	}
+	// The visible items, in drawing order: highlighter ink first, under
+	// the rest. On a PDF page it goes in with the paper, below the PDF's
+	// printing (it's redrawn on every edit there anyway).
+	under, items := p.SplitHighlights(func(it document.Item) bool { return c.skip[it] })
+	pdfPage := p.Background.Type == "pdf"
+	if !pdfPage {
+		items = append(under, items...)
+	}
 	if key := bgKey(p); !pc.valid || key != pc.bgKey || p.Background.Type != "solid" && pc.bgVer != p.Version {
 		pc.bg.Reset()
 		m := op.Record(&pc.bg)
-		DrawBackground(&pc.bg, p)
+		if pdfPage {
+			DrawBackgroundUnder(&pc.bg, p, func(ops *op.Ops) {
+				for _, it := range under {
+					drawItem(ops, it, Shaper(), lod)
+				}
+			})
+		} else {
+			DrawBackground(&pc.bg, p)
+		}
 		pc.bgCall, pc.bgKey, pc.bgVer = m.Stop(), key, p.Version
-	}
-	// The visible items, in drawing order.
-	var items []document.Item
-	for _, l := range p.Layers {
-		if l.Hidden {
-			continue
-		}
-		for _, it := range l.Items {
-			if !c.skip[it] {
-				items = append(items, it)
-			}
-		}
 	}
 	// Reuse every old chunk whose items are still there unchanged.
 	byStart := map[document.Item]*inkChunk{}
@@ -950,6 +963,7 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 		c.hover, c.hovering = e.Position, e.Kind != pointer.Leave
 		switch e.Kind {
 		case pointer.Scroll:
+			stats.Active(gtx.Now)
 			c.zooming, c.scrolling = false, false
 			if e.Modifiers.Contain(key.ModShortcut) || e.Modifiers.Contain(key.ModCtrl) {
 				// Ctrl+wheel is also how Windows precision touchpads report pinch.
@@ -961,6 +975,7 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 			}
 			c.updateTransform(gtx)
 		case pointer.Press:
+			stats.Active(gtx.Now)
 			if c.editing != nil {
 				c.commitText()
 			}
@@ -988,6 +1003,7 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 			}
 			c.press(gtx, e)
 		case pointer.Drag:
+			stats.Active(gtx.Now)
 			if c.gesture == gPan {
 				d := e.Position.Sub(c.panLast)
 				c.pan = c.pan.Sub(d)
@@ -1122,7 +1138,7 @@ func (c *Canvas) drawAddPage(gtx layout.Context) {
 	r *= 1 + 0.2*progress
 
 	hot := c.hovering && c.overAddButton(c.hover)
-	bg := color.NRGBA{0xff, 0xff, 0xff, 0x10}
+	bg := onDesk(0x10)
 	if hot || progress > 0 {
 		bg = color.NRGBA{0x8b, 0x6c, 0xff, 0x40}
 	}
@@ -1132,7 +1148,7 @@ func (c *Canvas) drawAddPage(gtx layout.Context) {
 	paint.FillShape(gtx.Ops, bg, clip.Outline{Path: path.End()}.Op())
 	path.Begin(gtx.Ops)
 	circle(&path, center, r)
-	paint.FillShape(gtx.Ops, color.NRGBA{0xff, 0xff, 0xff, 0x30}, clip.Stroke{Path: path.End(), Width: float32(gtx.Dp(1.5))}.Op())
+	paint.FillShape(gtx.Ops, onDesk(0x30), clip.Stroke{Path: path.End(), Width: float32(gtx.Dp(1.5))}.Op())
 	if progress > 0 {
 		// Progress ring, clockwise from the top.
 		ring := r + float32(gtx.Dp(5))
@@ -1152,9 +1168,9 @@ func (c *Canvas) drawAddPage(gtx layout.Context) {
 	}
 	// The plus.
 	arm, th := r*0.45, float32(gtx.Dp(3))
-	plus := color.NRGBA{0xff, 0xff, 0xff, 0xc0}
+	plus := onDesk(0xc0)
 	if hot || progress > 0 {
-		plus = color.NRGBA{0xff, 0xff, 0xff, 0xff}
+		plus = onDesk(0xff)
 	}
 	for _, rc := range []image.Rectangle{
 		image.Rect(int(center.X-arm), int(center.Y-th/2), int(center.X+arm), int(center.Y+th/2)),
@@ -1171,11 +1187,24 @@ func (c *Canvas) drawAddPage(gtx layout.Context) {
 		label = "Add page · or keep scrolling"
 	}
 	l := material.Body2(c.Theme, label)
-	l.Color = color.NRGBA{0xff, 0xff, 0xff, 0x90}
+	l.Color = onDesk(0x90)
 	l.Alignment = text.Middle
 	lg := gtx
 	lg.Constraints = layout.Exact(image.Pt(gtx.Dp(300), gtx.Dp(24)))
 	t := op.Offset(image.Pt(int(center.X)-gtx.Dp(150), int(center.Y+r)+gtx.Dp(12))).Push(gtx.Ops)
 	l.Layout(lg)
 	t.Pop()
+}
+
+// SetLightDesk sets the desk colour around the pages, and whether it is
+// light (the light theme), so the marks drawn on it stay visible.
+func SetLightDesk(light bool, desk color.NRGBA) { lightDesk, DeskColor = light, desk }
+
+// onDesk is a mark of alpha a drawn on the desk: white on the dark desk,
+// near-black on the light one.
+func onDesk(a uint8) color.NRGBA {
+	if lightDesk {
+		return color.NRGBA{0x20, 0x1e, 0x2c, a}
+	}
+	return color.NRGBA{0xff, 0xff, 0xff, a}
 }

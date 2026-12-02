@@ -41,6 +41,7 @@ import (
 	"dot/internal/input"
 	"dot/internal/pdf"
 	"dot/internal/settings"
+	"dot/internal/stats"
 )
 
 const autosaveEvery = 20 * time.Second
@@ -219,6 +220,7 @@ func (a *App) insertPages(pages []*document.Page) {
 		batch = append(batch, &document.InsertPage{Index: at + k, Page: p})
 	}
 	a.hist.Do(a.doc, batch)
+	stats.Add("page.add", int64(len(pages)))
 	a.cv.ScrollToPage(at)
 }
 
@@ -379,6 +381,12 @@ type App struct {
 	focus                                               bool // hide everything but the page and dock
 	home                                                bool // the Home page (all notebooks) is showing
 	homeUI                                              homeState
+	statsUI                                             statsState
+	pops                                                []stats.Badge // badges sliding in, oldest first
+	useTag                                              struct{}      // sees every click in the window (see watchUse)
+	levelUI                                             levelState
+	recapCheck                                          time.Time // when due recaps were last looked for
+	popAt                                               time.Time // when the first of pops came in
 	exportUI                                            exportState
 	homeLogo                                            widget.Clickable
 	pointerAt                                           image.Point          // last pointer position in the window
@@ -442,6 +450,8 @@ type App struct {
 	backdrop                                                         widget.Clickable
 	menuItems                                                        [14]widget.Clickable
 	saveFolderBtn, revealFolderBtn                                   widget.Clickable
+	themeBtn                                                         widget.Clickable // light/dark, in the menu
+	checkUpdBtn, autoUpdBtn, getUpdBtn                               widget.Clickable // updates, in the menu
 	selCrop, cropDone, cropCancel                                    widget.Clickable
 	panelFont, fmtFont                                               fontDrop
 	boldBtn, italicBtn, fmtBold, fmtItalic, fmtSmaller, fmtBigger    widget.Clickable
@@ -459,7 +469,7 @@ type App struct {
 	eraseModes                                                       [2]widget.Clickable
 	textSizeBtns                                                     [6]widget.Clickable
 	penW, hiW, erW, sensF, smoothF                                   widget.Float
-	taperB, snapB                                                    widget.Bool
+	taperB, snapB, hlSnapB                                           widget.Bool
 	selDelete, selDup, selCopy, selCut                               widget.Clickable
 	selColors                                                        [8]widget.Clickable
 	selectAll                                                        widget.Clickable
@@ -496,6 +506,8 @@ func Run(w *app.Window, path string, opts Options) error {
 	th.Palette = material.Palette{Fg: cText, Bg: cSurface, ContrastBg: cAccent, ContrastFg: cWhite}
 	a := newApp(w, th, explorer.NewExplorer(w), input.NewProvider(), opts)
 	in := a.in
+	stats.Open(a.cfg.Dir()) // once per run; the backup goes in the notebook folder
+	applyTheme(a.cfg.Theme == "light", th)
 
 	if path != "" {
 		// Show the window at once; big notebooks load in the background.
@@ -525,10 +537,12 @@ func Run(w *app.Window, path string, opts Options) error {
 		switch e := ev.(type) {
 		case app.DestroyEvent:
 			settings.Save(a.collectSettings())
+			stats.Flush()
 			return e.Err
 		case app.ViewEvent:
 			in.Attach(e)
 		case *app.ClosingEvent:
+			stats.Flush()
 			// Never lose work: save synchronously on close.
 			for _, x := range []*App{a, a.pane} {
 				if x != nil && x.doc.Dirty {
@@ -595,6 +609,7 @@ func (a *App) applySettings() {
 	cv.Ink = ink.Config{Sensitivity: s.Sensitivity, Smoothing: s.Smoothing, Taper: s.Taper}
 	cv.SnapShapes = s.SnapShapes
 	cv.HighlighterColor, cv.HighlighterWidth = nrgba(s.HighlighterColor), s.HighlighterWidth
+	cv.HighlightSnap = s.HighlightSnap
 	cv.EraserRadius, cv.EraserMode = s.EraserRadius, canvas.EraserMode(s.EraserMode)
 	cv.ShapeKind, cv.TextSize = ink.Shape(s.ShapeKind), s.TextSize
 	if s.TextFont != "" {
@@ -612,10 +627,12 @@ func (a *App) applySettings() {
 
 func (a *App) collectSettings() settings.Settings {
 	s, cv := a.cfg, a.cv
+	s.Theme = themeName(lightTheme) // app-wide: another window may have changed it
 	arr := func(c color.NRGBA) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
 	s.PenColor, s.PenWidth, s.PenStyle = arr(cv.PenColor), cv.PenWidth, int(cv.PenStyle)
 	s.Sensitivity, s.Smoothing, s.Taper, s.SnapShapes = cv.Ink.Sensitivity, cv.Ink.Smoothing, cv.Ink.Taper, cv.SnapShapes
 	s.HighlighterColor, s.HighlighterWidth = arr(cv.HighlighterColor), cv.HighlighterWidth
+	s.HighlightSnap = cv.HighlightSnap
 	s.EraserRadius, s.EraserMode = cv.EraserRadius, int(cv.EraserMode)
 	s.ShapeKind, s.TextSize, s.ShowPages = int(cv.ShapeKind), cv.TextSize, a.showPages
 	s.TextFont, s.TextBold, s.TextItalic = cv.TextFont, cv.TextBold, cv.TextItalic
@@ -733,10 +750,18 @@ func (a *App) releaseMemoryWhenIdle() {
 
 // async runs slow work (native dialogs, disk I/O) off the UI goroutine and
 // applies its result on the next frame.
+// redraw asks for a frame (from any goroutine). Off screen, as in
+// snapshot tests, there's no window to ask.
+func (a *App) redraw() {
+	if a.w != nil {
+		a.w.Invalidate()
+	}
+}
+
 func (a *App) async(work func() func()) {
 	go func() {
 		a.results <- work()
-		a.w.Invalidate()
+		a.redraw()
 	}()
 }
 
@@ -774,6 +799,7 @@ func (a *App) newNotebook() {
 		a.saveNow(a.savePath())
 	}
 	a.setDocument(newFromDefaults(a.cfg), "")
+	stats.Count("notebook.new")
 	a.notify("New notebook")
 }
 
@@ -876,7 +902,9 @@ func (a *App) chooseSaveFolderThen(then func()) {
 				defer then()
 			}
 			a.cfg.SaveDir = dir
+			a.homeUI.dir = "" // show the new folder from its top
 			settings.Save(a.collectSettings())
+			stats.SetBackupDir(dir)
 			a.notify("New notebooks save to " + shortPath(dir))
 			if a.home {
 				a.scanNotes() // show the new folder's notebooks
@@ -996,6 +1024,7 @@ func (a *App) openPDF(path string) {
 		}
 		return func() {
 			a.setDocument(document.NewPDFDocument(path, sizes), notes)
+			stats.Count("pdf.open")
 			a.home = false
 			a.doSave(false, true) // create the notebook in the save folder right away
 			a.notify(fmt.Sprintf("%s · %d pages · write anywhere, then %s to export", filepath.Base(path), len(sizes), keyLabel(actExport)))
@@ -1170,6 +1199,7 @@ func (a *App) exportBytes(name string, data []byte, msg string) {
 			if err != nil {
 				a.notify("Export failed: " + err.Error())
 			} else {
+				stats.Count("export")
 				a.notify(msg)
 			}
 		}
@@ -1267,6 +1297,7 @@ func (a *App) setSize(w, h float32) {
 func (a *App) insertPage(p *document.Page) {
 	i := a.cv.Current() + 1
 	a.hist.Do(a.doc, &document.InsertPage{Index: i, Page: p})
+	stats.Count("page.add")
 	a.cv.ScrollToPage(i)
 }
 
@@ -1296,6 +1327,8 @@ func (a *App) redo() {
 // ---- frame ----
 
 func (a *App) layout(gtx C) {
+	// Each window has its own material theme: keep it on the app's theme.
+	a.th.Palette.Fg, a.th.Palette.Bg = cText, cSurface
 	a.handleKeys(gtx)
 	a.handleClicks(gtx)
 	a.updateTitle()
@@ -1309,6 +1342,23 @@ func (a *App) layout(gtx C) {
 		}
 	}
 
+	// A badge earned slides in from the left, over everything (writing too).
+	a.queueBadges(gtx.Now)
+	a.checkRecaps(gtx)
+	a.maybeCheckUpdate(gtx)
+	defer a.badgePopup(gtx)
+	defer a.watchUse(gtx)
+	if a.home && a.statsUI.on {
+		a.statsClicks(gtx)
+		a.handleClicks(gtx) // menu items, toasts
+		a.updateTitle()
+		a.statsView(gtx)
+		if gtx.Now.Before(a.toastUntil) {
+			at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
+			gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
+		}
+		return
+	}
 	if a.home {
 		a.homeClicks(gtx)
 		a.handleClicks(gtx) // menu items, toasts
@@ -1405,6 +1455,7 @@ func (a *App) addPageAtEnd() {
 	}
 	i := len(a.doc.Pages)
 	a.hist.Do(a.doc, &document.InsertPage{Index: i, Page: p})
+	stats.Count("page.add")
 	a.cv.ScrollToPage(i)
 	a.notify(fmt.Sprintf("Page %d added", i+1))
 }
@@ -1475,6 +1526,7 @@ func (a *App) handleKeys(gtx C) {
 		if !ok {
 			continue
 		}
+		stats.Active(gtx.Now) // shortcuts are use too
 		if debugKeys {
 			fmt.Fprintf(os.Stderr, "key %q mods=%v state=%v tool=%d\n", e.Name, e.Modifiers, e.State, a.cv.Tool)
 		}
@@ -1544,6 +1596,10 @@ func (a *App) handleKeys(gtx C) {
 				a.doOpen()
 			case act == actHelp:
 				a.openShortcuts()
+			case e.Name == key.NameEscape && a.homeUI.avatarMenu:
+				a.homeUI.avatarMenu = false
+			case e.Name == key.NameEscape && a.statsUI.on:
+				a.closeStatsLayer()
 			case e.Name == key.NameEscape && a.homeUI.confirmDelete != nil:
 				a.homeUI.confirmDelete = nil
 			case e.Name == key.NameEscape && a.homeUI.renaming != nil:
@@ -1717,4 +1773,23 @@ func logMap(v, lo, hi float32) float32 {
 
 func logUnmap(w, lo, hi float32) float32 {
 	return float32(math.Log(float64(w/lo)) / math.Log(float64(hi/lo)))
+}
+
+// watchUse counts any click or drag anywhere in the window as
+// use (choosing pens, menus, panels, Home), not only writing on the page.
+// It sees the events on their way to the controls under it and lets them
+// pass on.
+func (a *App) watchUse(gtx C) {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &a.useTag, Kinds: pointer.Press | pointer.Drag})
+		if !ok {
+			break
+		}
+		if _, ok := ev.(pointer.Event); ok {
+			stats.Active(gtx.Now)
+		}
+	}
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &a.useTag)
 }

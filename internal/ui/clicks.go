@@ -143,6 +143,22 @@ func (a *App) handleClicks(gtx C) {
 		a.showMenu = false
 		a.revealSaveFolder()
 	}
+	if a.themeBtn.Clicked(gtx) {
+		a.toggleTheme()
+	}
+	if a.checkUpdBtn.Clicked(gtx) {
+		a.showMenu = false
+		a.notify("Checking for updates…")
+		a.checkUpdate(true)
+	}
+	if a.autoUpdBtn.Clicked(gtx) {
+		a.toggleUpdateChecks()
+	}
+	if a.getUpdBtn.Clicked(gtx) {
+		if rel, ok := newerRelease(); ok {
+			openExternal(rel.URL)
+		}
+	}
 	for i := range a.recent {
 		if a.recent[i].Clicked(gtx) && i < len(a.cfg.Recent) {
 			a.showMenu = false
@@ -296,6 +312,11 @@ func (a *App) handleClicks(gtx C) {
 		cv.SnapShapes = a.snapB.Value
 	} else {
 		a.snapB.Value = cv.SnapShapes
+	}
+	if a.hlSnapB.Update(gtx) {
+		cv.HighlightSnap = a.hlSnapB.Value
+	} else {
+		a.hlSnapB.Value = cv.HighlightSnap
 	}
 
 	// Selection bar.

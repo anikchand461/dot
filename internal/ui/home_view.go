@@ -16,6 +16,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -39,14 +40,20 @@ func (a *App) homeView(gtx C) D {
 	h.list.Axis = layout.Vertical
 	h.search.SingleLine = true
 	h.renameEd.SingleLine, h.renameEd.Submit = true, true
-	size := gtx.Constraints.Max
 	paint.Fill(gtx.Ops, homeBG)
+	homeGlow(gtx)
+	a.refreshHomeStats(time.Now())
+	a.watchFolder(gtx)
 
+	// The open folder's files; while searching, matches from every folder.
 	query := strings.ToLower(strings.TrimSpace(h.search.Text()))
-	var shown []*noteInfo
-	for _, n := range h.notes {
-		if query == "" || strings.Contains(strings.ToLower(n.name), query) {
-			shown = append(shown, n)
+	shown := h.notes
+	if query != "" {
+		shown = nil
+		for _, n := range h.all {
+			if strings.Contains(strings.ToLower(n.name), query) {
+				shown = append(shown, n)
+			}
 		}
 	}
 	if h.byName {
@@ -55,14 +62,9 @@ func (a *App) homeView(gtx C) D {
 
 	padDp := unit.Dp(40)
 	pad := gtx.Dp(padDp)
-	minW, gap := gtx.Dp(190), gtx.Dp(20)
-	avail := size.X - 2*pad - gtx.Dp(16)
-	cols := max(1, (avail+gap)/(minW+gap))
-	cardW := min((avail-(cols-1)*gap)/cols, gtx.Dp(260))
-	rows := (len(shown) + cols - 1) / cols
 
 	head := []layout.Widget{a.homeHeader, a.homeToolbar, a.homeTemplates, a.homeSearch}
-	total := len(head) + max(rows, 1) + 1
+	total := len(head) + 2 // the files and folders, then room at the bottom
 	if a.tourUI.on && a.tourUI.home {
 		h.list.Position = layout.Position{} // the tour points at the top part
 	}
@@ -75,30 +77,10 @@ func (a *App) homeView(gtx C) D {
 			h.geo.itemH[i] = d.Size.Y
 			return d
 		}
-		r := i - len(head)
-		if r == max(rows, 1) {
-			return D{Size: image.Pt(0, gtx.Dp(48))}
+		if i == len(head) {
+			return in.Layout(gtx, func(gtx C) D { return a.homeBrowse(gtx, shown, query) })
 		}
-		if len(shown) == 0 {
-			return in.Layout(gtx, func(gtx C) D { return a.homeEmpty(gtx, query) })
-		}
-		return in.Layout(gtx, func(gtx C) D {
-			return layout.Inset{Bottom: 22}.Layout(gtx, func(gtx C) D {
-				var ch []layout.FlexChild
-				for c := 0; c < cols; c++ {
-					k := r*cols + c
-					if k >= len(shown) {
-						break
-					}
-					if c > 0 {
-						ch = append(ch, layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gap, 0)} }))
-					}
-					n := shown[k]
-					ch = append(ch, layout.Rigid(func(gtx C) D { return a.noteCard(gtx, n, cardW) }))
-				}
-				return layout.Flex{}.Layout(gtx, ch...)
-			})
-		})
+		return D{Size: image.Pt(0, gtx.Dp(48))}
 	})
 	if h.confirmDelete != nil {
 		a.deleteDialog(gtx)
@@ -107,48 +89,67 @@ func (a *App) homeView(gtx C) D {
 }
 
 func (a *App) homeHeader(gtx C) D {
-	h := &a.homeUI
-	return layout.Inset{Top: 30, Bottom: 22}.Layout(gtx, func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return logoMark(gtx, gtx.Dp(38)) })
-			}),
-			layout.Rigid(func(gtx C) D {
-				return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						l := material.H5(a.th, "dot")
-						l.Font.Weight, l.Color = font.Bold, cText
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx C) D {
-						l := material.H5(a.th, "!")
-						l.Font.Weight, l.Color = font.Bold, cAccent
-						return l.Layout(gtx)
-					}),
-				)
-			}),
-			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-			layout.Rigid(func(gtx C) D {
-				if a.path == "" && isEmpty(a.doc) {
-					return D{}
-				}
-				return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-					return a.flatButton(gtx, &h.backBtn, gUndo, "Back to "+a.baseName(), false)
-				})
-			}),
-			layout.Rigid(func(gtx C) D {
-				if !a.inSplit {
-					return D{}
-				}
-				return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-					return a.flatButton(gtx, &a.closeSide, gClose, "Close this side", false)
-				})
-			}),
-			layout.Rigid(func(gtx C) D {
-				return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false)
-			}),
+	return layout.Inset{Top: 30, Bottom: 26}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(a.homeBrandRow),
+			layout.Rigid(a.homeGreeting),
 		)
 	})
+}
+
+func (a *App) homeBrandRow(gtx C) D {
+	h := &a.homeUI
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return logoMark(gtx, gtx.Dp(38)) })
+		}),
+		layout.Rigid(func(gtx C) D {
+			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					l := material.H5(a.th, "dot")
+					l.Font.Weight, l.Color = font.Bold, cText
+					return l.Layout(gtx)
+				}),
+				layout.Rigid(func(gtx C) D {
+					l := material.H5(a.th, "!")
+					l.Font.Weight, l.Color = font.Bold, cAccent
+					return l.Layout(gtx)
+				}),
+			)
+		}),
+		layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
+		layout.Rigid(func(gtx C) D {
+			if a.path == "" && isEmpty(a.doc) {
+				return D{}
+			}
+			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
+				return a.flatButton(gtx, &h.backBtn, gUndo, "Back to "+a.baseName(), false)
+			})
+		}),
+		layout.Rigid(func(gtx C) D {
+			if !a.inSplit {
+				return D{}
+			}
+			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
+				return a.flatButton(gtx, &a.closeSide, gClose, "Close this side", false)
+			})
+		}),
+		layout.Rigid(func(gtx C) D { return a.updateButton(gtx, &h.updateBtn) }),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return a.themeButton(gtx, &h.themeBtn) })
+		}),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
+				news := h.news.Badges + h.news.Levels + h.news.Recaps
+				return a.withBubble(gtx, news, func(gtx C) D {
+					return a.gradientButton(gtx, &h.statsBtn, gAnalytics, "Analytics", hueViolet, huePink)
+				})
+			})
+		}),
+		layout.Rigid(func(gtx C) D {
+			return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false)
+		}),
+	)
 }
 
 // homeToolbar: create/open actions on the left, folder and sorting on the right.
@@ -283,16 +284,40 @@ func (a *App) formatSwitch(gtx C) D {
 }
 
 func (a *App) homeEmpty(gtx C, query string) D {
-	msg, sub := "No notebooks yet", "Click New notebook to start writing."
+	msg, sub := "No notebooks yet", "Click New notebook, or pick a template above, to start writing."
 	if query != "" {
 		msg, sub = "Nothing matches “"+query+"”", "Try a different name."
 	}
-	return layout.Inset{Top: 60}.Layout(gtx, func(gtx C) D {
+	return layout.Inset{Top: 40}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.text(gtx, msg, cText, 16) }),
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, sub, cMuted, 13) })
+				// A soft, coloured notebook mark.
+				sz := gtx.Dp(72)
+				r := image.Rectangle{Max: image.Pt(sz, sz)}
+				paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x22), clip.Ellipse(r.Inset(-gtx.Dp(8))).Op(gtx.Ops))
+				gradient(gtx, r, hueViolet, huePink, clip.Ellipse(r).Op(gtx.Ops))
+				isz := gtx.Dp(34)
+				t := offset(gtx, (sz-isz)/2, (sz-isz)/2)
+				g := gSetup
+				if query != "" {
+					g = gSearch
+				}
+				g(gtx, isz, cWhite)
+				t.Pop()
+				return layout.Inset{Bottom: 18}.Layout(gtx, func(gtx C) D { return D{Size: r.Max} })
+			}),
+			layout.Rigid(func(gtx C) D {
+				l := material.Body1(a.th, msg)
+				l.Font.Weight, l.Color, l.TextSize, l.Alignment = font.SemiBold, cText, unit.Sp(17), text.Middle
+				return l.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+					l := material.Body2(a.th, sub)
+					l.Color, l.TextSize, l.Alignment = cMuted, unit.Sp(13), text.Middle
+					return l.Layout(gtx)
+				})
 			}),
 		)
 	})
@@ -496,6 +521,8 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 func noteMeta(n *noteInfo) string {
 	kind := "Xournal++"
 	switch {
+	case strings.EqualFold(filepath.Ext(n.path), ".pdf"):
+		kind = "PDF"
 	case n.pdf:
 		kind = "PDF notes"
 	case document.IsDott(n.path):
@@ -514,7 +541,7 @@ func (a *App) cardAction(gtx C, c *widget.Clickable, g glyph, tip string, destru
 		sz := gtx.Dp(30)
 		r := image.Rectangle{Max: image.Pt(sz, sz)}
 		bg := color.NRGBA{0x0d, 0x0e, 0x12, 0xd8}
-		col := cText
+		col := darkPalette.text // over the preview, dark in both themes
 		if c.Hovered() {
 			bg = cBorder
 			if destructive {

@@ -21,16 +21,18 @@ type Settings struct {
 	SnapShapes       bool
 	HighlighterColor [4]uint8
 	HighlighterWidth float32
-	EraserRadius     float32
-	EraserMode       int
-	ShapeKind        int
-	TextSize         float32
-	TextFont         string
-	TextBold         bool
-	TextItalic       bool
-	LineStyle        string
-	FillColor        [4]uint8
-	ShowPages        bool
+	// HighlightSnap straightens highlights and fits them to the words.
+	HighlightSnap bool
+	EraserRadius  float32
+	EraserMode    int
+	ShapeKind     int
+	TextSize      float32
+	TextFont      string
+	TextBold      bool
+	TextItalic    bool
+	LineStyle     string
+	FillColor     [4]uint8
+	ShowPages     bool
 	// Sketch draws new shapes with a hand-drawn look.
 	Sketch       bool
 	Recent       []string
@@ -41,6 +43,10 @@ type Settings struct {
 	SaveDir string
 	// NewFormat is the file type for new notebooks: "dott" (default) or "xopp".
 	NewFormat string
+	// NoUpdateCheck turns off asking GitHub, once a day, for a newer dot!.
+	NoUpdateCheck bool `json:",omitempty"`
+	// Theme is the app's look: "dark" (the default) or "light".
+	Theme string `json:",omitempty"`
 	// TourDone is set once the first-run tour is finished or skipped.
 	TourDone bool
 	// HomeTourDone: the same for Home's tour (where notebooks are kept).
@@ -77,7 +83,7 @@ func Default() Settings {
 	return Settings{
 		PenColor: [4]uint8{0x10, 0x10, 0x10, 0xff}, PenWidth: 1.41,
 		Sensitivity: 0.6, Smoothing: 0.45, Taper: true, SnapShapes: true,
-		HighlighterColor: [4]uint8{0xff, 0xe0, 0x00, 0x7f}, HighlighterWidth: 8.5,
+		HighlighterColor: [4]uint8{0xff, 0xe0, 0x00, 0x7f}, HighlighterWidth: 8.5, HighlightSnap: true,
 		EraserRadius: 6, ShapeKind: 3, TextSize: 14, ShowPages: false,
 	}
 }

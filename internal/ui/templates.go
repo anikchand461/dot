@@ -15,6 +15,7 @@ import (
 	"dot/internal/canvas"
 	"dot/internal/document"
 	"dot/internal/ink"
+	"dot/internal/stats"
 )
 
 // Templates start a new notebook from Home. Their lines, boxes and
@@ -215,7 +216,7 @@ func (a *App) homeTemplates(gtx C) D {
 	return layout.Inset{Bottom: 18}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, "Start from a template", cMuted, 13) })
+				return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D { return a.sectionTitle(gtx, "Start from a template", hueViolet, huePink) })
 			}),
 			layout.Rigid(func(gtx C) D { return flow(gtx, cards...) }),
 		)
@@ -240,6 +241,7 @@ func (a *App) templateCard(gtx C, t *template, w int) D {
 		if t.btn.Hovered() {
 			ring = cAccent
 		}
+		paint.FillShape(gtx.Ops, cShadow, clip.UniformRRect(box.Add(image.Pt(0, gtx.Dp(3))).Inset(-1), gtx.Dp(6)).Op(gtx.Ops))
 		paint.FillShape(gtx.Ops, ring, clip.UniformRRect(box.Inset(-2), gtx.Dp(6)).Op(gtx.Ops))
 		cl := clip.UniformRRect(box, gtx.Dp(4)).Push(gtx.Ops)
 		tr := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k)).Offset(f32.Pt(float32(box.Min.X), float32(box.Min.Y)))).Push(gtx.Ops)
@@ -266,6 +268,7 @@ func (a *App) templateClicks(gtx C) {
 				a.saveNow(a.savePath())
 			}
 			a.setDocument(t.build(), "")
+			stats.Count("notebook.new")
 			a.home = false
 			a.notify("New " + t.name + " notebook")
 		}

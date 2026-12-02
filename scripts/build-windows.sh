@@ -3,7 +3,10 @@
 # is needed: Gio and the pen hook use only syscalls.
 set -eu
 cd "$(dirname "$0")/.."
+# The version the app reports (and compares with new releases).
+VERSION=${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}
+VERSION=${VERSION:-0.0.0}
 mkdir -p build
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o build/dot.exe ./cmd/dot
-GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o build/dot-arm64.exe ./cmd/dot
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X dot/internal/update.Version=${VERSION}" -o build/dot.exe ./cmd/dot
+GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X dot/internal/update.Version=${VERSION}" -o build/dot-arm64.exe ./cmd/dot
 echo "Built build/dot.exe and build/dot-arm64.exe"

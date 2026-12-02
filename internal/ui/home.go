@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"hash/fnv"
 	"image"
 	"io/fs"
 	"os"
@@ -12,11 +13,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"dot/internal/document"
 	"dot/internal/settings"
+	"dot/internal/stats"
 	"dot/internal/trash"
 )
 
@@ -36,10 +40,22 @@ type noteInfo struct {
 }
 
 type homeState struct {
-	notes  []*noteInfo
-	cache  map[string]*noteInfo // by path; keeps thumbnails across visits
-	gen    atomic.Int64         // bumps per scan, stops stale loaders
-	search widget.Editor
+	notes []*noteInfo // the open folder's notebooks and PDFs
+	all   []*noteInfo // every one under the notebook folder (for search)
+	// dir is the folder being looked at ("" for the notebook folder
+	// itself); folders are the folders in it.
+	dir     string
+	folders []*folderInfo
+	upBtn   widget.Clickable
+	crumbs  []widget.Clickable
+	// Watching the folder: a fingerprint of what's in it, looked at every
+	// couple of seconds while Home is open (see watchFolder).
+	sig     uint64
+	sigAt   time.Time
+	sigBusy bool
+	cache   map[string]*noteInfo // by path; keeps thumbnails across visits
+	gen     atomic.Int64         // bumps per scan, stops stale loaders
+	search  widget.Editor
 	// searchFocus asks the next frame to focus the search box (Cmd/Ctrl+F).
 	searchFocus bool
 	list        widget.List
@@ -54,7 +70,19 @@ type homeState struct {
 	confirmYes, confirmNo, dimmer               widget.Clickable
 	sortRecent, sortName                        widget.Clickable
 	keysBtn                                     widget.Clickable // Keyboard shortcuts
-	geo                                         homeGeo          // where things are, for the tour
+	statsBtn                                    widget.Clickable // Analytics
+	themeBtn                                    widget.Clickable // light / dark
+	updateBtn                                   widget.Clickable // "Update to 0.7.0"
+	chipToday, chipStreak, chipBadges           widget.Clickable // the greeting's chips: open Analytics
+	avatarBtn, avatarAway                       widget.Clickable // the profile picture, and outside its menu
+	avatarMenu                                  bool
+	avChange, avRemove, avStats                 widget.Clickable
+	sum                                         stats.Summary // for the greeting, read every few seconds
+	news                                        stats.News    // new in Analytics since it was last opened
+	chipNews                                    widget.Clickable
+	badges                                      int
+	sumAt                                       time.Time
+	geo                                         homeGeo // where things are, for the tour
 	byName                                      bool
 }
 
@@ -63,7 +91,7 @@ func (a *App) goHome() {
 	if a.doc.Dirty && !isEmpty(a.doc) {
 		a.saveNow(a.savePath())
 	}
-	a.home = true
+	a.home, a.statsUI.on = true, false
 	a.dropFind()
 	a.showMenu, a.showStyle, a.showSetup = false, false, false
 	a.scanNotes()
@@ -92,25 +120,27 @@ func (a *App) scanNotes() {
 		h.cache = map[string]*noteInfo{}
 	}
 	gen := h.gen.Add(1)
-	dir := a.cfg.Dir()
+	root := filepath.Clean(a.cfg.Dir())
+	open := a.homeDir()
 	a.async(func() func() {
 		type found struct {
 			path string
 			mod  time.Time
 		}
 		var files []found
-		root := filepath.Clean(dir)
+		// Every notebook and PDF under the notebook folder (a few levels
+		// down), for search and for counting what each folder holds.
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}
 			if d.IsDir() {
-				if p != root && (strings.HasPrefix(d.Name(), ".") || strings.Count(strings.TrimPrefix(p, root), string(filepath.Separator)) > 2) {
+				if p != root && (skipFolder(d.Name()) || strings.Count(strings.TrimPrefix(p, root), string(filepath.Separator)) > 5) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if ext := strings.ToLower(filepath.Ext(p)); ext == ".dott" || ext == ".ink" || ext == ".xopp" || ext == ".xoj" {
+			if isHomeFile(p) {
 				if info, err := d.Info(); err == nil {
 					files = append(files, found{p, info.ModTime()})
 				}
@@ -118,11 +148,38 @@ func (a *App) scanNotes() {
 			return nil
 		})
 		sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+		// The folders in the open one, with what's inside each.
+		var folders []*folderInfo
+		if entries, err := os.ReadDir(open); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() || skipFolder(e.Name()) {
+					continue
+				}
+				f := &folderInfo{path: filepath.Join(open, e.Name()), name: e.Name()}
+				if sub, err := os.ReadDir(f.path); err == nil {
+					for _, s := range sub {
+						switch {
+						case s.IsDir() && !skipFolder(s.Name()):
+							f.subs++
+						case !s.IsDir() && isHomeFile(s.Name()):
+							f.notes++
+						}
+					}
+				}
+				if info, err := e.Info(); err == nil {
+					f.mod = info.ModTime()
+				}
+				folders = append(folders, f)
+			}
+		}
+		sort.Slice(folders, func(i, j int) bool { return strings.ToLower(folders[i].name) < strings.ToLower(folders[j].name) })
+		sig := folderSig(root, open)
 		return func() {
 			if gen != h.gen.Load() {
 				return
 			}
-			var notes, todo []*noteInfo
+			h.sig = sig
+			var all, notes, todo []*noteInfo
 			for _, f := range files {
 				n := h.cache[f.path]
 				if n == nil || !n.mod.Equal(f.mod) {
@@ -130,12 +187,15 @@ func (a *App) scanNotes() {
 						name: strings.TrimSuffix(filepath.Base(f.path), filepath.Ext(f.path))}
 					h.cache[f.path] = n
 				}
-				if !n.loaded {
-					todo = append(todo, n)
+				all = append(all, n)
+				if filepath.Dir(f.path) == open {
+					notes = append(notes, n)
+					if !n.loaded {
+						todo = append(todo, n)
+					}
 				}
-				notes = append(notes, n)
 			}
-			h.notes = notes
+			h.all, h.notes, h.folders = all, notes, folders
 			a.loadThumbs(gen, todo)
 		}
 	})
@@ -164,8 +224,9 @@ func (a *App) loadThumbs(gen int64, todo []*noteInfo) {
 					n.failed = true
 				}
 			}
-			a.w.Invalidate()
+			a.redraw()
 		}
+		a.results <- a.recordLibrary // the library's size, for the badges
 		if heavy {
 			// Reading whole notebooks left a lot of garbage: give it back
 			// to the system now rather than keeping it around.
@@ -182,8 +243,39 @@ func (a *App) homeClicks(gtx C) {
 	if h.keysBtn.Clicked(gtx) {
 		a.openShortcuts()
 	}
+	a.folderClicks(gtx)
+	if h.statsBtn.Clicked(gtx) || h.chipNews.Clicked(gtx) || h.chipToday.Clicked(gtx) || h.chipStreak.Clicked(gtx) || h.chipBadges.Clicked(gtx) {
+		a.openStats()
+	}
+	if h.themeBtn.Clicked(gtx) {
+		a.toggleTheme()
+	}
+	if h.updateBtn.Clicked(gtx) {
+		if rel, ok := newerRelease(); ok {
+			openExternal(rel.URL)
+		}
+	}
+	if h.avatarBtn.Clicked(gtx) {
+		h.avatarMenu = !h.avatarMenu
+	}
+	if h.avatarAway.Clicked(gtx) {
+		h.avatarMenu = false
+	}
+	if h.avChange.Clicked(gtx) {
+		h.avatarMenu = false
+		a.chooseAvatar()
+	}
+	if h.avRemove.Clicked(gtx) {
+		h.avatarMenu = false
+		removeAvatar()
+	}
+	if h.avStats.Clicked(gtx) {
+		h.avatarMenu = false
+		a.openStats()
+	}
 	if h.newBtn.Clicked(gtx) {
 		a.setDocument(newFromDefaults(a.cfg), "")
+		stats.Count("notebook.new")
 		a.home = false
 		a.notify("New notebook")
 	}
@@ -348,4 +440,98 @@ func (a *App) trashNote(n *noteInfo) {
 	a.cfg.Recent = recent
 	settings.Save(a.collectSettings())
 	a.notify("Moved “" + n.name + "” to the Trash")
+}
+
+// folderInfo is a folder on Home, with what's inside it.
+type folderInfo struct {
+	path, name  string
+	notes, subs int
+	mod         time.Time
+	click       widget.Clickable
+}
+
+// isHomeFile reports whether Home lists the file: notebooks and PDFs.
+func isHomeFile(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".dott", ".ink", ".xopp", ".xoj", ".pdf":
+		return true
+	}
+	return false
+}
+
+// skipFolder: hidden folders, and the app's own (recap pictures).
+func skipFolder(name string) bool { return strings.HasPrefix(name, ".") || name == "Recaps" }
+
+// homeDir is the folder Home is showing.
+func (a *App) homeDir() string {
+	root := filepath.Clean(a.cfg.Dir())
+	d := a.homeUI.dir
+	if d == "" || !strings.HasPrefix(filepath.Clean(d), root) {
+		return root
+	}
+	return filepath.Clean(d)
+}
+
+// openFolder shows the folder at path on Home ("" for the notebook folder).
+func (a *App) openFolder(path string) {
+	h := &a.homeUI
+	if filepath.Clean(path) == filepath.Clean(a.cfg.Dir()) {
+		path = ""
+	}
+	h.dir = path
+	h.search.SetText("")
+	h.list.Position = layout.Position{First: 3} // keep the folder view in sight
+	a.scanNotes()
+}
+
+// How often Home looks for changes made outside dot! (a notebook added,
+// renamed, moved or deleted in Finder / Explorer, or a new folder).
+const folderWatch = 2 * time.Second
+
+// watchFolder rescans when the notebook folder changed. It only compares
+// a fingerprint (names, sizes and times; no files are read), on another
+// goroutine, so it costs next to nothing.
+func (a *App) watchFolder(gtx C) {
+	h := &a.homeUI
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(folderWatch)}) // keep looking while Home is open
+	if h.sigBusy || gtx.Now.Sub(h.sigAt) < folderWatch || h.sig == 0 {
+		return
+	}
+	h.sigBusy, h.sigAt = true, gtx.Now
+	root, open, seen := filepath.Clean(a.cfg.Dir()), a.homeDir(), h.sig
+	a.async(func() func() {
+		sig := folderSig(root, open)
+		return func() {
+			h.sigBusy = false
+			if sig != seen && a.home {
+				a.scanNotes()
+			}
+		}
+	})
+}
+
+// folderSig fingerprints what Home shows: every notebook and PDF under
+// root (path, size, time) and the folders, as the scan sees them.
+func folderSig(root, open string) uint64 {
+	f := fnv.New64a()
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if p != root && (skipFolder(d.Name()) || strings.Count(strings.TrimPrefix(p, root), string(filepath.Separator)) > 5) {
+				return filepath.SkipDir
+			}
+			fmt.Fprintf(f, "d%s\x00", p)
+			return nil
+		}
+		if isHomeFile(p) {
+			if info, err := d.Info(); err == nil {
+				fmt.Fprintf(f, "f%s\x00%d\x00%d\x00", p, info.Size(), info.ModTime().UnixNano())
+			}
+		}
+		return nil
+	})
+	fmt.Fprintf(f, "o%s", open)
+	return f.Sum64() | 1 // never 0: 0 means "not scanned yet"
 }

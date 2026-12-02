@@ -17,6 +17,7 @@ import (
 
 	"dot/internal/document"
 	"dot/internal/export"
+	"dot/internal/pdf"
 )
 
 // Home's notebook previews are made once per version of each file and
@@ -75,6 +76,18 @@ func makeThumb(path string, info fs.FileInfo) (thumb, bool) {
 	file := thumbFile(path, info)
 	if t, ok := readThumbFile(file); ok {
 		return t, false
+	}
+	if strings.EqualFold(filepath.Ext(path), ".pdf") { // a PDF itself: its first page
+		sizes, err := pdf.PageSizes(path)
+		if err != nil || len(sizes) == 0 {
+			return thumb{}, true
+		}
+		t := thumb{pages: len(sizes), pdf: true}
+		if img, err := export.Thumbnail(document.NewPDFDocument(path, sizes[:1]).Pages[0], 300, 420); err == nil {
+			t.img = img
+			writeThumbFile(file, t)
+		}
+		return t, true
 	}
 	d, err := document.OpenFile(path)
 	if err != nil || len(d.Pages) == 0 {

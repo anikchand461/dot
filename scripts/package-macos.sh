@@ -21,7 +21,7 @@ for arch in $targets; do
 	mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 	CGO_ENABLED=1 GOARCH=$arch MACOSX_DEPLOYMENT_TARGET=$min \
 		CGO_CFLAGS="-mmacosx-version-min=$min" CGO_LDFLAGS="-mmacosx-version-min=$min" \
-		go build -trimpath -ldflags="-s -w" -o "$APP/Contents/MacOS/dot" ./cmd/dot
+		go build -trimpath -ldflags="-s -w -X dot/internal/update.Version=${VERSION}" -o "$APP/Contents/MacOS/dot" ./cmd/dot
 	cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 	cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

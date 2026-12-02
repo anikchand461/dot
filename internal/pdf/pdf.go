@@ -162,6 +162,9 @@ type Line struct {
 type Fill struct {
 	Paths [][][2]float32
 	Color color.NRGBA
+	// Multiply blends the fill with the page under it (highlighter ink:
+	// the printing stays dark through it).
+	Multiply bool
 }
 
 type Text struct {
@@ -297,6 +300,9 @@ func stamp(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, i int, ov Overlay) 
 		}
 		inst.FPDFPageObj_SetFillColor(&requests.FPDFPageObj_SetFillColor{PageObject: obj, FillColor: pdfColor(fl.Color)})
 		inst.FPDFPath_SetDrawMode(&requests.FPDFPath_SetDrawMode{PageObject: obj, FillMode: enums.FPDF_FILLMODE_WINDING})
+		if fl.Multiply {
+			inst.FPDFPageObj_SetBlendMode(&requests.FPDFPageObj_SetBlendMode{PageObject: obj, BlendMode: enums.PDF_BLEND_MODE_MULTIPLY})
+		}
 		if err := insert(obj); err != nil {
 			return err
 		}

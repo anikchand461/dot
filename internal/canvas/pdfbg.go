@@ -3,6 +3,7 @@ package canvas
 import (
 	"image"
 	"image/color"
+	"math"
 	"path/filepath"
 	"runtime/debug"
 	"sync"
@@ -115,6 +116,9 @@ func renderPDF(key pdfKey, dpi int, wake func(), force bool) {
 		}
 	}
 	img, err := pdf.Render(key.path, key.page, dpi)
+	if err == nil {
+		inkOnClear(img)
+	}
 	pdfs.Lock()
 	if e := pdfs.m[key]; e != nil {
 		if err != nil {
@@ -342,3 +346,67 @@ func releaseMemory() {
 }
 
 var releasing atomic.Bool
+
+// inkOnClear turns a rendered PDF page (opaque, on white) into its ink on
+// a clear background: each pixel keeps only how much darker than white it
+// is. Over white paper it looks exactly as before; over a highlight the
+// printing stays dark, like a highlighter on paper (a multiply blend),
+// instead of being washed over. One pass when the page is rendered.
+//
+// The GPU mixes colours in linear light (the image is sRGB), so the
+// split is worked out there: in linear terms the pixel is c = c' + (1-a),
+// so a = 1 - min(c) and c' = c - min(c), and c' is stored sRGB-encoded.
+// Done on the sRGB numbers instead, greys and the soft edges of letters
+// come out paler.
+func inkOnClear(img *image.RGBA) {
+	lin, enc := srgbTables()
+	px := img.Pix
+	for i := 0; i+3 < len(px); i += 4 {
+		r, g, b := lin[px[i]], lin[px[i+1]], lin[px[i+2]]
+		m := min(r, g, b) // the white in this pixel
+		// Alpha is kept in 8 bits: round it up (letting through no more
+		// white than the pixel has), then the colour carries the rest, so
+		// dark tones stay exact.
+		a := ((linOne-m)*255 + linOne - 1) / linOne
+		w := linOne - a*linOne/255
+		px[i], px[i+1], px[i+2], px[i+3] = enc[sub0(r, w)], enc[sub0(g, w)], enc[sub0(b, w)], uint8(a)
+	}
+}
+
+func sub0(a, b uint32) uint32 {
+	if a < b {
+		return 0
+	}
+	return a - b
+}
+
+// linOne is linear 1.0 in srgbTables' fixed point.
+const linOne = 1 << 16
+
+var srgbOnce sync.Once
+var srgbLin [256]uint32       // sRGB byte -> linear, 0..linOne
+var srgbEnc [linOne + 1]uint8 // linear -> sRGB byte
+
+func srgbTables() (*[256]uint32, *[linOne + 1]uint8) {
+	srgbOnce.Do(func() {
+		for i := range srgbLin {
+			c := float64(i) / 255
+			if c <= 0.04045 {
+				c /= 12.92
+			} else {
+				c = math.Pow((c+0.055)/1.055, 2.4)
+			}
+			srgbLin[i] = uint32(math.Round(c * linOne))
+		}
+		for i := range srgbEnc {
+			c := float64(i) / linOne
+			if c <= 0.0031308 {
+				c *= 12.92
+			} else {
+				c = 1.055*math.Pow(c, 1/2.4) - 0.055
+			}
+			srgbEnc[i] = uint8(math.Round(c * 255))
+		}
+	})
+	return &srgbLin, &srgbEnc
+}

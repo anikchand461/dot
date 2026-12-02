@@ -49,52 +49,49 @@ func FinalPDFQuality(w io.Writer, d *document.Document, q Quality) error {
 
 func overlay(p *document.Page, q Quality) pdf.Overlay {
 	var ov pdf.Overlay
-	for _, l := range p.Layers {
-		if l.Hidden {
-			continue
-		}
-		for _, it := range l.Items {
-			switch it := it.(type) {
-			case *document.Stroke:
-				if it.Fill.A > 0 && len(it.Points) > 2 {
-					var pts [][2]float32
-					for _, p := range it.Points {
-						pts = append(pts, [2]float32{p.X, p.Y})
-					}
-					ov.Fills = append(ov.Fills, pdf.Fill{Paths: [][][2]float32{pts}, Color: it.Fill})
+	under, over := p.SplitHighlights(nil)
+	for _, it := range append(under, over...) {
+		switch it := it.(type) {
+		case *document.Stroke:
+			if it.Fill.A > 0 && len(it.Points) > 2 {
+				var pts [][2]float32
+				for _, p := range it.Points {
+					pts = append(pts, [2]float32{p.X, p.Y})
 				}
-				if it.Color.A < 255 { // see strokePath
-					ov.Fills = append(ov.Fills, pdf.Fill{Paths: outline(it), Color: it.Color})
-				} else {
-					ov.Lines = append(ov.Lines, runs(it)...)
+				ov.Fills = append(ov.Fills, pdf.Fill{Paths: [][][2]float32{pts}, Color: it.Fill})
+			}
+			if it.Color.A < 255 { // see strokePath
+				// Highlights multiply, so the PDF's words show through them.
+				ov.Fills = append(ov.Fills, pdf.Fill{Paths: outline(it), Color: it.Color, Multiply: it.Tool == document.ToolHighlighter})
+			} else {
+				ov.Lines = append(ov.Lines, runs(it)...)
+			}
+		case *document.RawElement:
+			switch it.Name {
+			case "text":
+				size := it.Float("size")
+				if size <= 0 {
+					size = 12
 				}
-			case *document.RawElement:
-				switch it.Name {
-				case "text":
-					size := it.Float("size")
-					if size <= 0 {
-						size = 12
-					}
-					rb := document.RawBox(it)
-					t := pdf.Text{X: it.Float("x"), Y: it.Float("y"), Size: size,
-						Font: base14[fontIndex(it.Attr("font"))], Color: it.Color(),
-						Rot: document.Rotation(it), Centre: [2]float32{(rb.Min.X + rb.Max.X) / 2, (rb.Min.Y + rb.Max.Y) / 2}}
-					if fam, bold, _ := canvas.ParseFont(it.Attr("font")); canvas.IsHandwriting(fam) {
-						t.FontKey, t.FontData = handKey(fam, bold), canvas.FontFile(fam, bold)
-					}
-					for _, ln := range textLines(it, size) {
-						t.Lines, t.Offsets = append(t.Lines, ln.text), append(t.Offsets, ln.dx)
-					}
-					ov.Texts = append(ov.Texts, t)
-				case "image":
-					if img := it.Image(); img != nil {
-						box := [4]float32{it.Float("left"), it.Float("top"), it.Float("right"), it.Float("bottom")}
-						ov.Images = append(ov.Images, pdf.Image{
-							Box:  box,
-							JPEG: toJPEG(q.fit(img, box[2]-box[0], box[3]-box[1]), q.jpegQuality()),
-							Rot:  document.Rotation(it),
-						})
-					}
+				rb := document.RawBox(it)
+				t := pdf.Text{X: it.Float("x"), Y: it.Float("y"), Size: size,
+					Font: base14[fontIndex(it.Attr("font"))], Color: it.Color(),
+					Rot: document.Rotation(it), Centre: [2]float32{(rb.Min.X + rb.Max.X) / 2, (rb.Min.Y + rb.Max.Y) / 2}}
+				if fam, bold, _ := canvas.ParseFont(it.Attr("font")); canvas.IsHandwriting(fam) {
+					t.FontKey, t.FontData = handKey(fam, bold), canvas.FontFile(fam, bold)
+				}
+				for _, ln := range textLines(it, size) {
+					t.Lines, t.Offsets = append(t.Lines, ln.text), append(t.Offsets, ln.dx)
+				}
+				ov.Texts = append(ov.Texts, t)
+			case "image":
+				if img := it.Image(); img != nil {
+					box := [4]float32{it.Float("left"), it.Float("top"), it.Float("right"), it.Float("bottom")}
+					ov.Images = append(ov.Images, pdf.Image{
+						Box:  box,
+						JPEG: toJPEG(q.fit(img, box[2]-box[0], box[3]-box[1]), q.jpegQuality()),
+						Rot:  document.Rotation(it),
+					})
 				}
 			}
 		}

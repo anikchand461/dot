@@ -48,6 +48,9 @@ func logoMark(gtx C, h int) D {
 	w := int(float32(logo.size.X) * s)
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s))).Push(gtx.Ops)
 	img := logo.op
+	if lightTheme {
+		img = logo.dark // the mark in black on the light theme
+	}
 	img.Filter = paint.FilterLinear
 	img.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)

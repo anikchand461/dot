@@ -60,4 +60,26 @@ func TestEditorSnapshot(t *testing.T) {
 		f.Close()
 		win.Release()
 	}
+
+	// The pen panel open, in each theme.
+	defer applyTheme(false, th)
+	a.showStyle, a.pointerAt = true, image.Pt(1200, 700)
+	for _, light := range []bool{false, true} {
+		applyTheme(light, th)
+		win, err := headless.NewWindow(w, h)
+		if err != nil {
+			t.Skip(err)
+		}
+		var ops op.Ops
+		gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 2, PxPerSp: 2}, Now: time.Now(),
+			Constraints: layout.Exact(image.Pt(w, h))}
+		a.canvasArea(gtx)
+		win.Frame(&ops)
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		win.Screenshot(img)
+		f, _ := os.Create(filepath.Join(dir, "editor-panel-"+themeName(light)+".png"))
+		png.Encode(f, img)
+		f.Close()
+		win.Release()
+	}
 }

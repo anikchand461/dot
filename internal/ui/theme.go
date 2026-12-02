@@ -231,7 +231,7 @@ func (a *App) iconBtn(gtx C, c *widget.Clickable, g glyph, active bool, tip stri
 func (a *App) tooltip(gtx C, text string, anchor image.Point) {
 	m := op.Record(gtx.Ops)
 	l := material.Body2(a.th, text)
-	l.Color = cText
+	l.Color = darkPalette.text // tooltips stay dark in both themes
 	l.TextSize = unit.Sp(12)
 	mm := op.Record(gtx.Ops)
 	gtx.Constraints.Min = image.Point{}
@@ -424,3 +424,21 @@ var (
 	iconsFolder = icons.FileFolderOpen
 	iconsSave   = icons.ContentSave
 )
+
+// recorded is a widget drawn into a recording, so a background can be
+// painted under it at its measured size.
+type recorded struct {
+	call op.CallOp
+	dims D
+}
+
+func recordWidget(gtx C, w layout.Widget) recorded {
+	m := op.Record(gtx.Ops)
+	d := w(gtx)
+	return recorded{m.Stop(), d}
+}
+
+// offset moves what follows by (x, y) px; Pop it after.
+func offset(gtx C, x, y int) op.TransformStack {
+	return op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+}

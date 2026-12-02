@@ -37,25 +37,32 @@ func DrawPageWith(ops *op.Ops, p *document.Page, skip map[document.Item]bool, sh
 // minSeg pt are merged. Pages shown small (zoomed out, thumbnails) don't
 // need detail finer than a pixel, and skipping it saves memory and GPU.
 func DrawPageLOD(ops *op.Ops, p *document.Page, skip map[document.Item]bool, sh *text.Shaper, minSeg float32) {
-	DrawBackground(ops, p)
-	defer pushBox(ops, 0, 0, p.Width, p.Height).Pop()
-	for _, l := range p.Layers {
-		if l.Hidden {
-			continue
-		}
-		for _, it := range l.Items {
-			if !skip[it] {
-				drawItem(ops, it, sh, minSeg)
-			}
+	under, over := p.SplitHighlights(func(it document.Item) bool { return skip[it] })
+	draw := func(items []document.Item) {
+		for _, it := range items {
+			drawItem(ops, it, sh, minSeg)
 		}
 	}
+	DrawBackgroundUnder(ops, p, func(ops *op.Ops) { draw(under) })
+	defer pushBox(ops, 0, 0, p.Width, p.Height).Pop()
+	draw(over)
 }
 
 func DrawItem(ops *op.Ops, it document.Item) { drawItem(ops, it, Shaper(), 0) }
 
 // DrawBackground draws the paper: colour, ruling, PDF page or picture.
-func DrawBackground(ops *op.Ops, p *document.Page) {
-	fillBox(ops, p.Background.Color, 0, 0, p.Width, p.Height)
+func DrawBackground(ops *op.Ops, p *document.Page) { DrawBackgroundUnder(ops, p, nil) }
+
+// DrawBackgroundUnder draws the paper with under (highlighter ink) where
+// it belongs: below a PDF page's printing, which is drawn as ink on clear
+// (see inkOnClear) so the words show through the highlight; on top of
+// paper, ruling and pictures.
+func DrawBackgroundUnder(ops *op.Ops, p *document.Page, under func(*op.Ops)) {
+	paper := p.Background.Color
+	if p.Background.Type == "pdf" {
+		paper = document.White // the PDF is drawn on clear: it shows as it was printed
+	}
+	fillBox(ops, paper, 0, 0, p.Width, p.Height)
 	defer pushBox(ops, 0, 0, p.Width, p.Height).Pop()
 	switch p.Background.Type {
 	case "solid":
@@ -63,9 +70,16 @@ func DrawBackground(ops *op.Ops, p *document.Page) {
 			drawRuling(ops, p.Ruling())
 		}
 	case "pdf":
+		if under != nil {
+			under(ops)
+			under = nil
+		}
 		drawPDFBackground(ops, p)
 	case "pixmap":
 		drawImageBackground(ops, p)
+	}
+	if under != nil {
+		under(ops)
 	}
 }
 

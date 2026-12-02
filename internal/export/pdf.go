@@ -211,21 +211,17 @@ func (pw *pdfWriter) pageContent(p *document.Page, res *resources) []byte {
 		b.WriteString("f\n")
 	}
 
-	for _, l := range p.Layers {
-		if l.Hidden {
-			continue
-		}
-		for _, it := range l.Items {
-			switch it := it.(type) {
-			case *document.Stroke:
-				strokePath(&b, it, res)
-			case *document.RawElement:
-				switch it.Name {
-				case "text":
-					pw.textOps(&b, it, res)
-				case "image":
-					pw.imageOps(&b, it, res)
-				}
+	under, over := p.SplitHighlights(nil) // highlights under the ink, as on screen
+	for _, it := range append(under, over...) {
+		switch it := it.(type) {
+		case *document.Stroke:
+			strokePath(&b, it, res)
+		case *document.RawElement:
+			switch it.Name {
+			case "text":
+				pw.textOps(&b, it, res)
+			case "image":
+				pw.imageOps(&b, it, res)
 			}
 		}
 	}

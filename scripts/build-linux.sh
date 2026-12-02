@@ -19,7 +19,8 @@ arch=$(go env GOARCH)
 out=build/dot-linux-$arch
 rm -rf "$out"
 mkdir -p "$out/icons"
-CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o "$out/dot" ./cmd/dot
+VERSION=${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}
+CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -X dot/internal/update.Version=${VERSION:-0.0.0}" -o "$out/dot" ./cmd/dot
 cp packaging/linux/dot.desktop packaging/linux/dot-mime.xml packaging/linux/install.sh "$out/"
 for s in 16 32 48 64 128 256 512; do cp "assets/icon-$s.png" "$out/icons/"; done
 tar -C build -czf "build/dot-linux-$arch.tar.gz" "dot-linux-$arch"
