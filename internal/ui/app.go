@@ -410,6 +410,8 @@ type App struct {
 	dropper, selLock, unlockAll, unlockOne widget.Clickable
 	zoomBtn                                widget.Clickable
 	linkUI                                 linkState
+	findUI                                 findState
+	keysUI                                 keysState
 	selLink                                widget.Clickable
 	favBtns, favDel                        [maxFavs]widget.Clickable
 	favAdd                                 widget.Clickable
@@ -556,6 +558,7 @@ func Run(w *app.Window, path string, opts Options) error {
 func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input.Provider, opts Options) *App {
 	hist := &document.History{Limit: 1000}
 	cfg := settings.Load()
+	initKeymap(cfg.Keys)
 	doc := newFromDefaults(cfg)
 	a := &App{
 		w: w, th: th, exp: exp, doc: doc, hist: hist, in: in,
@@ -618,6 +621,7 @@ func (a *App) collectSettings() settings.Settings {
 	s.TextFont, s.TextBold, s.TextItalic = cv.TextFont, cv.TextBold, cv.TextItalic
 	s.LineStyle, s.FillColor = cv.LineStyle, arr(cv.FillColor)
 	s.Sketch = cv.Sketch
+	s.Keys = keyChanges()
 	s.RecentColors = s.RecentColors[:0]
 	for _, c := range a.recentColors {
 		s.RecentColors = append(s.RecentColors, arr(c))
@@ -630,6 +634,7 @@ func (a *App) notify(msg string) {
 }
 
 func (a *App) setDocument(d *document.Document, path string) {
+	a.dropFind()
 	a.doc, a.path = d, path
 	a.hist = &document.History{Limit: 1000}
 	a.cv.History = a.hist
@@ -856,13 +861,20 @@ func (a *App) chooseBackgroundImage() {
 }
 
 // chooseSaveFolder lets the user pick where notebooks are saved.
-func (a *App) chooseSaveFolder() {
+func (a *App) chooseSaveFolder() { a.chooseSaveFolderThen(nil) }
+
+// chooseSaveFolderThen asks for the notebook folder (Finder / Explorer)
+// and runs then once one is picked (not if the dialog is cancelled).
+func (a *App) chooseSaveFolderThen(then func()) {
 	a.async(func() func() {
 		dir, err := a.exp.ChooseFolder()
 		if err != nil || dir == "" {
 			return nil
 		}
 		return func() {
+			if then != nil {
+				defer then()
+			}
 			a.cfg.SaveDir = dir
 			settings.Save(a.collectSettings())
 			a.notify("New notebooks save to " + shortPath(dir))
@@ -986,7 +998,7 @@ func (a *App) openPDF(path string) {
 			a.setDocument(document.NewPDFDocument(path, sizes), notes)
 			a.home = false
 			a.doSave(false, true) // create the notebook in the save folder right away
-			a.notify(fmt.Sprintf("%s · %d pages · write anywhere, then ⌘E to export", filepath.Base(path), len(sizes)))
+			a.notify(fmt.Sprintf("%s · %d pages · write anywhere, then %s to export", filepath.Base(path), len(sizes), keyLabel(actExport)))
 		}
 	})
 }
@@ -1302,6 +1314,13 @@ func (a *App) layout(gtx C) {
 		a.handleClicks(gtx) // menu items, toasts
 		a.updateTitle()
 		a.homeView(gtx)
+		a.startHomeTour()
+		if a.tourUI.on && a.tourUI.home {
+			drainBlocker(gtx)
+			block(gtx, image.Rectangle{Max: gtx.Constraints.Max}, 0) // only the tour card takes clicks
+			a.tour(gtx)
+		}
+		a.shortcutsSheet(gtx)
 		if gtx.Now.Before(a.toastUntil) {
 			at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
 			gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
@@ -1331,10 +1350,8 @@ func (a *App) layout(gtx C) {
 	if a.showMenu {
 		a.menu(gtx)
 	}
-	if a.showHelp {
-		a.help(gtx)
-	}
-	if a.tourUI.on {
+	a.shortcutsSheet(gtx)
+	if a.tourUI.on && !a.tourUI.home {
 		a.tour(gtx)
 	}
 	a.exportDialog(gtx)
@@ -1400,42 +1417,36 @@ func (a *App) typing(gtx C) bool {
 		gtx.Source.Focused(&a.fillPicker.hex) || gtx.Source.Focused(&a.homeUI.search) ||
 		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.exportUI.from) ||
 		gtx.Source.Focused(&a.exportUI.to) || gtx.Source.Focused(&a.linkUI.field) ||
-		gtx.Source.Focused(&a.exportUI.header)
+		gtx.Source.Focused(&a.exportUI.header) ||
+		a.findUI.on && gtx.Source.Focused(&a.findUI.field)
 }
 
 func (a *App) handleKeys(gtx C) {
 	if a.keysOff { // in split view the other side has the keyboard
 		return
 	}
+	if a.keysUI.recording != "" { // the shortcuts sheet is taking the next key
+		return
+	}
 	sc := key.ModShortcut
-	filters := []event.Filter{
-		key.Filter{Required: sc, Optional: key.ModShift, Name: "Z"},
-		key.Filter{Required: sc, Name: "Y"},
-		key.Filter{Required: sc, Optional: key.ModShift, Name: "S"},
-		key.Filter{Required: sc, Name: "O"},
-		key.Filter{Required: sc, Optional: key.ModShift, Name: "N"},
-		key.Filter{Required: sc, Name: "E"},
-		key.Filter{Required: sc, Name: "D"},
-		key.Filter{Required: sc, Name: "F"},
-		key.Filter{Required: sc, Optional: key.ModShift, Name: "G"},
-		key.Filter{Required: sc, Name: "["},
-		key.Filter{Required: sc, Name: "K"},
-		key.Filter{Required: sc | key.ModShift, Name: "L"},
-		key.Filter{Required: sc, Name: "]"},
+	var filters []event.Filter
+	for _, f := range keyFilters() { // the shortcuts people can change
+		filters = append(filters, f)
+	}
+	// Fixed keys (see fixedKeys).
+	filters = append(filters,
 		key.Filter{Required: sc, Optional: key.ModShift, Name: "="},
 		key.Filter{Required: sc, Optional: key.ModShift, Name: "+"},
 		key.Filter{Required: sc, Name: "-"},
 		key.Filter{Required: sc, Name: "0"},
+		key.Filter{Required: sc, Optional: key.ModShift, Name: "G"}, // find: next / previous
 		key.Filter{Name: key.NameEscape},
 		key.Filter{Name: key.NamePageDown},
 		key.Filter{Name: key.NamePageUp},
 		key.Filter{Name: key.NameSpace},
-		key.Filter{Optional: key.ModShift, Name: "/"},
-		key.Filter{Name: "["},
-		key.Filter{Name: "]"},
-	}
-	for _, n := range []key.Name{"V", "A", "P", "H", "E", "S", "B", "T", "L", "G", "F", "Z", "I", "1", "2", "3", "4", "5", "6", "7", "8"} {
-		filters = append(filters, key.Filter{Name: n})
+	)
+	for n := '1'; n <= '8'; n++ {
+		filters = append(filters, key.Filter{Name: key.Name(string(n))})
 	}
 	// Key events go to whoever asks first, and this runs before the text
 	// fields lay out: leave editing keys to a focused field.
@@ -1476,6 +1487,7 @@ func (a *App) handleKeys(gtx C) {
 		}
 		cmd := e.Modifiers.Contain(sc)
 		shift := e.Modifiers.Contain(key.ModShift)
+		act, _ := actionFor(binding{e.Modifiers & keyMods, e.Name})
 		// The export dialog is modal: Return exports, Esc closes.
 		if a.exportUI.on && !a.home {
 			switch e.Name {
@@ -1486,8 +1498,13 @@ func (a *App) handleKeys(gtx C) {
 			}
 			continue
 		}
+		// The shortcuts sheet: Esc closes it (on Home too).
+		if a.showHelp && e.Name == key.NameEscape {
+			a.closeShortcuts()
+			continue
+		}
 		// The tour: Return for next, Esc to skip; other keys still work.
-		if a.tourUI.on && !a.home && !cmd && !a.typing(gtx) {
+		if a.tourUI.on && a.home == a.tourUI.home && !cmd && !a.typing(gtx) {
 			switch e.Name {
 			case key.NameReturn, key.NameEnter:
 				a.tourNext()
@@ -1497,21 +1514,36 @@ func (a *App) handleKeys(gtx C) {
 				continue
 			}
 		}
-		if cmd && e.Name == "F" {
-			if !a.home {
-				a.goHome()
+		// The find bar: Esc closes it, ⌘G / ⇧⌘G step through the matches.
+		if a.findUI.on && !a.home {
+			if e.Name == key.NameEscape {
+				a.closeFind(gtx)
+				continue
 			}
-			a.homeUI.searchFocus = true
-			continue
+			if cmd && e.Name == "G" {
+				a.cv.FindNext(map[bool]int{false: 1, true: -1}[shift])
+				continue
+			}
+		}
+		// While typing, only shortcuts with ⌘ (Ctrl) act: plain keys are text.
+		if act != "" && !cmd && a.typing(gtx) {
+			act = ""
+		}
+		if a.home && a.tourUI.on && a.tourUI.home {
+			continue // Home's tour: finish or skip it first
 		}
 		if a.home { // Home: only app-level shortcuts
 			switch {
-			case cmd && e.Name == "N" && shift:
+			case act == actFind:
+				a.homeUI.searchFocus = true
+			case act == actNewWindow:
 				a.newWindow("")
-			case cmd && e.Name == "N":
+			case act == actNew:
 				a.homeUI.newBtn.Click()
-			case cmd && e.Name == "O":
+			case act == actOpen:
 				a.doOpen()
+			case act == actHelp:
+				a.openShortcuts()
 			case e.Name == key.NameEscape && a.homeUI.confirmDelete != nil:
 				a.homeUI.confirmDelete = nil
 			case e.Name == key.NameEscape && a.homeUI.renaming != nil:
@@ -1533,24 +1565,15 @@ func (a *App) handleKeys(gtx C) {
 			a.cv.FinishText()
 			continue
 		}
+		if act != "" {
+			a.runAction(gtx, act)
+			continue
+		}
 		if !cmd && a.typing(gtx) {
 			continue
 		}
+		// Fixed keys.
 		switch {
-		case cmd && e.Name == "Z" && shift, cmd && e.Name == "Y":
-			a.redo()
-		case cmd && e.Name == "Z":
-			a.undo()
-		case cmd && e.Name == "S":
-			a.doSave(shift, false)
-		case cmd && e.Name == "O":
-			a.doOpen()
-		case cmd && e.Name == "N" && shift:
-			a.newWindow("")
-		case cmd && e.Name == "N":
-			a.newNotebook()
-		case cmd && e.Name == "E":
-			a.exportPDF()
 		case cmd && e.Name == "A":
 			a.cv.SelectAll()
 		case cmd && e.Name == "C":
@@ -1561,28 +1584,10 @@ func (a *App) handleKeys(gtx C) {
 			a.copyMark = clipboard.ChangeCount()
 		case cmd && e.Name == "V":
 			a.paste()
-		case cmd && e.Name == "D":
-			a.cv.DuplicateSelection()
-		case cmd && e.Name == "G" && (shift || a.cv.SelectionGrouped()):
-			a.cv.Ungroup()
-		case cmd && e.Name == "G":
-			a.cv.Group()
-		case cmd && e.Name == "K":
-			a.openLinkDialog(gtx)
-		case cmd && shift && e.Name == "L":
-			a.cv.LockSelection()
 		case e.Name == key.NameEscape && a.cv.Picking():
 			a.cv.CancelPick()
 		case !cmd && len(e.Name) == 1 && e.Name[0] >= '1' && e.Name[0] <= '8':
 			a.useFav(int(e.Name[0] - '1'))
-		case !cmd && e.Name == "Z":
-			a.cv.ToggleZoomWindow()
-		case !cmd && e.Name == "I":
-			a.startEyedropper()
-		case cmd && e.Name == "]":
-			a.cv.Arrange(true)
-		case cmd && e.Name == "[":
-			a.cv.Arrange(false)
 		case cmd && (e.Name == key.NameRightArrow || e.Name == key.NameDownArrow || e.Name == key.NameLeftArrow || e.Name == key.NameUpArrow):
 			// Flowchart: a connected copy of the selected box that way.
 			dir := map[key.Name]int{key.NameRightArrow: 0, key.NameDownArrow: 1, key.NameLeftArrow: 2, key.NameUpArrow: 3}[e.Name]
@@ -1595,14 +1600,10 @@ func (a *App) handleKeys(gtx C) {
 			a.cv.FitWidth()
 		case e.Name == key.NameEscape && a.focus:
 			a.focus = false
-		case e.Name == "F" && !cmd:
-			a.focus = !a.focus
-			if a.focus {
-				a.notify("Focus mode · press F or Esc to exit")
-			}
 		case e.Name == key.NameEscape:
 			if a.showMenu || a.showHelp || a.showStyle {
-				a.showMenu, a.showHelp, a.showStyle = false, false, false
+				a.showMenu, a.showStyle = false, false
+				a.closeShortcuts()
 			} else {
 				a.cv.ClearSelection()
 			}
@@ -1612,22 +1613,85 @@ func (a *App) handleKeys(gtx C) {
 			a.cv.ScrollToPage(a.cv.Current() + 1)
 		case e.Name == key.NamePageUp:
 			a.cv.ScrollToPage(a.cv.Current() - 1)
-		case e.Name == "/" && shift:
-			a.showHelp = !a.showHelp
-		case e.Name == "[":
-			a.scaleWidth(1 / 1.25)
-		case e.Name == "]":
-			a.scaleWidth(1.25)
-		case !cmd && e.Name == "A":
-			a.pickArrow()
-		case !cmd:
-			if t, ok := map[key.Name]canvas.Tool{"V": canvas.Select, "P": canvas.Pen, "H": canvas.Highlighter,
-				"E": canvas.Eraser, "S": canvas.Shape, "B": canvas.Fill, "T": canvas.Text, "L": canvas.Laser, "G": canvas.Hand}[e.Name]; ok {
-				a.cv.SetTool(t)
-				a.arrowSel, a.cv.SelectBox = false, false
-				a.showStyle = t == canvas.Shape || t == canvas.Fill
-			}
 		}
+	}
+}
+
+// runAction does what a changeable shortcut is for, in the notebook.
+func (a *App) runAction(gtx C, act action) {
+	tools := map[action]canvas.Tool{actSelect: canvas.Select, actPen: canvas.Pen, actHighlighter: canvas.Highlighter,
+		actEraser: canvas.Eraser, actShapes: canvas.Shape, actFill: canvas.Fill, actText: canvas.Text,
+		actLaser: canvas.Laser, actHand: canvas.Hand}
+	if t, ok := tools[act]; ok {
+		a.cv.SetTool(t)
+		a.arrowSel, a.cv.SelectBox = false, false
+		a.showStyle = t == canvas.Shape || t == canvas.Fill
+		return
+	}
+	switch act {
+	case actHome:
+		a.goHome() // saves the notebook first
+	case actFind:
+		if a.cv.HasPDFText() {
+			a.openFind(gtx)
+		} else {
+			a.notify("No PDF pages to search in this notebook · " + tip("Home", actHome) + " to search notebooks")
+		}
+	case actRedo, actRedoAlt:
+		a.redo()
+	case actUndo:
+		a.undo()
+	case actSave:
+		a.doSave(false, false)
+	case actSaveAs:
+		a.doSave(true, false)
+	case actOpen:
+		a.doOpen()
+	case actNewWindow:
+		a.newWindow("")
+	case actNew:
+		a.newNotebook()
+	case actExport:
+		a.exportPDF()
+	case actDuplicate:
+		a.cv.DuplicateSelection()
+	case actGroup:
+		if a.cv.SelectionGrouped() {
+			a.cv.Ungroup()
+		} else {
+			a.cv.Group()
+		}
+	case actUngroup:
+		a.cv.Ungroup()
+	case actLink:
+		a.openLinkDialog(gtx)
+	case actLock:
+		a.cv.LockSelection()
+	case actFront:
+		a.cv.Arrange(true)
+	case actBack:
+		a.cv.Arrange(false)
+	case actZoomWin:
+		a.cv.ToggleZoomWindow()
+	case actEyedropper:
+		a.startEyedropper()
+	case actFocus:
+		a.focus = !a.focus
+		if a.focus {
+			a.notify("Focus mode · press " + keyLabel(actFocus) + " or Esc to exit")
+		}
+	case actHelp:
+		if a.showHelp {
+			a.closeShortcuts()
+		} else {
+			a.openShortcuts()
+		}
+	case actThinner:
+		a.scaleWidth(1 / 1.25)
+	case actThicker:
+		a.scaleWidth(1.25)
+	case actArrow:
+		a.pickArrow()
 	}
 }
 

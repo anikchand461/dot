@@ -43,8 +43,14 @@ type Settings struct {
 	NewFormat string
 	// TourDone is set once the first-run tour is finished or skipped.
 	TourDone bool
+	// HomeTourDone: the same for Home's tour (where notebooks are kept).
+	HomeTourDone bool `json:",omitempty"`
 	// PenFavs are saved pen setups, one tap (or key 1–8) away.
 	PenFavs []PenFav
+	// Keys are the keyboard shortcuts changed from the defaults: action
+	// name → key ("Shortcut Shift G"; Shortcut is ⌘ on macOS, Ctrl
+	// elsewhere), "" for an action whose key was removed.
+	Keys map[string]string `json:",omitempty"`
 }
 
 // PenFav is a saved pen: which tool, its type, colour and thickness.
@@ -124,8 +130,10 @@ func Save(s Settings) error {
 	if err != nil {
 		return err
 	}
-	if !s.TourDone { // once any window finished the tour, it stays done
-		s.TourDone = Load().TourDone
+	if !s.TourDone || !s.HomeTourDone { // once any window finished a tour, it stays done
+		old := Load()
+		s.TourDone = s.TourDone || old.TourDone
+		s.HomeTourDone = s.HomeTourDone || old.HomeTourDone
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err

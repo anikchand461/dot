@@ -1,0 +1,404 @@
+package ui
+
+import (
+	"fmt"
+	"image"
+	"runtime"
+
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+
+	"dot/internal/settings"
+)
+
+// The keyboard shortcuts sheet (Home's Keyboard shortcuts button, the ?
+// button, or ? in a notebook): every shortcut, and changing them. Click a
+// key, press the new one. A key another action uses can be swapped or
+// taken over; keys dot! keeps (copy, paste, zoom…) can't be used.
+
+type keysState struct {
+	list      widget.List
+	rows      map[action]*keyRow
+	recording action // the action waiting for its new key
+	rec       int    // focus tag while recording
+	blur      bool   // hand focus back once recording ends
+	problem   string // why the last key pressed can't be used
+
+	// A key another action has: what to do about it.
+	conflictFor, conflictWith action
+	pending                   binding
+
+	swap, take, cancel, resetAll, close widget.Clickable
+}
+
+type keyRow struct{ edit, reset widget.Clickable }
+
+func (a *App) openShortcuts() {
+	a.showHelp, a.showMenu, a.showStyle = true, false, false
+}
+
+func (a *App) closeShortcuts() {
+	a.showHelp = false
+	a.stopRecording()
+	a.keysUI.conflictFor = ""
+}
+
+func (a *App) stopRecording() {
+	s := &a.keysUI
+	if s.recording != "" {
+		s.recording, s.blur = "", true
+	}
+	s.problem = ""
+}
+
+// setShortcut gives id the key b, saves, and says so.
+func (a *App) setShortcut(id action, b binding) {
+	setKey(id, b)
+	settings.Save(a.collectSettings())
+	if b.Name == "" {
+		a.notify(actionLabel(id) + " has no shortcut now")
+	} else {
+		a.notify(actionLabel(id) + " · " + b.label())
+	}
+}
+
+// tryShortcut gives id the key b unless another action has it; then it
+// asks what to do.
+func (a *App) tryShortcut(id action, b binding) {
+	s := &a.keysUI
+	if other, ok := keyOwner(b, id); ok {
+		s.conflictFor, s.conflictWith, s.pending = id, other, b
+		return
+	}
+	s.conflictFor = ""
+	a.setShortcut(id, b)
+}
+
+// recordKey takes the key pressed while recording.
+func (a *App) recordKey(e key.Event) {
+	s := &a.keysUI
+	if e.State != key.Press || isModifierKey(e.Name) {
+		return
+	}
+	m := e.Modifiers & keyMods
+	id := s.recording
+	switch {
+	case m == 0 && e.Name == key.NameEscape:
+		a.stopRecording()
+		return
+	case m == 0 && (e.Name == key.NameDeleteBackward || e.Name == key.NameDeleteForward):
+		a.stopRecording()
+		a.setShortcut(id, binding{})
+		return
+	}
+	b := binding{m, e.Name}
+	if r := reserved(b); r != "" {
+		s.problem = fmt.Sprintf("%s is kept for %s. Try another key.", b.label(), r)
+		return
+	}
+	a.stopRecording()
+	a.tryShortcut(id, b)
+}
+
+func (a *App) shortcutClicks(gtx C) {
+	s := &a.keysUI
+	if s.blur {
+		s.blur = false
+		if gtx.Source.Focused(&s.rec) {
+			gtx.Execute(key.FocusCmd{})
+		}
+	}
+	if !a.showHelp {
+		if s.recording != "" || s.conflictFor != "" {
+			a.closeShortcuts() // closed by clicking outside
+		}
+		return
+	}
+	if s.rows == nil {
+		s.rows = map[action]*keyRow{}
+		for _, d := range actionDefs {
+			s.rows[d.id] = &keyRow{}
+		}
+	}
+	for _, d := range actionDefs {
+		r := s.rows[d.id]
+		if r.edit.Clicked(gtx) {
+			if s.recording == d.id {
+				a.stopRecording()
+			} else {
+				s.recording, s.problem, s.conflictFor = d.id, "", ""
+				gtx.Execute(key.FocusCmd{Tag: &s.rec})
+			}
+		}
+		if r.reset.Clicked(gtx) {
+			a.stopRecording()
+			a.tryShortcut(d.id, d.def)
+		}
+	}
+	if s.swap.Clicked(gtx) && s.conflictFor != "" {
+		old := keyOf(s.conflictFor)
+		setKey(s.conflictWith, old)
+		a.setShortcut(s.conflictFor, s.pending)
+		a.notify(fmt.Sprintf("Swapped · %s %s · %s %s", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith), old.label()))
+		s.conflictFor = ""
+	}
+	if s.take.Clicked(gtx) && s.conflictFor != "" {
+		setKey(s.conflictWith, binding{})
+		a.setShortcut(s.conflictFor, s.pending)
+		a.notify(fmt.Sprintf("%s · %s  (%s has no shortcut now)", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith)))
+		s.conflictFor = ""
+	}
+	if s.cancel.Clicked(gtx) {
+		s.conflictFor = ""
+	}
+	if s.resetAll.Clicked(gtx) {
+		a.stopRecording()
+		s.conflictFor = ""
+		resetKeys()
+		settings.Save(a.collectSettings())
+		a.notify("All shortcuts are back to their defaults")
+	}
+	if s.close.Clicked(gtx) {
+		a.closeShortcuts()
+	}
+}
+
+// sheetRow is one line of the sheet.
+type sheetRow struct {
+	head  string
+	id    action
+	fixed *fixedKey
+	info  [2]string
+}
+
+var gestureRows = [][2]string{
+	{"Shift + drag (Shapes)", "Perfect square, circle or 45° line"},
+	{"Double-click a shape", "Type a label inside it (moves with the shape)"},
+	{"Double-click an arrow", "Write a label on it (it moves with the arrow)"},
+	{"Select a line/arrow", "Drag the middle dot to bend it, end dots to move ends"},
+	{"Draw, then hold still", "Snap to line, rectangle, circle, triangle"},
+	{"Shift while rotating", "Snap the turn to 15°"},
+	{"Pinch · two-finger scroll", "Zoom · move around (trackpad)"},
+	{"Two-finger double-tap", "Smart zoom: fit page ↔ 2×"},
+	{"Right-drag", "Pan"},
+}
+
+func sheetRows() []sheetRow {
+	var rows []sheetRow
+	last := ""
+	for _, d := range actionDefs {
+		if d.group != last {
+			rows, last = append(rows, sheetRow{head: d.group}), d.group
+		}
+		rows = append(rows, sheetRow{id: d.id})
+	}
+	rows = append(rows, sheetRow{head: "Fixed"})
+	for i := range fixedKeys {
+		rows = append(rows, sheetRow{fixed: &fixedKeys[i]})
+	}
+	mod := "⌘"
+	if runtime.GOOS != "darwin" {
+		mod = "Ctrl"
+	}
+	rows = append(rows, sheetRow{head: "Mouse, pen & trackpad"},
+		sheetRow{info: [2]string{mod + "-scroll", "Zoom at the cursor"}},
+		sheetRow{info: [2]string{mod + "-click a link", "Open it (or click its link badge)"}})
+	for _, g := range gestureRows {
+		rows = append(rows, sheetRow{info: g})
+	}
+	return rows
+}
+
+// keyCap draws a key as a small rounded cap.
+func (a *App) keyCap(gtx C, text string, active, dim bool) D {
+	l := material.Body2(a.th, text)
+	l.TextSize = unit.Sp(13)
+	l.Color = cText
+	bg := cSurface2
+	switch {
+	case active:
+		bg, l.Color = cAccent, cWhite
+	case dim:
+		l.Color = cMuted
+	}
+	m := op.Record(gtx.Ops)
+	gtx.Constraints.Min = image.Point{}
+	dims := layout.Inset{Top: 4, Bottom: 4, Left: 9, Right: 9}.Layout(gtx, l.Layout)
+	call := m.Stop()
+	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(6)).Op(gtx.Ops))
+	call.Add(gtx.Ops)
+	return dims
+}
+
+// shortcutsSheet draws the sheet when it is open (and tidies up after it
+// closes).
+func (a *App) shortcutsSheet(gtx C) {
+	s := &a.keysUI
+	a.shortcutClicks(gtx)
+	if !a.showHelp {
+		return
+	}
+	s.list.Axis = layout.Vertical
+	a.overlayBackdrop(gtx, true)
+	full := gtx.Constraints.Max
+	at(gtx, layout.Center, layout.Inset{}, func(gtx C) D {
+		gtx.Constraints.Max.X = min(full.X-gtx.Dp(32), gtx.Dp(620))
+		gtx.Constraints.Max.Y = full.Y - gtx.Dp(48)
+		gtx.Constraints.Min = image.Point{}
+		return card(gtx, func(gtx C) D {
+			// While recording, the sheet takes every key.
+			defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+			event.Op(gtx.Ops, &s.rec)
+			if s.recording != "" {
+				for {
+					ev, ok := gtx.Event(key.FocusFilter{Target: &s.rec},
+						key.Filter{Focus: &s.rec, Name: "", Optional: keyMods})
+					if !ok {
+						break
+					}
+					if e, ok := ev.(key.Event); ok {
+						a.recordKey(e)
+					}
+				}
+			}
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(a.sheetHeader),
+				layout.Flexed(1, func(gtx C) D {
+					rows := sheetRows()
+					return material.List(a.th, &s.list).Layout(gtx, len(rows), func(gtx C, i int) D {
+						gtx.Constraints.Min.X = gtx.Constraints.Max.X
+						return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return a.sheetRow(gtx, rows[i]) })
+					})
+				}),
+			)
+		})
+	})
+}
+
+func (a *App) sheetHeader(gtx C) D {
+	s := &a.keysUI
+	return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx C) D {
+						l := material.H6(a.th, "Keyboard shortcuts")
+						l.Color = cText
+						return l.Layout(gtx)
+					}),
+					layout.Rigid(func(gtx C) D {
+						return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &s.resetAll, "Reset all", false) })
+					}),
+					layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &s.close, gClose, false, "Close  Esc") }),
+				)
+			}),
+			layout.Rigid(func(gtx C) D {
+				return a.text(gtx, "Click a shortcut, then press the new keys. Esc cancels, ⌫ removes it.", cMuted, 12.5)
+			}),
+		)
+	})
+}
+
+func (a *App) sheetRow(gtx C, r sheetRow) D {
+	s := &a.keysUI
+	line := func(gtx C, label layout.Widget, right ...layout.FlexChild) D {
+		return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				append([]layout.FlexChild{layout.Flexed(1, label)}, right...)...)
+		})
+	}
+	switch {
+	case r.head != "":
+		return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D { return a.title(gtx, r.head) })
+	case r.fixed != nil:
+		return line(gtx, func(gtx C) D { return a.text(gtx, r.fixed.label, cMuted, 13.5) },
+			layout.Rigid(func(gtx C) D {
+				var ch []layout.FlexChild
+				for i, b := range r.fixed.keys {
+					label := b.label()
+					if r.fixed.label == "Favourite pens 1 … 8" && i == 1 {
+						ch = append(ch, layout.Rigid(func(gtx C) D {
+							return layout.Inset{Left: 4, Right: 4, Top: 3}.Layout(gtx, func(gtx C) D { return a.text(gtx, "…", cMuted, 13) })
+						}))
+					}
+					ch = append(ch, layout.Rigid(func(gtx C) D {
+						return layout.Inset{Left: 4}.Layout(gtx, func(gtx C) D { return a.keyCap(gtx, label, false, true) })
+					}))
+				}
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
+			}))
+	case r.id == "":
+		return line(gtx, func(gtx C) D { return a.text(gtx, r.info[1], cMuted, 13.5) },
+			layout.Rigid(func(gtx C) D { return a.text(gtx, r.info[0], cAccent, 13) }))
+	}
+	id := r.id
+	row := a.keysUI.rows[id]
+	if row == nil {
+		return D{}
+	}
+	b := keyOf(id)
+	recording := s.recording == id
+	ch := []layout.FlexChild{
+		layout.Rigid(func(gtx C) D {
+			return line(gtx, func(gtx C) D { return a.text(gtx, actionLabel(id), cText, 13.5) },
+				layout.Rigid(func(gtx C) D {
+					if b == defaultKey(id) || recording {
+						return D{}
+					}
+					return layout.Inset{Right: 2, Top: 6}.Layout(gtx, func(gtx C) D {
+						return a.chip(gtx, &row.reset, "Default "+defaultKey(id).label(), false)
+					})
+				}),
+				layout.Rigid(func(gtx C) D {
+					text := b.label()
+					if recording {
+						text = "Press keys…"
+					}
+					return row.edit.Layout(gtx, func(gtx C) D {
+						return a.keyCap(gtx, text, recording, b.Name == "" && !recording)
+					})
+				}))
+		}),
+	}
+	if recording {
+		msg, col := "Press the new shortcut · Esc cancels · ⌫ removes it", cMuted
+		if s.problem != "" {
+			msg, col = s.problem, cDanger
+		}
+		ch = append(ch, layout.Rigid(func(gtx C) D {
+			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, msg, col, 12.5) })
+		}))
+	}
+	if s.conflictFor == id {
+		ch = append(ch, layout.Rigid(func(gtx C) D {
+			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						return a.text(gtx, fmt.Sprintf("%s is already used by “%s”.", s.pending.label(), actionLabel(s.conflictWith)), cDanger, 12.5)
+					}),
+					layout.Rigid(func(gtx C) D {
+						return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+							old := keyOf(id).label()
+							return layout.Flex{}.Layout(gtx,
+								layout.Rigid(func(gtx C) D {
+									return a.chip(gtx, &s.swap, fmt.Sprintf("Swap (%s gets %s)", actionLabel(s.conflictWith), old), true)
+								}),
+								layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.take, "Use it here only", false) }),
+								layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.cancel, "Cancel", false) }),
+							)
+						})
+					}),
+				)
+			})
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
+}

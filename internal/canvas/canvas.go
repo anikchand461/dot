@@ -237,6 +237,7 @@ type Canvas struct {
 	grown    map[*document.Page]uint64
 	centreOn *pagePoint
 	onPick   func(color.NRGBA) // the eyedropper is waiting for a tap
+	find     finder            // find in PDF text (the find bar)
 	zoom     *zoomWin          // the zoom writing window, when open
 	lockHint *lockHint         // a tapped locked item, offered for unlocking
 	badges   []badge           // link badges drawn this frame, for clicks
@@ -689,6 +690,10 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 	c.layoutPages() // events may have added pages (the + under the last one)
 	c.updateTransform(gtx)
 	c.applyCentre(gtx)
+	if c.syncFind() {
+		c.updateTransform(gtx)
+		gtx.Execute(op.InvalidateCmd{}) // the glide to the match
+	}
 
 	defer clip.Rect{Max: c.view}.Push(gtx.Ops).Pop()
 	paint.Fill(gtx.Ops, DeskColor)
@@ -736,6 +741,7 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 			c.drawPageVisible(gtx.Ops, p, view)
 		}
 		cl := pushBox(gtx.Ops, 0, 0, p.Width, p.Height)
+		c.drawFound(gtx, p)
 		c.drawOverlay(gtx, p)
 		cl.Pop()
 		t.Pop()

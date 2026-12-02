@@ -59,9 +59,9 @@ It reads and writes Xournal++ files, so you can switch back and forth: nothing i
 | 🪟 **Split view** | Two notebooks side by side in one window (a PDF on one side, your notes on the other), with a draggable divider. |
 | 📤 **Export your way** | PDF with **Original / Balanced / Small** quality (see the file size before you save), page numbers, header and date. PNG of a page, or **copy a selection as a picture**, or save it as **SVG**. |
 | 🔤 **Handwriting fonts** | Shantell Sans (tldraw's font), Caveat, Kalam, Patrick Hand and Indie Flower, plus Sans/Serif/Mono, chosen from a live-preview dropdown. Embedded in exported PDFs. |
-| 📄 **Annotate any PDF** | Write on lecture slides or papers. The export keeps the original pages untouched, so text stays selectable, with your ink drawn on top. |
+| 📄 **Annotate any PDF** | Write on lecture slides or papers. **Find text in the PDF** with ⌘F: every match is highlighted, ↵ / ⌘G step through them. The export keeps the original pages untouched, so text stays selectable, with your ink drawn on top. |
 | 🖼️ **Paste & crop** | ⌘V a screenshot or image, then resize and crop it on the page. Use any picture as a page background. |
-| 🏠 **Home** | All your notebooks as cards with live previews, plus search, rename in place, and move to Trash. Home shows which **folder** you're in; click it to switch to another. |
+| 🏠 **Home** | All your notebooks as cards with live previews, plus search (⌘F), rename in place, and move to Trash. **⌘H** saves and brings you back from any notebook. **Keyboard shortcuts** lists every key, and you can change any of them (clashes are caught, with a one-click swap). Home shows which **folder** you're in; click it to switch to another. |
 | 🪟 **Many windows** | Each window has its own notebook, undo history and tools (Shift ⌘N). |
 | 🔒 **Offline & private** | No account, no cloud, no telemetry. One app file, notebooks saved where you choose, autosave every 20 s. |
 

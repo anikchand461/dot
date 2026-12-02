@@ -380,7 +380,7 @@ func (a *App) handleClicks(gtx C) {
 	a.styleSelection(gtx)
 	if a.selCopy.Clicked(gtx) {
 		cv.Copy()
-		a.notify("Copied — paste with ⌘V")
+		a.notify("Copied — paste with " + kb(kSC, "V").label())
 	}
 	if a.selCrop.Clicked(gtx) {
 		cv.StartCrop()
@@ -442,7 +442,7 @@ func (a *App) handleClicks(gtx C) {
 		if len(a.doc.Pages) > 1 {
 			cv.ClearSelection()
 			a.hist.Do(a.doc, &document.DeletePage{Index: cur})
-			a.notify("Page deleted — ⌘Z to undo")
+			a.notify("Page deleted — " + keyLabel(actUndo) + " to undo")
 		} else {
 			a.notify("A notebook needs at least one page")
 		}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -63,6 +64,43 @@ func TestHomeSnapshot(t *testing.T) {
 	f, _ := os.Create(filepath.Join(dir, "home.png"))
 	png.Encode(f, img)
 	f.Close()
+
+	// The shortcuts sheet over Home: one key being changed, one clash.
+	t.Setenv("HOME", t.TempDir())
+	a.showHelp = true
+	a.shortcutClicks(gtx) // makes the rows
+	a.keysUI.recording, a.keysUI.problem = actPen, "⌘C is kept for Copy. Try another key."
+	a.keysUI.conflictFor, a.keysUI.conflictWith, a.keysUI.pending = actUndo, actDuplicate, kb(kSC, "D")
+	setKey(actHome, kb(kSC, "J"))
+	defer resetKeys()
+	ops.Reset()
+	a.homeView(gtx)
+	a.shortcutsSheet(gtx)
+	win.Frame(&ops)
+	win.Screenshot(img)
+	f, _ = os.Create(filepath.Join(dir, "home-shortcuts.png"))
+	png.Encode(f, img)
+	f.Close()
+
+	// Each step of Home's tour, once it has settled.
+	a.showHelp = false
+	resetKeys()
+	for i := range homeTour {
+		a.tourUI = tourState{on: true, home: true, steps: homeTour, step: i}
+		now := time.Now()
+		for range 30 {
+			now = now.Add(100 * time.Millisecond)
+			gtx.Now = now
+			ops.Reset()
+			a.homeView(gtx)
+			a.tour(gtx)
+		}
+		win.Frame(&ops)
+		win.Screenshot(img)
+		f, _ = os.Create(filepath.Join(dir, fmt.Sprintf("home-tour-%d.png", i)))
+		png.Encode(f, img)
+		f.Close()
+	}
 }
 
 func strings_TrimExt(s string) string { return s[:len(s)-len(filepath.Ext(s))] }

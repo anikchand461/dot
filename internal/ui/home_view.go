@@ -63,10 +63,17 @@ func (a *App) homeView(gtx C) D {
 
 	head := []layout.Widget{a.homeHeader, a.homeToolbar, a.homeTemplates, a.homeSearch}
 	total := len(head) + max(rows, 1) + 1
+	if a.tourUI.on && a.tourUI.home {
+		h.list.Position = layout.Position{} // the tour points at the top part
+	}
+	h.geo.pad = pad
 	d := material.List(a.th, &h.list).Layout(gtx, total, func(gtx C, i int) D {
 		in := layout.Inset{Left: padDp, Right: padDp}
 		if i < len(head) {
-			return in.Layout(gtx, head[i])
+			h.geo.itemW = gtx.Constraints.Max.X - 2*pad
+			d := in.Layout(gtx, head[i])
+			h.geo.itemH[i] = d.Size.Y
+			return d
 		}
 		r := i - len(head)
 		if r == max(rows, 1) {
@@ -152,23 +159,29 @@ func (a *App) homeToolbar(gtx C) D {
 	}
 	// Narrow (a split view's side): keep the main actions, drop the extras.
 	narrow := gtx.Constraints.Max.X < gtx.Dp(860)
+	g := &h.geo
+	g.narrow, g.barW = narrow, gtx.Constraints.Max.X
+	// size records how big w was drawn (the tour points at it).
+	size := func(p *image.Point, w layout.Widget) layout.Widget {
+		return func(gtx C) D { d := w(gtx); *p = d.Size; return d }
+	}
 	only := func(show bool, c layout.FlexChild) layout.FlexChild {
 		if show {
 			return c
 		}
 		return layout.Rigid(func(gtx C) D { return D{} })
 	}
-	return layout.Inset{Bottom: 24}.Layout(gtx, func(gtx C) D {
+	bar := func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &h.newBtn, gAdd, "New notebook", true) }),
+			layout.Rigid(size(&g.newSz, func(gtx C) D { return a.flatButton(gtx, &h.newBtn, gAdd, "New notebook", true) })),
 			only(!narrow, space(8)),
-			only(!narrow, layout.Rigid(a.formatSwitch)),
+			only(!narrow, layout.Rigid(size(&g.fmtSz, a.formatSwitch))),
 			space(16),
-			layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &h.pdfBtn, gPDF, "Annotate PDF", false) }),
+			layout.Rigid(size(&g.pdfSz, func(gtx C) D { return a.flatButton(gtx, &h.pdfBtn, gPDF, "Annotate PDF", false) })),
 			space(8),
-			layout.Rigid(func(gtx C) D {
+			layout.Rigid(size(&g.openSz, func(gtx C) D {
 				return a.flatButton(gtx, &h.openBtn, iconGlyph(iconsFolder), "Open…", false)
-			}),
+			})),
 			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 			only(!narrow, layout.Rigid(func(gtx C) D {
 				n := "notebooks"
@@ -179,12 +192,30 @@ func (a *App) homeToolbar(gtx C) D {
 					return a.text(gtx, fmt.Sprintf("%d %s in", len(h.notes), n), cMuted, 13)
 				})
 			})),
-			layout.Rigid(a.folderButton),
+			layout.Rigid(size(&g.folderSz, a.folderButton)),
 			space(14),
-			layout.Rigid(func(gtx C) D {
+			layout.Rigid(size(&g.sortSz, func(gtx C) D {
 				return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
+			})),
+		)
+	}
+	// Keyboard shortcuts, under the sort switch.
+	keys := func(gtx C) D {
+		return layout.Flex{}.Layout(gtx,
+			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Top: 8}.Layout(gtx, size(&g.keysSz, func(gtx C) D {
+					return a.flatButton(gtx, &h.keysBtn, gKeyboard, "Keyboard shortcuts", false)
+				}))
 			}),
 		)
+	}
+	return layout.Inset{Bottom: 20}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx C) D {
+			d := bar(gtx)
+			g.barH = d.Size.Y
+			return d
+		}), layout.Rigid(keys))
 	})
 }
 
@@ -283,7 +314,11 @@ func greeting() string {
 func (a *App) homeSearch(gtx C) D {
 	return layout.Inset{Bottom: 28}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Center.Layout(gtx, a.searchBox)
+		return layout.Center.Layout(gtx, func(gtx C) D {
+			d := a.searchBox(gtx)
+			a.homeUI.geo.searchSz = d.Size
+			return d
+		})
 	})
 }
 

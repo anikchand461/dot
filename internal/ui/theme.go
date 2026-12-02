@@ -183,6 +183,7 @@ var (
 	gClose     = iconGlyph(icons.NavigationClose)
 	gExport    = iconGlyph(icons.FileFileDownload)
 	gHelp      = iconGlyph(icons.ActionHelpOutline)
+	gKeyboard  = iconGlyph(icons.HardwareKeyboard)
 	gFront     = iconGlyph(icons.ActionFlipToFront)
 	gDropper   = iconGlyph(icons.ImageColorize)
 	gLock      = iconGlyph(icons.ActionLockOutline)

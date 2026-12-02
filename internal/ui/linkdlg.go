@@ -81,7 +81,7 @@ func (a *App) saveLink() {
 	}
 	a.cv.SetSelectionLink(link)
 	s.on = false
-	a.notify("Linked to " + a.cv.LinkTargetLabel(link) + " · ⌘-click or click its badge to open")
+	a.notify("Linked to " + a.cv.LinkTargetLabel(link) + " · " + modName() + "-click or click its badge to open")
 }
 
 func (a *App) linkClicks(gtx C) {

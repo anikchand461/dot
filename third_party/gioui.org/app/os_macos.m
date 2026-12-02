@@ -475,9 +475,11 @@ void gio_main() {
 		NSMenuItem *mainMenu = [NSMenuItem new];
 
 		NSMenu *menu = [NSMenu new];
+		// dot!: no ⌘H here. The menu would take it before the window
+		// sees it, and dot! uses ⌘H for Home (Hide stays in the menu).
 		NSMenuItem *hideMenuItem = [[NSMenuItem alloc] initWithTitle:@"Hide"
 															  action:@selector(hide:)
-													   keyEquivalent:@"h"];
+													   keyEquivalent:@""];
 		[menu addItem:hideMenuItem];
 		NSMenuItem *quitMenuItem = [[NSMenuItem alloc] initWithTitle:@"Quit"
 															  action:@selector(terminate:)
