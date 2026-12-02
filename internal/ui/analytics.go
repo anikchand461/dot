@@ -269,8 +269,15 @@ func (a *App) statsHeader(gtx C) D {
 					)
 				}),
 				layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-				layout.Rigid(a.recapBox),
-				layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &s.resetBtn, gDelete, "Reset analytics", false) }),
+				layout.Rigid(func(gtx C) D {
+					// Reset on top, the recaps box (when there are recaps) under it.
+					return layout.Flex{Axis: layout.Vertical, Alignment: layout.End}.Layout(gtx,
+						layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &s.resetBtn, gDelete, "Reset analytics", false) }),
+						layout.Rigid(func(gtx C) D {
+							return layout.Inset{Top: 10}.Layout(gtx, a.recapBox)
+						}),
+					)
+				}),
 			)
 		})
 		call := m.Stop()
@@ -1043,7 +1050,7 @@ func (a *App) recapBox(gtx C) D {
 	if len(s.recapBtns) < len(keys) {
 		s.recapBtns = make([]widget.Clickable, len(keys)+3)
 	}
-	return layout.Inset{Right: 14}.Layout(gtx, func(gtx C) D {
+	return layout.Inset{}.Layout(gtx, func(gtx C) D {
 		m := recordWidget(gtx, func(gtx C) D {
 			return layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 8}.Layout(gtx, func(gtx C) D {
 				ch := []layout.FlexChild{layout.Rigid(func(gtx C) D {
