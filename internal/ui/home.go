@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
@@ -48,14 +47,11 @@ type homeState struct {
 	folders []*folderInfo
 	upBtn   widget.Clickable
 	crumbs  []widget.Clickable
-	// Watching the folder: a fingerprint of what's in it, looked at every
-	// couple of seconds while Home is open (see watchFolder).
-	sig     uint64
-	sigAt   time.Time
-	sigBusy bool
-	cache   map[string]*noteInfo // by path; keeps thumbnails across visits
-	gen     atomic.Int64         // bumps per scan, stops stale loaders
-	search  widget.Editor
+	// sig fingerprints the folder Home was built from (see watchFolder).
+	sig    uint64
+	cache  map[string]*noteInfo // by path; keeps thumbnails across visits
+	gen    atomic.Int64         // bumps per scan, stops stale loaders
+	search widget.Editor
 	// searchFocus asks the next frame to focus the search box (Cmd/Ctrl+F).
 	searchFocus bool
 	list        widget.List
@@ -486,27 +482,45 @@ func (a *App) openFolder(path string) {
 
 // How often Home looks for changes made outside dot! (a notebook added,
 // renamed, moved or deleted in Finder / Explorer, or a new folder).
-const folderWatch = 2 * time.Second
+const folderWatch = 3 * time.Second
 
-// watchFolder rescans when the notebook folder changed. It only compares
-// a fingerprint (names, sizes and times; no files are read), on another
-// goroutine, so it costs next to nothing.
+// watchFolder tells the watcher which folder Home shows. The looking is
+// done by a goroutine on a timer (startWatcher), which wakes the window
+// only when something changed: an unchanged folder costs no redraws.
 func (a *App) watchFolder(gtx C) {
+	a.startWatcher()
 	h := &a.homeUI
-	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(folderWatch)}) // keep looking while Home is open
-	if h.sigBusy || gtx.Now.Sub(h.sigAt) < folderWatch || h.sig == 0 {
-		return
-	}
-	h.sigBusy, h.sigAt = true, gtx.Now
-	root, open, seen := filepath.Clean(a.cfg.Dir()), a.homeDir(), h.sig
-	a.async(func() func() {
-		sig := folderSig(root, open)
-		return func() {
-			h.sigBusy = false
-			if sig != seen && a.home {
-				a.scanNotes()
+	a.watch.Store(&watchState{root: filepath.Clean(a.cfg.Dir()), open: a.homeDir(), seen: h.sig})
+}
+
+type watchState struct {
+	root, open string
+	seen       uint64 // the fingerprint Home was last built from
+}
+
+// startWatcher runs the folder watch for this window, once. While Home
+// isn't showing it only sleeps.
+func (a *App) startWatcher() {
+	a.watchOnce.Do(func() {
+		go func() {
+			t := time.NewTicker(folderWatch)
+			defer t.Stop()
+			for range t.C {
+				w := a.watch.Load()
+				if w == nil || w.seen == 0 || !a.onHome.Load() {
+					continue
+				}
+				if folderSig(w.root, w.open) != w.seen {
+					a.watch.Store(nil) // until Home has rescanned
+					a.results <- func() {
+						if a.home {
+							a.scanNotes()
+						}
+					}
+					a.redraw()
+				}
 			}
-		}
+		}()
 	})
 }
 
@@ -534,4 +548,27 @@ func folderSig(root, open string) uint64 {
 	})
 	fmt.Fprintf(f, "o%s", open)
 	return f.Sum64() | 1 // never 0: 0 means "not scanned yet"
+}
+
+// dropHome lets go of what Home holds once you've left it: the notebook
+// previews (and their GPU copies) and the lists. Coming back reads them
+// again, quickly: .dott files carry their preview, others are kept on disk.
+func (a *App) dropHome() {
+	h := &a.homeUI
+	h.gen.Add(1) // previews still loading are dropped too
+	h.notes, h.all, h.folders, h.cache, h.sig = nil, nil, nil, nil, 0
+	h.renaming, h.confirmDelete, h.avatarMenu = nil, nil, false
+	thumbs.Lock()
+	thumbs.m = map[string]*thumbSlot{}
+	thumbs.Unlock()
+	a.templates = nil // their page previews are made again when needed
+	freeSoon()
+}
+
+// freeSoon gives freed memory back to the system after a moment.
+func freeSoon() {
+	go func() {
+		time.Sleep(2 * time.Second)
+		debug.FreeOSMemory()
+	}()
 }

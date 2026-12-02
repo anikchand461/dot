@@ -70,15 +70,63 @@ func TestHomeRefreshesByItself(t *testing.T) {
 	if len(a.homeUI.notes) != 1 {
 		t.Fatalf("%d notebooks, want 1", len(a.homeUI.notes))
 	}
-	// A notebook and a folder appear from outside dot!.
+	// A notebook and a folder appear from outside dot!: the watcher sees
+	// it within a few seconds, without any frame being drawn meanwhile.
 	os.WriteFile(filepath.Join(root, "second.xopp"), []byte("y"), 0o644)
 	os.Mkdir(filepath.Join(root, "Maths"), 0o755)
+	a.onHome.Store(true)
 	var ops op.Ops
-	gtx := layout.Context{Ops: &ops, Now: time.Now().Add(folderWatch + time.Second)}
-	a.watchFolder(gtx)
-	drain() // the fingerprint differs: a rescan starts
-	drain() // …and finishes
+	a.watchFolder(layout.Context{Ops: &ops, Now: time.Now()})
+	deadline := time.Now().Add(3 * folderWatch)
+	for time.Now().Before(deadline) && len(a.homeUI.notes) < 2 {
+		drain()
+	}
 	if len(a.homeUI.notes) != 2 || len(a.homeUI.folders) != 1 {
 		t.Errorf("after adding: %d notebooks, %d folders; want 2 and 1", len(a.homeUI.notes), len(a.homeUI.folders))
+	}
+}
+
+func TestLeavingHomeFreesIt(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "first.dott"), []byte("x"), 0o644)
+	a := &App{cfg: settings.Settings{SaveDir: root}, home: true, results: make(chan func(), 64)}
+	a.pageChanges()
+	for i := 0; i < 5 && len(a.homeUI.notes) == 0; i++ {
+		select {
+		case f := <-a.results:
+			if f != nil {
+				f()
+			}
+		case <-time.After(time.Second):
+		}
+	}
+	if len(a.homeUI.notes) != 1 {
+		t.Fatal("Home not filled in")
+	}
+	a.home = false // a notebook opened
+	a.pageChanges()
+	if a.homeUI.notes != nil || a.homeUI.cache != nil {
+		t.Error("Home still held after leaving it")
+	}
+	a.home = true // back: filled in again
+	a.pageChanges()
+	for i := 0; i < 5 && len(a.homeUI.notes) == 0; i++ {
+		select {
+		case f := <-a.results:
+			if f != nil {
+				f()
+			}
+		case <-time.After(time.Second):
+		}
+	}
+	if len(a.homeUI.notes) != 1 {
+		t.Error("Home not filled in again on return")
+	}
+	a.statsUI.on, a.statsUI.data.Since = true, "2026-01-01"
+	a.pageChanges()
+	a.statsUI.on = false
+	a.pageChanges()
+	if a.statsUI.data.Since != "" {
+		t.Error("Analytics still held after closing it")
 	}
 }

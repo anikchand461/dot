@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -374,6 +375,11 @@ type App struct {
 	saving       bool   // a background save is running
 	loading      string // name of a notebook being opened in the background
 	lastFrame    atomic.Int64
+	onHome       atomic.Bool                // Home is showing (for the folder watch)
+	watch        atomic.Pointer[watchState] // what the folder watch looks at
+	watchOnce    sync.Once
+	homeShown    bool // Home / Analytics were showing last frame: free them on leaving
+	statsShown   bool
 	copyMark     int64 // system clipboard change count when ink was last copied
 
 	showPages, showSetup, showMenu, showStyle, showHelp bool
@@ -1327,6 +1333,7 @@ func (a *App) redo() {
 // ---- frame ----
 
 func (a *App) layout(gtx C) {
+	a.pageChanges()
 	// Each window has its own material theme: keep it on the app's theme.
 	a.th.Palette.Fg, a.th.Palette.Bg = cText, cSurface
 	a.handleKeys(gtx)
@@ -1792,4 +1799,27 @@ func (a *App) watchUse(gtx C) {
 	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &a.useTag)
+}
+
+// pageChanges frees Home's and Analytics' memory when you leave them, and
+// fills Home in again when you come back.
+func (a *App) pageChanges() {
+	if !a.home && a.statsUI.on { // left Analytics for a notebook directly
+		a.statsUI.on = false
+	}
+	a.onHome.Store(a.home && !a.statsUI.on) // the folder watch looks only then
+	if a.home != a.homeShown {
+		a.homeShown = a.home
+		if a.home && a.homeUI.notes == nil && a.homeUI.sig == 0 {
+			a.scanNotes()
+		} else if !a.home {
+			a.dropHome() // into a notebook
+		}
+	}
+	if a.statsUI.on != a.statsShown {
+		a.statsShown = a.statsUI.on
+		if !a.statsUI.on {
+			a.dropStats()
+		}
+	}
 }

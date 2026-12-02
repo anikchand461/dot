@@ -73,7 +73,7 @@ func (a *App) homeBrowse(gtx C, shown []*noteInfo, query string) D {
 			layout.Rigid(func(gtx C) D { return a.homeFiles(gtx, shown, query) }),
 		)
 	}
-	side := max(gtx.Dp(220), min(gtx.Dp(280), gtx.Constraints.Max.X/4)) // the folders: a narrow column
+	side := max(gtx.Dp(170), min(gtx.Dp(210), gtx.Constraints.Max.X/6)) // the folders: a narrow column
 	files := gtx.Constraints.Max.X - gap - side
 	return layout.Flex{}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {

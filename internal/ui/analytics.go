@@ -1143,3 +1143,13 @@ func (a *App) recapModal(gtx C, r stats.Recap) {
 	bt.Pop()
 	o.Pop()
 }
+
+// dropStats lets go of the Analytics page's numbers and buttons once it's
+// closed; opening it reads them again.
+func (a *App) dropStats() {
+	s := &a.statsUI
+	s.data, s.sum, s.at = stats.Data{}, stats.Summary{}, time.Time{}
+	s.badgeBtns, s.recapBtns, s.yearBtns = nil, nil, nil
+	s.open, s.recapOpen, s.confirm, s.yearOpen = -1, "", false, false
+	freeSoon()
+}

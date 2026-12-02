@@ -490,7 +490,11 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D { return a.text(gtx, noteMeta(n), cMuted, 12) })
+				return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D {
+					l := material.Body2(a.th, noteMeta(n))
+					l.Color, l.TextSize, l.MaxLines = cMuted, unit.Sp(12), 1
+					return l.Layout(gtx)
+				})
 			}),
 		)
 		t.Pop()
