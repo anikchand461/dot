@@ -42,6 +42,7 @@ func main() {
 	if os.Getenv("GOMEMLIMIT") == "" {
 		debug.SetMemoryLimit(memoryLimit)
 	}
+	startDebugServer()
 	var paths []string
 	for _, a := range os.Args[1:] {
 		if !strings.HasPrefix(a, "-psn") { // macOS Finder process serial number

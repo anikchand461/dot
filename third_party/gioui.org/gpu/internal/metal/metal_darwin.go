@@ -458,6 +458,7 @@ type Texture struct {
 	height  int
 	mipmap  bool
 	foreign bool
+	bytes   int64 // counted in driver.LiveTextureBytes
 }
 
 type Shader struct {
@@ -650,7 +651,14 @@ func (b *Backend) NewTexture(format driver.TextureFormat, width, height int, min
 		C.CFRelease(tex)
 		return nil, errors.New("metal: [MTLDevice newSamplerStateWithDescriptor:] failed")
 	}
-	return &Texture{backend: b, texture: tex, sampler: s, width: width, height: height, mipmap: mipmap}, nil
+	bpp := 4
+	if format == driver.TextureFormatFloat {
+		bpp = 2
+	}
+	n := driver.TextureBytes(width, height, bpp, mipmap)
+	driver.LiveTextures.Add(1)
+	driver.LiveTextureBytes.Add(n)
+	return &Texture{backend: b, texture: tex, sampler: s, width: width, height: height, mipmap: mipmap, bytes: n}, nil
 }
 
 func samplerFilterFor(f driver.TextureFilter) (C.MTLSamplerMinMagFilter, C.MTLSamplerMipFilter) {
@@ -762,6 +770,8 @@ func (b *Backend) NewBuffer(typ driver.BufferBinding, size int) (driver.Buffer, 
 		return &Buffer{size: size, store: make([]byte, size)}, nil
 	}
 	buf := C.newBuffer(b.dev, C.NSUInteger(size), C.MTLResourceStorageModePrivate)
+	driver.LiveBuffers.Add(1)
+	driver.LiveBufferBytes.Add(int64(size))
 	return &Buffer{backend: b, size: size, buffer: buf}, nil
 }
 
@@ -983,6 +993,10 @@ func (t *Texture) Release() {
 	if t.foreign {
 		panic("metal: release of external texture")
 	}
+	if t.texture != 0 {
+		driver.LiveTextures.Add(-1)
+		driver.LiveTextureBytes.Add(-t.bytes)
+	}
 	C.CFRelease(t.texture)
 	C.CFRelease(t.sampler)
 	*t = Texture{}
@@ -1134,6 +1148,8 @@ func bufferSlice(buf C.CFTypeRef, off, len int) []byte {
 func (b *Buffer) Release() {
 	if b.buffer != 0 {
 		C.CFRelease(b.buffer)
+		driver.LiveBuffers.Add(-1)
+		driver.LiveBufferBytes.Add(-int64(b.size))
 	}
 	*b = Buffer{}
 }

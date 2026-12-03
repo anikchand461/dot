@@ -254,8 +254,9 @@ type resource interface {
 }
 
 type texture struct {
-	src *image.RGBA
-	tex driver.Texture
+	src   *image.RGBA
+	tex   driver.Texture
+	bytes int64 // counted in liveImageBytes
 }
 
 type blitter struct {
@@ -484,12 +485,19 @@ func (r *renderer) texHandle(cache *textureCache, data imageOpData) driver.Textu
 	}
 	driver.UploadImage(handle, image.Pt(0, 0), data.src)
 	tex.tex = handle
+	b := data.src.Bounds()
+	tex.bytes = driver.TextureBytes(b.Dx(), b.Dy(), 4, minFilter == driver.FilterLinearMipmapLinear)
+	liveImages.Add(1)
+	liveImageBytes.Add(tex.bytes)
 	return tex.tex
 }
 
 func (t *texture) release() {
 	if t.tex != nil {
 		t.tex.Release()
+		t.tex = nil
+		liveImages.Add(-1)
+		liveImageBytes.Add(-t.bytes)
 	}
 }
 

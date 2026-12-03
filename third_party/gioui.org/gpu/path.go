@@ -96,7 +96,17 @@ type fboSet struct {
 type FBO struct {
 	size image.Point
 	tex  driver.Texture
+	// small counts consecutive frames that needed less than half of
+	// size; peak is the largest size needed during those frames.
+	small int
+	peak  image.Point
 }
+
+// fboShrinkFrames is how many frames in a row an FBO must be at least
+// twice as large as needed before it is replaced by a smaller one. Without
+// shrinking, one busy frame (many large paths) would keep its atlas
+// textures, up to 8192×8192 each, for as long as the window lives.
+const fboShrinkFrames = 60
 
 type pathData struct {
 	ncurves int
@@ -260,9 +270,19 @@ func (s *fboSet) resize(ctx driver.Device, format driver.TextureFormat, sizes []
 		// Resizing or recreating FBOs can introduce rendering stalls.
 		// Avoid if the space waste is not too high.
 		resize := sz.X > f.size.X || sz.Y > f.size.Y
-		waste := float32(sz.X*sz.Y) / float32(f.size.X*f.size.Y)
-		resize = resize || waste > 1.2
+		if !resize && sz.X*sz.Y*2 < f.size.X*f.size.Y {
+			// Much larger than needed: shrink once that has lasted, to
+			// the largest size needed meanwhile so it doesn't regrow at once.
+			f.small++
+			f.peak = image.Pt(max(f.peak.X, sz.X), max(f.peak.Y, sz.Y))
+			if f.small >= fboShrinkFrames {
+				sz, resize = f.peak, true
+			}
+		} else {
+			f.small, f.peak = 0, image.Point{}
+		}
 		if resize {
+			f.small, f.peak = 0, image.Point{}
 			if f.tex != nil {
 				f.tex.Release()
 			}
@@ -322,6 +342,8 @@ func buildPath(ctx driver.Device, p []byte) pathData {
 	if err != nil {
 		panic(err)
 	}
+	livePaths.Add(1)
+	livePathBytes.Add(int64(len(p) / vertStride * vertStride))
 	return pathData{
 		ncurves: len(p) / vertStride,
 		data:    buf,
@@ -329,6 +351,8 @@ func buildPath(ctx driver.Device, p []byte) pathData {
 }
 
 func (p pathData) release() {
+	livePaths.Add(-1)
+	livePathBytes.Add(-int64(p.ncurves * vertStride))
 	p.data.Release()
 }
 
