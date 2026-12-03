@@ -73,8 +73,10 @@ type homeState struct {
 	avatarBtn, avatarAway                       widget.Clickable // the profile picture, and outside its menu
 	avatarMenu                                  bool
 	avChange, avRemove, avStats                 widget.Clickable
-	sum                                         stats.Summary // for the greeting, read every few seconds
-	news                                        stats.News    // new in Analytics since it was last opened
+	avSignIn, avSwitch, avSignOut, avCancel     widget.Clickable // the account
+	avBoard, boardBtn                           widget.Clickable // Leaderboard (menu, Home's header)
+	sum                                         stats.Summary    // for the greeting, read every few seconds
+	news                                        stats.News       // new in Analytics since it was last opened
 	chipNews                                    widget.Clickable
 	badges                                      int
 	sumAt                                       time.Time
@@ -87,7 +89,7 @@ func (a *App) goHome() {
 	if a.doc.Dirty && !isEmpty(a.doc) {
 		a.saveNow(a.savePath())
 	}
-	a.home, a.statsUI.on = true, false
+	a.home, a.statsUI.on, a.boardUI.on = true, false, false
 	a.dropFind()
 	a.showMenu, a.showStyle, a.showSetup = false, false, false
 	a.scanNotes()
@@ -269,6 +271,7 @@ func (a *App) homeClicks(gtx C) {
 		h.avatarMenu = false
 		a.openStats()
 	}
+	a.accountClicks(gtx)
 	if h.newBtn.Clicked(gtx) {
 		a.setDocument(newFromDefaults(a.cfg), "")
 		stats.Count("notebook.new")

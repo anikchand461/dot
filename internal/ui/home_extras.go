@@ -184,7 +184,7 @@ func (a *App) homeAvatar(gtx C, lv levelState) D {
 	h.avatarAway.Layout(gtx, func(gtx C) D { return D{Size: big.Max} })
 	area.Pop()
 	lg := gtx
-	lg.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(240), gtx.Dp(300))}
+	lg.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(280), gtx.Dp(420))}
 	list := recordWidget(lg, func(gtx C) D {
 		return layout.UniformInset(4).Layout(gtx, func(gtx C) D {
 			gtx.Constraints.Min.X = gtx.Dp(200)
@@ -196,6 +196,14 @@ func (a *App) homeAvatar(gtx C, lv levelState) D {
 				ch = append(ch, item(&h.avRemove, gDelete, "Remove picture"))
 			}
 			ch = append(ch, item(&h.avStats, gAnalytics, "Level and badges"))
+			ch = append(ch, layout.Rigid(func(gtx C) D { // a line between picture and account
+				return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+					sz := image.Pt(gtx.Constraints.Min.X, max(1, gtx.Dp(1)))
+					paint.FillShape(gtx.Ops, cBorder, clip.Rect{Max: sz}.Op())
+					return D{Size: sz}
+				})
+			}))
+			ch = append(ch, a.accountItems(item)...)
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
 		})
 	})

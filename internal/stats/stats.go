@@ -70,6 +70,8 @@ var rec = struct {
 	opened   bool
 	main     string // file paths; "" if there's nowhere to keep it
 	backup   string
+	dir      string    // the notebook folder, where the backup goes
+	account  string    // the signed-in account's id; "" for no one (the guest)
 	last     time.Time // the last action
 	carry    float64   // part-second of use not yet added
 	dirty    bool
@@ -91,19 +93,31 @@ func day(t time.Time) string { return t.Format("2006-01-02") }
 
 // Open loads the stats (once per run) and starts saving them in the
 // background. backupDir is the notebook folder.
-func Open(backupDir string) {
+func Open(backupDir string) { OpenAs(backupDir, "") }
+
+// OpenAs is Open for an account: each signed-in account has stats of
+// its own ("" is the guest's, used when no one is signed in).
+func OpenAs(backupDir, account string) {
 	rec.Lock()
 	defer rec.Unlock()
 	if rec.opened {
-		rec.backup = backupPath(backupDir)
+		rec.dir = backupDir
+		rec.backup = backupPath(backupDir, rec.account)
 		return
 	}
 	rec.opened = true
-	if dir, err := os.UserConfigDir(); err == nil {
-		rec.main = filepath.Join(dir, "dot", mainName)
-	}
-	rec.backup = backupPath(backupDir)
+	rec.dir, rec.account = backupDir, account
+	rec.stopSave = make(chan struct{})
+	load()
+	go saver(rec.stopSave)
+}
+
+// load reads the current account's copies, merged. Callers hold rec.
+func load() {
+	rec.main = mainPath(rec.account)
+	rec.backup = backupPath(rec.dir, rec.account)
 	rec.d = fresh(time.Now())
+	rec.last, rec.carry, rec.earned, rec.levelUps = time.Time{}, 0, nil, nil
 	found := false
 	for _, p := range []string{rec.main, rec.backup} {
 		if d, ok := read(p); ok {
@@ -115,22 +129,51 @@ func Open(backupDir string) {
 		}
 	}
 	rec.dirty = found // write both copies back, so each has everything
-	rec.stopSave = make(chan struct{})
-	go saver(rec.stopSave)
 }
 
-func backupPath(dir string) string {
+// mainPath is where an account's main copy lives: stats.json for the
+// guest, stats-<account>.json for a signed-in account.
+func mainPath(account string) string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "dot", fileName(mainName, account))
+}
+
+func backupPath(dir, account string) string {
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, backupName)
+	return filepath.Join(dir, fileName(backupName, account))
+}
+
+// fileName puts the account in a stats file's name: "stats-<id>.json".
+func fileName(name, account string) string {
+	if account == "" {
+		return name
+	}
+	ext := filepath.Ext(name)
+	return name[:len(name)-len(ext)] + "-" + safeID(account) + ext
+}
+
+// safeID keeps an account id to letters, digits and dashes.
+func safeID(id string) string {
+	b := []byte(id)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+			b[i] = '_'
+		}
+	}
+	return string(b)
 }
 
 // SetBackupDir moves the backup copy to a new notebook folder.
 func SetBackupDir(dir string) {
 	rec.Lock()
 	defer rec.Unlock()
-	if p := backupPath(dir); p != rec.backup {
+	rec.dir = dir
+	if p := backupPath(dir, rec.account); p != rec.backup {
 		rec.backup, rec.dirty = p, true
 	}
 }
@@ -147,6 +190,12 @@ func read(path string) (Data, bool) {
 	if json.Unmarshal(b, &d) != nil || d.Since == "" {
 		return Data{}, false
 	}
+	d.init()
+	return d, true
+}
+
+// init makes d's maps, so it can be added to.
+func (d *Data) init() {
 	if d.Days == nil {
 		d.Days = map[string]int64{}
 	}
@@ -159,14 +208,13 @@ func read(path string) (Data, bool) {
 	if d.Badges == nil {
 		d.Badges = map[string]string{}
 	}
-	return d, true
 }
 
 // merge folds b into a: the copies share a history, so for each number
 // the larger is the more complete, and the earliest date is the truth.
 func merge(a *Data, b Data) {
 	a.Version = max(a.Version, b.Version)
-	if b.Since < a.Since {
+	if b.Since != "" && b.Since < a.Since {
 		a.Since = b.Since
 	}
 	for k, v := range b.Days {
@@ -205,6 +253,11 @@ func saver(stop chan struct{}) {
 func Flush() {
 	files.Lock()
 	defer files.Unlock()
+	flush()
+}
+
+// flush is Flush for callers holding files.
+func flush() {
 	rec.Lock()
 	if !rec.opened || !rec.dirty {
 		rec.Unlock()

@@ -147,6 +147,11 @@ func (a *App) homeBrandRow(gtx C) D {
 			})
 		}),
 		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
+				return a.flatButton(gtx, &h.boardBtn, gTrophy, "Leaderboard", false)
+			})
+		}),
+		layout.Rigid(func(gtx C) D {
 			return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false)
 		}),
 	)

@@ -1,0 +1,282 @@
+package account
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"dot/internal/stats"
+)
+
+// Keeping the account's dashboard data in step with the server, cheaply:
+// there is no polling. A sync runs when dot starts, when the Leaderboard
+// is opened or refreshed, every 10 minutes only if the stats changed,
+// and once on quit. Offline, tries back off (1, 2, 4 … 30 minutes); the
+// next one simply succeeds when the network is back.
+
+const (
+	syncEvery  = 10 * time.Minute
+	maxBackoff = 30 * time.Minute
+)
+
+var syncer struct {
+	sync.Mutex
+	started  bool
+	kick     chan struct{}
+	sent     [32]byte // hash of the stats last in step with the server
+	fails    int
+	lastOK   time.Time
+	lastErr  error
+	inFlight sync.Mutex // one exchange with the server at a time
+}
+
+// OnSignedOut, if set, is called (on any goroutine) when the server no
+// longer accepts the sign-in and dot has gone back to the guest.
+var OnSignedOut func()
+
+// Start begins background syncing (once per run).
+func Start() {
+	syncer.Lock()
+	defer syncer.Unlock()
+	if syncer.started {
+		return
+	}
+	syncer.started = true
+	syncer.kick = make(chan struct{}, 1)
+	go syncLoop()
+	if _, ok := Current(); ok {
+		go func() { time.Sleep(3 * time.Second); SyncNow() }() // after the window is up
+	}
+}
+
+// SyncNow asks for a sync (sending and fetching) soon, without waiting.
+func SyncNow() {
+	syncer.Lock()
+	k := syncer.kick
+	syncer.Unlock()
+	if k == nil {
+		return
+	}
+	select {
+	case k <- struct{}{}:
+	default: // one is already due
+	}
+}
+
+// resetSync forgets what was last sent, after the account changes.
+func resetSync() {
+	syncer.Lock()
+	syncer.sent, syncer.fails, syncer.lastOK, syncer.lastErr = [32]byte{}, 0, time.Time{}, nil
+	syncer.Unlock()
+	boards.Lock()
+	boards.m, boards.loaded = nil, true
+	boards.Unlock()
+	os.Remove(boardsPath())
+}
+
+// Status is when the stats were last in step with the server, and the
+// last failure since then (nil if none).
+func Status() (lastOK time.Time, err error) {
+	syncer.Lock()
+	defer syncer.Unlock()
+	return syncer.lastOK, syncer.lastErr
+}
+
+func syncLoop() {
+	t := time.NewTimer(syncEvery)
+	for {
+		force := false
+		select {
+		case <-syncer.kick:
+			force = true
+			if !t.Stop() {
+				select {
+				case <-t.C:
+				default:
+				}
+			}
+		case <-t.C:
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		err := syncOnce(ctx, force)
+		cancel()
+		wait := syncEvery
+		syncer.Lock()
+		if err != nil && !errors.Is(err, ErrSignedOut) {
+			syncer.fails++
+			wait = min(maxBackoff, time.Minute<<min(syncer.fails-1, 5))
+		} else {
+			syncer.fails = 0
+		}
+		syncer.Unlock()
+		t.Reset(wait)
+	}
+}
+
+// syncOnce sends the stats if they changed since the last sync (or
+// always, if force) and merges the server's copy back in, so progress
+// made on another computer comes down too.
+func syncOnce(ctx context.Context, force bool) error {
+	syncer.inFlight.Lock()
+	defer syncer.inFlight.Unlock()
+	s, ok := Current()
+	if !ok || stats.Account() != s.User.ID {
+		return nil
+	}
+	d := stats.Snapshot()
+	h := hashStats(d)
+	syncer.Lock()
+	same := h == syncer.sent
+	syncer.Unlock()
+	if same && !force {
+		return nil
+	}
+	level, _, _, xp := stats.Level(d, time.Now())
+	merged, err := putStats(ctx, s.Token, d, xp, level)
+	if errors.Is(err, ErrSignedOut) {
+		signedOutByServer(s)
+		return err
+	}
+	syncer.Lock()
+	defer syncer.Unlock()
+	if err != nil {
+		syncer.lastErr = err
+		return err
+	}
+	if stats.Account() == s.User.ID { // still the same account
+		stats.MergeIn(merged)
+		syncer.sent = hashStats(stats.Snapshot())
+	}
+	syncer.lastOK, syncer.lastErr = time.Now(), nil
+	return nil
+}
+
+// FinalSync sends any unsent stats before dot quits, waiting at most
+// timeout (so quitting offline isn't held up).
+func FinalSync(timeout time.Duration) {
+	if _, ok := Current(); !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	syncOnce(ctx, false)
+}
+
+// signedOutByServer goes back to the guest when the server has ended
+// the sign-in (it expired, or the account was deleted).
+func signedOutByServer(s Session) {
+	if now, ok := Current(); !ok || now.Token != s.Token {
+		return // already changed
+	}
+	setSession(Session{})
+	stats.UseAccount("")
+	resetSync()
+	if OnSignedOut != nil {
+		OnSignedOut()
+	}
+}
+
+func hashStats(d stats.Data) [32]byte {
+	b, _ := json.Marshal(d) // map keys come out sorted
+	return sha256.Sum256(b)
+}
+
+// ---- the leaderboard ----
+
+// The last fetched boards are kept in memory and on disk, so the page
+// opens at once (offline too) while a fresh one is fetched.
+type savedBoard struct {
+	Board   Board     `json:"board"`
+	ETag    string    `json:"etag"`
+	At      time.Time `json:"at"`
+	Account string    `json:"account"`
+}
+
+var boards struct {
+	sync.Mutex
+	m      map[string]savedBoard
+	loaded bool
+}
+
+func boardsPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "dot", "leaderboard.json")
+}
+
+// SavedBoard is the last fetched leaderboard for period ("all" or
+// "week") and when it was fetched; ok false if there's none for the
+// signed-in account.
+func SavedBoard(period string) (b Board, at time.Time, ok bool) {
+	s, in := Current()
+	boards.Lock()
+	defer boards.Unlock()
+	if !boards.loaded {
+		boards.loaded = true
+		if raw, err := os.ReadFile(boardsPath()); err == nil {
+			json.Unmarshal(raw, &boards.m)
+		}
+	}
+	sb, found := boards.m[period]
+	if !in || !found || sb.Account != s.User.ID {
+		return Board{}, time.Time{}, false
+	}
+	return sb.Board, sb.At, true
+}
+
+// FetchBoard sends the latest stats (so the user's own rank is current)
+// and fetches the leaderboard for period. Unchanged since the last
+// fetch, the server answers with a bare "not modified".
+func FetchBoard(ctx context.Context, period string) (Board, error) {
+	s, ok := Current()
+	if !ok {
+		return Board{}, ErrSignedOut
+	}
+	if err := syncOnce(ctx, false); errors.Is(err, ErrSignedOut) {
+		return Board{}, err
+	}
+	SavedBoard(period) // loads the saved ones
+	boards.Lock()
+	prev := boards.m[period]
+	boards.Unlock()
+	etag := ""
+	if prev.Account == s.User.ID {
+		etag = prev.ETag
+	}
+	var b Board
+	newTag, notModified, err := call(ctx, http.MethodGet, "/leaderboard?period="+url.QueryEscape(period), s.Token, nil, &b, etag)
+	if errors.Is(err, ErrSignedOut) {
+		signedOutByServer(s)
+		return Board{}, err
+	}
+	if err != nil {
+		return Board{}, err
+	}
+	if notModified {
+		b = prev.Board
+	}
+	if now, ok := Current(); !ok || now.User.ID != s.User.ID {
+		return Board{}, errors.New("the account changed")
+	}
+	boards.Lock()
+	if boards.m == nil {
+		boards.m = map[string]savedBoard{}
+	}
+	boards.m[period] = savedBoard{Board: b, ETag: newTag, At: time.Now(), Account: s.User.ID}
+	raw, _ := json.Marshal(boards.m)
+	boards.Unlock()
+	if p := boardsPath(); p != "" {
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, raw, 0o600)
+	}
+	return b, nil
+}

@@ -4,6 +4,7 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"image"
@@ -34,6 +35,7 @@ import (
 	"gioui.org/widget/material"
 	"gioui.org/x/explorer"
 
+	"dot/internal/account"
 	"dot/internal/canvas"
 	"dot/internal/clipboard"
 	"dot/internal/document"
@@ -390,6 +392,7 @@ type App struct {
 	watchOnce    sync.Once
 	homeShown    bool // Home / Analytics were showing last frame: free them on leaving
 	statsShown   bool
+	boardShown   bool
 	copyMark     int64 // system clipboard change count when ink was last copied
 
 	showPages, showSetup, showMenu, showStyle, showHelp bool
@@ -398,8 +401,10 @@ type App struct {
 	home                                                bool // the Home page (all notebooks) is showing
 	homeUI                                              homeState
 	statsUI                                             statsState
-	pops                                                []stats.Badge // badges sliding in, oldest first
-	useTag                                              struct{}      // sees every click in the window (see watchUse)
+	boardUI                                             boardState         // the Leaderboard page
+	signCancel                                          context.CancelFunc // set while waiting for a Google sign-in
+	pops                                                []stats.Badge      // badges sliding in, oldest first
+	useTag                                              struct{}           // sees every click in the window (see watchUse)
 	levelUI                                             levelState
 	recapCheck                                          time.Time // when due recaps were last looked for
 	popAt                                               time.Time // when the first of pops came in
@@ -524,7 +529,19 @@ func Run(w *app.Window, path string, opts Options) error {
 	th.Palette = material.Palette{Fg: cText, Bg: cSurface, ContrastBg: cAccent, ContrastFg: cWhite}
 	a := newApp(w, th, explorer.NewExplorer(w), input.NewProvider(), opts)
 	in := a.in
-	stats.Open(a.cfg.Dir()) // once per run; the backup goes in the notebook folder
+	// Once per run; the backup goes in the notebook folder. A signed-in
+	// account has stats of its own.
+	signedIn, _ := account.Current()
+	stats.OpenAs(a.cfg.Dir(), signedIn.User.ID)
+	account.Start() // background sync, only when signed in
+	account.OnSignedOut = func() {
+		a.async(func() func() {
+			return func() {
+				a.accountChanged()
+				a.notify("Signed out: please sign in again")
+			}
+		})
+	}
 	applyTheme(a.cfg.Theme == "light", th)
 
 	if path != "" {
@@ -556,6 +573,7 @@ func Run(w *app.Window, path string, opts Options) error {
 		case app.DestroyEvent:
 			settings.Save(a.collectSettings())
 			stats.Flush()
+			account.FinalSync(3 * time.Second) // send the last stats, if online
 			return e.Err
 		case app.ViewEvent:
 			in.Attach(e)
@@ -1367,6 +1385,17 @@ func (a *App) layout(gtx C) {
 	a.maybeCheckUpdate(gtx)
 	defer a.badgePopup(gtx)
 	defer a.watchUse(gtx)
+	if a.home && a.boardUI.on {
+		a.boardClicks(gtx)
+		a.handleClicks(gtx) // menu items, toasts
+		a.updateTitle()
+		a.boardView(gtx)
+		if gtx.Now.Before(a.toastUntil) {
+			at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
+			gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
+		}
+		return
+	}
 	if a.home && a.statsUI.on {
 		a.statsClicks(gtx)
 		a.handleClicks(gtx) // menu items, toasts
@@ -1617,6 +1646,8 @@ func (a *App) handleKeys(gtx C) {
 				a.openShortcuts()
 			case e.Name == key.NameEscape && a.homeUI.avatarMenu:
 				a.homeUI.avatarMenu = false
+			case e.Name == key.NameEscape && a.boardUI.on:
+				a.boardUI.on = false
 			case e.Name == key.NameEscape && a.statsUI.on:
 				a.closeStatsLayer()
 			case e.Name == key.NameEscape && a.homeUI.confirmDelete != nil:
@@ -1819,13 +1850,22 @@ func (a *App) pageChanges() {
 	if !a.home && a.statsUI.on { // left Analytics for a notebook directly
 		a.statsUI.on = false
 	}
-	a.onHome.Store(a.home && !a.statsUI.on) // the folder watch looks only then
+	if !a.home && a.boardUI.on {
+		a.boardUI.on = false
+	}
+	a.onHome.Store(a.home && !a.statsUI.on && !a.boardUI.on) // the folder watch looks only then
 	if a.home != a.homeShown {
 		a.homeShown = a.home
 		if a.home && a.homeUI.notes == nil && a.homeUI.sig == 0 {
 			a.scanNotes()
 		} else if !a.home {
 			a.dropHome() // into a notebook
+		}
+	}
+	if a.boardUI.on != a.boardShown {
+		a.boardShown = a.boardUI.on
+		if !a.boardUI.on {
+			a.boardUI.board, a.boardUI.have = account.Board{}, false // freed; reloaded from the saved copy
 		}
 	}
 	if a.statsUI.on != a.statsShown {
