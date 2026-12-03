@@ -24,7 +24,7 @@ const (
 	bindGap   = 4  // pt between a stuck end and the shape's outline
 	bindReach = 10 // screen px outside a shape that still snaps to it
 	sproutGap = 56 // pt between a shape and one sprouted from it
-	sproutOff = 20 // screen px from the selection box to a side handle
+	sproutOff = 30 // screen px from the selection box to a side handle
 )
 
 // connState is a connector being dragged out of a shape's side handle.

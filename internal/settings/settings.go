@@ -35,6 +35,7 @@ type Settings struct {
 	ShowPages     bool
 	// Sketch draws new shapes with a hand-drawn look.
 	Sketch       bool
+	ShapeCorner  float32 // corner roundness for new shapes, 0–1
 	Recent       []string
 	RecentColors [][4]uint8
 	DefaultPage  PageTemplate

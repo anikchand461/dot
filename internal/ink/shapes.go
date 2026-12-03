@@ -364,3 +364,96 @@ func ShapeByName(name string) Shape {
 	}
 	return NoShape
 }
+
+// Polygonal reports whether a shape has corners that can be rounded.
+func (k Shape) Polygonal() bool {
+	switch k {
+	case Rect, RoundRect, Triangle, Diamond, Pentagon, Hexagon, Star, Polygon:
+		return true
+	}
+	return false
+}
+
+// Vertices is the corners of a polygonal shape dragged from a to b (the
+// outline without its closing point); nil for other shapes.
+func Vertices(kind Shape, a, b f32.Point) []f32.Point {
+	if !kind.Polygonal() || kind == Polygon {
+		return nil
+	}
+	if kind == RoundRect {
+		kind = Rect
+	}
+	pts := Build(kind, a, b)
+	return append([]f32.Point(nil), pts[:len(pts)-1]...)
+}
+
+// corner is the geometry of rounding vertex i of polygon v: the unit
+// directions to its neighbours, the angle between them, and the
+// shorter neighbouring edge.
+func corner(v []f32.Point, i int) (u1, u2 f32.Point, ang, edge float32, ok bool) {
+	n := len(v)
+	p, a, b := v[i], v[(i+n-1)%n], v[(i+1)%n]
+	la, lb := hypot(a.Sub(p)), hypot(b.Sub(p))
+	if la < 1e-4 || lb < 1e-4 {
+		return u1, u2, 0, 0, false
+	}
+	u1, u2 = a.Sub(p).Div(la), b.Sub(p).Div(lb)
+	cos := max(-1, min(1, u1.X*u2.X+u1.Y*u2.Y))
+	ang = float32(math.Acos(float64(cos)))
+	if ang < 1e-3 || ang > math.Pi-1e-3 { // a spike or a straight run: nothing to round
+		return u1, u2, ang, 0, false
+	}
+	return u1, u2, ang, min(la, lb), true
+}
+
+// MaxCorner is the largest corner radius polygon v takes before its
+// roundings meet along the shortest edges.
+func MaxCorner(v []f32.Point) float32 {
+	best := float32(math.MaxFloat32)
+	for i := range v {
+		if _, _, ang, edge, ok := corner(v, i); ok {
+			best = min(best, edge/2*float32(math.Tan(float64(ang)/2)))
+		}
+	}
+	if best == math.MaxFloat32 {
+		return 0
+	}
+	return best
+}
+
+// RoundPoly is the closed outline of polygon v with each corner rounded
+// to radius r (less where the edges are too short for it); r = 0 keeps
+// sharp corners. Inward corners (a star's) round the other way.
+func RoundPoly(v []f32.Point, r float32) []f32.Point {
+	if len(v) < 3 {
+		return append([]f32.Point(nil), v...)
+	}
+	var out []f32.Point
+	for i, p := range v {
+		u1, u2, ang, edge, ok := corner(v, i)
+		if !ok || r < 0.05 {
+			out = append(out, p)
+			continue
+		}
+		half := float64(ang) / 2
+		rr := r
+		t := rr / float32(math.Tan(half)) // from the corner to where the arc starts
+		if t > edge/2 {
+			t = edge / 2
+			rr = t * float32(math.Tan(half))
+		}
+		t1, t2 := p.Add(u1.Mul(t)), p.Add(u2.Mul(t))
+		bis := u1.Add(u2)
+		bis = bis.Div(hypot(bis))
+		c := p.Add(bis.Mul(rr / float32(math.Sin(half))))
+		a1 := math.Atan2(float64(t1.Y-c.Y), float64(t1.X-c.X))
+		a2 := math.Atan2(float64(t2.Y-c.Y), float64(t2.X-c.X))
+		sweep := math.Remainder(a2-a1, 2*math.Pi)
+		steps := max(2, int(math.Ceil(math.Abs(sweep)/(math.Pi/16))))
+		for k := 0; k <= steps; k++ {
+			a := a1 + sweep*float64(k)/float64(steps)
+			out = append(out, c.Add(f32.Pt(rr*float32(math.Cos(a)), rr*float32(math.Sin(a)))))
+		}
+	}
+	return append(out, out[0])
+}

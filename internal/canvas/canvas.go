@@ -197,6 +197,7 @@ type Canvas struct {
 	gesture  gesture
 	gPage    *document.Page
 	gStart   f32.Point // page pt
+	stretchY bool      // a side-handle drag stretches the height (else the width)
 	gLast    f32.Point // page pt
 	panLast  f32.Point // screen px
 	hover    f32.Point // screen px
@@ -228,6 +229,8 @@ type Canvas struct {
 	restyle *restyleState
 	// Sketch draws new shapes hand-drawn.
 	Sketch bool
+	// ShapeCorner rounds new shapes' corners: 0 sharp, 1 as round as they go.
+	ShapeCorner float32
 	// hot: shapes a connector being drawn will stick to (start, end).
 	hot [2]*document.Stroke
 
@@ -298,6 +301,7 @@ const (
 	gLasso
 	gMove
 	gScale
+	gStretch
 	gConnect
 	gRotate
 )
@@ -820,6 +824,26 @@ func (c *Canvas) cursor() pointer.Cursor {
 		return pointer.CursorText
 	case c.Tool == Fill:
 		return pointer.CursorPointer
+	case c.Tool == Shape && c.sel != nil && c.hovering:
+		if c.rotHandleAt(c.hover) {
+			return pointer.CursorGrab
+		}
+		if _, ok := c.bendHandleAt(c.hover); ok {
+			return pointer.CursorPointer
+		}
+		if i, ok := c.handleAt(c.hover); ok {
+			if i%2 == 1 {
+				return pointer.CursorNorthEastResize
+			}
+			return pointer.CursorNorthWestResize
+		}
+		if i, ok := c.edgeHandleAt(c.hover); ok {
+			if i%2 == 0 {
+				return pointer.CursorRowResize
+			}
+			return pointer.CursorColResize
+		}
+		return pointer.CursorCrosshair
 	case c.Tool == Select:
 		if c.hovering && c.rotHandleAt(c.hover) {
 			return pointer.CursorGrab
@@ -828,8 +852,17 @@ func (c *Canvas) cursor() pointer.Cursor {
 			return pointer.CursorPointer
 		}
 		if c.sel != nil && c.hovering {
-			if _, ok := c.handleAt(c.hover); ok {
+			if i, ok := c.handleAt(c.hover); ok {
+				if i%2 == 1 { // top-right, bottom-left
+					return pointer.CursorNorthEastResize
+				}
 				return pointer.CursorNorthWestResize
+			}
+			if i, ok := c.edgeHandleAt(c.hover); ok {
+				if i%2 == 0 {
+					return pointer.CursorRowResize
+				}
+				return pointer.CursorColResize
 			}
 			if image.Pt(int(c.hover.X), int(c.hover.Y)).In(c.selScreenRect()) {
 				return pointer.CursorAllScroll

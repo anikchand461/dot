@@ -57,9 +57,13 @@ type Stroke struct {
 	Locked bool
 	// Link makes the stroke clickable: a web address, or "page:<id>".
 	Link string
-	// Corner is a rectangle's corner radius in pt (Shape "Rectangle").
+	// Corner is a rectangle's corner radius in pt (Shape "Rectangle"),
+	// or a polygon's (Verts).
 	Corner float32
-	Extra  []xml.Attr // unknown attributes (capStyle, ts, fn, ...) kept for round-trip
+	// Verts are a polygon shape's corners (triangle, star, a turned box...);
+	// Points is the outline through them with corners rounded by Corner.
+	Verts []f32.Point
+	Extra []xml.Attr // unknown attributes (capStyle, ts, fn, ...) kept for round-trip
 
 	boundsOK bool
 	bounds   Rect
@@ -110,6 +114,9 @@ func (s *Stroke) Clone() *Stroke {
 	}
 	c.Extra = append([]xml.Attr(nil), s.Extra...)
 	c.Ctrl = append([]f32.Point(nil), s.Ctrl...)
+	if s.Verts != nil {
+		c.Verts = append([]f32.Point(nil), s.Verts...)
+	}
 	return &c
 }
 

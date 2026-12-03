@@ -59,7 +59,9 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 			}
 		}
 	}
-	if c.Tool == Select && c.sel != nil {
+	// A shape just drawn stays selected with the Shape tool, its handles
+	// working, until the next one is started.
+	if (c.Tool == Select || c.Tool == Shape) && c.sel != nil {
 		if i, ok := c.bendHandleAt(e.Position); ok {
 			c.startBend(i)
 			return
@@ -84,7 +86,19 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 			c.gesture, c.gPage = gScale, c.sel.page
 			return
 		}
-		if image.Pt(int(e.Position.X), int(e.Position.Y)).In(c.selScreenRect()) {
+		if side, ok := c.edgeHandleAt(e.Position); ok {
+			// A side handle stretches one way only: the opposite side stays
+			// put (measured along the lines' middles, so it doesn't creep).
+			b, _ := c.SelectionBox()
+			mid := b.Min.Add(b.Max).Mul(0.5)
+			ends := [4]f32.Point{{X: mid.X, Y: b.Min.Y}, {X: b.Max.X, Y: mid.Y}, {X: mid.X, Y: b.Max.Y}, {X: b.Min.X, Y: mid.Y}}
+			c.lift()
+			c.sel.anchor, c.gStart = ends[(side+2)%4], ends[side]
+			c.stretchY = side%2 == 0
+			c.gesture, c.gPage = gStretch, c.sel.page
+			return
+		}
+		if c.Tool == Select && image.Pt(int(e.Position.X), int(e.Position.Y)).In(c.selScreenRect()) {
 			c.lift()
 			c.gesture, c.gPage, c.gStart = gMove, c.sel.page, c.local(c.sel.page, e.Position)
 			return
@@ -125,6 +139,7 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 		c.live, c.snapped = s, false
 		c.lastMove, c.moveAt = gtx.Now, e.Position
 	case Shape:
+		c.ClearSelection() // the shape drawn before lets go
 		c.gesture = gShape
 		c.live = &document.Stroke{Tool: document.ToolPen, Color: c.PenColor, Width: c.PenWidth,
 			Style: c.LineStyle, Points: ink.Build(c.ShapeKind, pt, pt), Sketch: c.Sketch}
@@ -194,7 +209,7 @@ func (c *Canvas) drag(gtx layout.Context, e pointer.Event) {
 			c.hot[1] = c.snapTarget(c.gPage, pt, c.hot[0])
 			aim(c.live, c.hot[0], c.hot[1])
 		} else {
-			c.live.Points = ink.Build(c.ShapeKind, c.gStart, pt)
+			c.shapeOutline(c.live, c.ShapeKind, c.gStart, pt)
 		}
 	case gBend:
 		c.dragBend(pt)
@@ -225,8 +240,25 @@ func (c *Canvas) drag(gtx layout.Context, e pointer.Event) {
 	case gScale:
 		h := c.gStart.Sub(c.sel.anchor)
 		v := pt.Sub(c.sel.anchor)
-		if l2 := h.X*h.X + h.Y*h.Y; l2 > 0 {
+		if e.Modifiers.Contain(key.ModShift) { // Shift: width and height each follow the pointer
+			c.sel.scale = 1
+			if h.X != 0 {
+				c.sel.sx = stretchFactor(v.X / h.X)
+			}
+			if h.Y != 0 {
+				c.sel.sy = stretchFactor(v.Y / h.Y)
+			}
+		} else if l2 := h.X*h.X + h.Y*h.Y; l2 > 0 {
+			c.sel.sx, c.sel.sy = 1, 1
 			c.sel.scale = max(0.05, min(20, (v.X*h.X+v.Y*h.Y)/l2))
+		}
+	case gStretch:
+		h := c.gStart.Sub(c.sel.anchor)
+		v := pt.Sub(c.sel.anchor)
+		if c.stretchY && h.Y != 0 {
+			c.sel.sy = stretchFactor(v.Y / h.Y)
+		} else if !c.stretchY && h.X != 0 {
+			c.sel.sx = stretchFactor(v.X / h.X)
 		}
 	}
 	c.gLast = pt
@@ -262,19 +294,12 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 			stats.Count("pen." + ink.StyleNames[c.PenStyle])
 		}
 	case gShape:
-		if c.ShapeKind == ink.Rect || c.ShapeKind == ink.RoundRect { // a box: its corners can be rounded later
-			c.live.Shape = "Rectangle"
-			if lo, hi, ok := rectBox(c.live); ok && c.ShapeKind == ink.RoundRect {
-				c.live.Corner = min(hi.X-lo.X, hi.Y-lo.Y) * 0.18
-			}
-		}
 		if d := c.gLast.Sub(c.gStart); d.X*d.X+d.Y*d.Y > 1 {
 			c.History.Do(c.Doc, &document.AddItem{Page: c.gPage, Layer: c.gPage.TopLayer(), Item: c.live})
 			c.appendItem(c.gPage, c.live)
 			stats.Count("shape")
-			if c.live.Ctrl != nil { // select it so it can be bent right away
-				c.sel = newSelection(c.gPage, []selItem{{c.gPage.TopLayer(), c.live}})
-			}
+			// Select it, so it can be resized, bent or restyled right away.
+			c.sel = newSelection(c.gPage, []selItem{{c.gPage.TopLayer(), c.live}})
 		}
 	case gBend:
 		c.finishBend()
@@ -293,7 +318,7 @@ func (c *Canvas) release(gtx layout.Context, e pointer.Event) {
 		if c.sel != nil {
 			stats.Count("lasso")
 		}
-	case gMove, gScale, gRotate:
+	case gMove, gScale, gStretch, gRotate:
 		c.bake()
 	case gCrop:
 		c.crop.handle = -1
@@ -468,14 +493,34 @@ type selection struct {
 	// is the pointer's angle when the turn began.
 	rot, rotFrom float32
 	pivot        f32.Point
+	// sx, sy stretch the width and height on their own (about anchor);
+	// unlike scale they leave line thickness alone. 0 means 1.
+	sx, sy float32
 }
+
+// stretch is the selection's live width and height factors.
+func (s *selection) stretch() (float32, float32) {
+	sx, sy := s.sx, s.sy
+	if sx == 0 {
+		sx = 1
+	}
+	if sy == 0 {
+		sy = 1
+	}
+	return sx, sy
+}
+
+// stretchFactor keeps a dragged stretch from collapsing or turning
+// inside out.
+func stretchFactor(f float32) float32 { return max(0.02, min(50, f)) }
 
 func (s *selection) transform() (f32.Affine2D, float32) {
 	sc := s.scale
 	if sc == 0 {
 		sc = 1
 	}
-	return f32.AffineId().Scale(s.anchor, f32.Pt(sc, sc)).Rotate(s.pivot, s.rot).Offset(s.move), sc
+	sx, sy := s.stretch()
+	return f32.AffineId().Scale(s.anchor, f32.Pt(sc*sx, sc*sy)).Rotate(s.pivot, s.rot).Offset(s.move), sc
 }
 
 func newSelection(page *document.Page, items []selItem) *selection {
@@ -515,7 +560,7 @@ func (c *Canvas) ClearSelection() {
 
 // SelectionRect is the selection's on-screen box, for the action bar.
 func (c *Canvas) SelectionRect() (image.Rectangle, bool) {
-	if c.sel == nil || c.gesture == gMove || c.gesture == gScale || c.gesture == gRotate {
+	if c.sel == nil || c.gesture == gMove || c.gesture == gScale || c.gesture == gStretch || c.gesture == gRotate {
 		return image.Rectangle{}, false
 	}
 	return c.selScreenRect(), true
@@ -562,6 +607,23 @@ func (c *Canvas) drawSelectionChrome(gtx layout.Context) {
 		paint.FillShape(gtx.Ops, Accent, clip.Ellipse(rect.Inset(-1)).Op(gtx.Ops))
 		paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 255}, clip.Ellipse(rect.Inset(1)).Op(gtx.Ops))
 	}
+	// Side handles: small bars along each edge, for stretching one way.
+	if hs, shown, ok := c.edgeHandles(); ok {
+		long, short := gtx.Dp(7), gtx.Dp(3)
+		for i, q := range hs {
+			if !shown[i] {
+				continue
+			}
+			hw, hh := long, short
+			if i%2 == 1 {
+				hw, hh = short, long
+			}
+			p := image.Pt(int(q.X), int(q.Y))
+			bar := image.Rect(p.X-hw, p.Y-hh, p.X+hw, p.Y+hh)
+			paint.FillShape(gtx.Ops, Accent, clip.UniformRRect(bar.Inset(-1), hh+1).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 255}, clip.UniformRRect(bar.Inset(1), max(1, hh-1)).Op(gtx.Ops))
+		}
+	}
 	// The rotate handle: a round knob on a short stalk off the bottom-right
 	// corner (clear of the selection bar, the resize corners and the +s).
 	if p, ok := c.rotHandle(); ok {
@@ -600,6 +662,38 @@ func (c *Canvas) drawSelectionChrome(gtx layout.Context) {
 			}
 		}
 	}
+}
+
+// edgeHandles: on-screen middles of the selection's top, right, bottom
+// and left edges. None on a line or arrow (it has its own handles), or
+// along an edge too short on screen to keep them clear of the corners.
+func (c *Canvas) edgeHandles() (hs [4]f32.Point, shown [4]bool, ok bool) {
+	if c.sel == nil || c.bend != nil || c.crop != nil || (c.gesture != gNone && c.gesture != gStretch) {
+		return hs, shown, false
+	}
+	if _, ok := c.bendHandles(); ok {
+		return hs, shown, false
+	}
+	r := c.selScreenRect()
+	const minEdge = 44 // px: shorter, and the handle would crowd the corners
+	mx, my := float32(r.Min.X+r.Max.X)/2, float32(r.Min.Y+r.Max.Y)/2
+	hs = [4]f32.Point{{X: mx, Y: float32(r.Min.Y)}, {X: float32(r.Max.X), Y: my}, {X: mx, Y: float32(r.Max.Y)}, {X: float32(r.Min.X), Y: my}}
+	shown = [4]bool{r.Dx() >= minEdge, r.Dy() >= minEdge, r.Dx() >= minEdge, r.Dy() >= minEdge}
+	return hs, shown, shown[0] || shown[1]
+}
+
+// edgeHandleAt is the side handle (0 top, 1 right, 2 bottom, 3 left) at p.
+func (c *Canvas) edgeHandleAt(p f32.Point) (int, bool) {
+	hs, shown, ok := c.edgeHandles()
+	if !ok {
+		return 0, false
+	}
+	for i, q := range hs {
+		if shown[i] && hypot(q.Sub(p)) < 10 {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // rotHandle is where the rotate knob sits, off the selection's bottom-right.
@@ -727,7 +821,7 @@ func (c *Canvas) lift() {
 	for _, si := range s.items {
 		c.skip[si.item] = true
 	}
-	s.lifted, s.move, s.scale, s.anchor, s.rot = true, f32.Point{}, 1, f32.Point{}, 0
+	s.lifted, s.move, s.scale, s.anchor, s.rot, s.sx, s.sy = true, f32.Point{}, 1, f32.Point{}, 0, 1, 1
 	c.findFollowers()
 	s.page.Touch()
 }
@@ -750,7 +844,7 @@ func (c *Canvas) bake() {
 	followers := s.followers
 	s.lifted, s.followers = false, nil
 	m, sc := s.transform()
-	if s.move == (f32.Point{}) && sc == 1 && s.rot == 0 {
+	if sx, sy := s.stretch(); s.move == (f32.Point{}) && sc == 1 && s.rot == 0 && sx == 1 && sy == 1 {
 		s.page.Touch()
 		return
 	}
@@ -771,11 +865,14 @@ func (c *Canvas) bake() {
 		if a, ok := si.item.(*document.Stroke); ok && a.Bind != 0 {
 			n.(*document.Stroke).Bind = s.keptBind(a, in)
 		}
+		if ns, ok := n.(*document.Stroke); ok {
+			rebox(ns) // a stretched rounded box keeps round corners
+		}
 		batch = append(batch, &document.Splice{Page: s.page, Layer: si.layer, Old: si.item, New: []document.Item{n}})
 		s.items[i].item = n
 	}
 	c.History.Do(c.Doc, batch)
-	s.move, s.scale, s.rot = f32.Point{}, 1, 0
+	s.move, s.scale, s.rot, s.sx, s.sy = f32.Point{}, 1, 0, 1, 1
 	s.recomputeBounds()
 }
 

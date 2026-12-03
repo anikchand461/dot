@@ -485,7 +485,7 @@ func (a *App) stylePanel(gtx C) D {
 				var cs []layout.Widget
 				for i, k := range ink.Gallery {
 					i, k := i, k
-					cs = append(cs, func(gtx C) D { return a.shapeTile(gtx, &a.shapeKinds[i], k) })
+					cs = append(cs, func(gtx C) D { return a.shapeTile(gtx, &a.shapeKinds[i], k, a.cv.ShapeKind == k) })
 				}
 				return flow(gtx, cs...)
 			},
@@ -493,11 +493,21 @@ func (a *App) stylePanel(gtx C) D {
 			"FILL", a.fillSection,
 			"LINE", a.lineStyleRow,
 			func(gtx C) D { return a.slider(gtx, &a.penW, "Thickness", fmt.Sprintf("%.1f pt", cv.PenWidth)) },
-			func(gtx C) D { return a.toggle(gtx, &a.sketchB, "Hand-drawn look") },
+		)
+		if cv.ShapeKind.Polygonal() {
+			add(func(gtx C) D {
+				return a.slider(gtx, &a.shapeRound, "Corner roundness", fmt.Sprintf("%.0f%%", a.shapeRound.Value*100))
+			})
+		}
+		add(func(gtx C) D { return a.toggle(gtx, &a.sketchB, "Hand-drawn look") },
 			func(gtx C) D {
-				return a.text(gtx, "Shift = perfect square/circle. Double-click a shape to type inside it. Lines and arrows: select, then drag the middle dot to bend.", cMuted, 12)
+				return a.text(gtx, "The shape you just drew stays selected: these settings change it too, and its handles resize it. Shift = perfect square/circle. Double-click a shape to type inside it. Lines and arrows: drag the middle dot to bend.", cMuted, 12)
 			},
 		)
+		if cv.HasSelection() {
+			add("SIZE & POSITION")
+			add(a.boxSection()...)
+		}
 	case canvas.Fill:
 		add("FILL COLOUR", a.fillSection,
 			func(gtx C) D {
@@ -523,7 +533,8 @@ func (a *App) stylePanel(gtx C) D {
 			},
 		)
 	case canvas.Select:
-		if st, ok := cv.SelectionStyle(); ok {
+		st, hasSel := cv.SelectionStyle()
+		if hasSel {
 			add("STYLE")
 			if st.Strokes {
 				add(func(gtx C) D {
@@ -548,6 +559,14 @@ func (a *App) stylePanel(gtx C) D {
 				}
 				return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selGroup, label, cv.SelectionGrouped()) })
 			})
+			add("SIZE & POSITION")
+			add(a.boxSection()...)
+			if st.Shapes || st.Lines {
+				add("CHANGE SHAPE", a.shapeSwap(st))
+			}
+			if st.Strokes {
+				add("LINE", a.lineStyleRow)
+			}
 		}
 		if n := cv.LockedCount(); n > 0 {
 			add("LOCKED", func(gtx C) D {
@@ -556,14 +575,18 @@ func (a *App) stylePanel(gtx C) D {
 				return a.text(gtx, "Locked things can't be selected, moved, erased or edited. Tap one to unlock just that one.", cMuted, 12)
 			})
 		}
-		add("RECOLOUR SELECTION", colors(penPalette, color.NRGBA{}),
-			"FILL SELECTED SHAPES", a.fillSection, "SELECT",
+		outline := color.NRGBA{}
+		if st.Strokes {
+			outline = st.Color
+		}
+		add("OUTLINE COLOUR", colors(penPalette, outline),
+			"FILL", a.fillSection, "SELECT",
 			func(gtx C) D {
 				how := "Draw around ink to select it, or tap one stroke."
 				if a.arrowSel {
 					how = "Click an object to select it, or drag a box around several."
 				}
-				return a.text(gtx, how+" Drag to move, corners to resize.", cMuted, 12)
+				return a.text(gtx, how+" Drag to move, corners to resize, sides to stretch.", cMuted, 12)
 			},
 			func(gtx C) D {
 				return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selectAll, "Select all on page  "+kb(kSC, "A").label(), false) })
@@ -768,8 +791,17 @@ func (a *App) selectionBar(gtx C) {
 				return a.iconBtn(gtx, &a.selLink, gLink, a.cv.SelectionLink() != "", tip("Link", actLink))
 			}),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selSticker, gStar, false, "Save as sticker") }),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selExport, gExport, false, "Export selection: PNG or SVG") }),
-			layout.Rigid(vsep))
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selExport, gExport, false, "Export selection: PNG or SVG") }))
+		st, _ := a.cv.SelectionStyle()
+		if st.Strokes {
+			// Lines and shapes: actions, then a row each for the outline,
+			// the fill, and the corners & thickness.
+			ch = append(ch, layout.Rigid(vsep), layout.Rigid(func(gtx C) D {
+				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.boxUI.barMore, "More…", false) })
+			}))
+			return a.shapeBar(gtx, st, ch)
+		}
+		ch = append(ch, layout.Rigid(vsep))
 		for i, c := range a.selPalette() {
 			i, c := i, c
 			ch = append(ch, layout.Rigid(func(gtx C) D {
@@ -791,7 +823,7 @@ func (a *App) floatBar(gtx C, r image.Rectangle, w layout.Widget) {
 	x := (r.Min.X+r.Max.X)/2 - dims.Size.X/2
 	y := r.Min.Y - dims.Size.Y - gtx.Dp(10)
 	if y < gtx.Dp(64) {
-		y = r.Max.Y + gtx.Dp(10)
+		y = r.Max.Y + gtx.Dp(44) // below, clear of the rotate knob and the + handle
 	}
 	x = max(gtx.Dp(8), min(x, gtx.Constraints.Max.X-dims.Size.X-gtx.Dp(8)))
 	y = max(gtx.Dp(8), min(y, gtx.Constraints.Max.Y-dims.Size.Y-gtx.Dp(70)))
@@ -1386,13 +1418,12 @@ func (a *App) formatBar(gtx C) D {
 }
 
 // shapeTile is a gallery button that previews the shape it makes.
-func (a *App) shapeTile(gtx C, c *widget.Clickable, k ink.Shape) D {
+func (a *App) shapeTile(gtx C, c *widget.Clickable, k ink.Shape, active bool) D {
 	return layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
 		return c.Layout(gtx, func(gtx C) D {
 			sz := gtx.Dp(40)
 			r := image.Rectangle{Max: image.Pt(sz, sz)}
 			bg := cSurface2
-			active := a.cv.ShapeKind == k
 			if active {
 				bg = cAccent
 			} else if c.Hovered() {
@@ -1430,7 +1461,7 @@ func (a *App) lineStyleRow(gtx C) D {
 				return a.lineStyles[i].Layout(gtx, func(gtx C) D {
 					w, h := gtx.Dp(62), gtx.Dp(30)
 					r := image.Rectangle{Max: image.Pt(w, h)}
-					active := a.cv.LineStyle == ls.style
+					active := a.lineStyleNow() == ls.style
 					bg, col := cSurface2, cText
 					if active {
 						bg, col = cAccent, cWhite
@@ -1458,23 +1489,30 @@ func (a *App) lineStyleRow(gtx C) D {
 func (a *App) fillSection(gtx C) D {
 	cur := a.cv.FillColor
 	sel := a.cv.Tool == canvas.Select
+	// known: what's showing is the real fill (with the Select tool, that
+	// of the selected shapes, if any have an inside).
+	known := !sel
 	if sel {
-		cur = color.NRGBA{}
+		st, _ := a.cv.SelectionStyle()
+		cur, known = st.Fill, st.Fills
 	}
 	solid := cur
 	solid.A = 0xff
-	if !sel && cur.A > 0 {
+	if known && cur.A > 0 {
 		a.fillPicker.Sync(solid)
 	}
-	ws := []layout.Widget{func(gtx C) D { return a.chip(gtx, &a.fillNone, "None", !sel && cur.A == 0) }}
+	ws := []layout.Widget{func(gtx C) D { return a.chip(gtx, &a.fillNone, "None", known && cur.A == 0) }}
 	for i, c := range penPalette {
 		i, c := i, c
-		ws = append(ws, func(gtx C) D { return a.swatch(gtx, &a.fillColors[i], c, !sel && cur.A > 0 && c == solid) })
+		ws = append(ws, func(gtx C) D { return a.swatch(gtx, &a.fillColors[i], c, known && cur.A > 0 && c == solid) })
 	}
 	ws = append(ws, func(gtx C) D { return a.wheelButton(gtx, &a.customFill, a.showFillPicker) })
 	ch := []layout.FlexChild{layout.Rigid(func(gtx C) D { return flow(gtx, ws...) })}
-	if !sel && cur.A > 0 {
+	if known && cur.A > 0 {
 		ch = append(ch, layout.Rigid(func(gtx C) D {
+			if sel {
+				return a.selFillOpacity(gtx)
+			}
 			return a.slider(gtx, &a.fillOpacity, "Fill opacity", fmt.Sprintf("%.0f%%", float32(cur.A)/2.55))
 		}))
 	}

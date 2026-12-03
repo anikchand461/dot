@@ -180,3 +180,23 @@ func TestDottRoundTripEmbedsAssets(t *testing.T) {
 		t.Fatalf("preview: %q %d %v", png, pages, err)
 	}
 }
+
+func TestPolygonCornersRoundTrip(t *testing.T) {
+	d := New()
+	s := &Stroke{Tool: ToolPen, Color: Black, Width: 2, Corner: 6,
+		Verts:  []f32.Point{{X: 50, Y: 0}, {X: 100, Y: 80}, {X: 0, Y: 80}},
+		Points: []f32.Point{{X: 50, Y: 0}, {X: 100, Y: 80}, {X: 0, Y: 80}, {X: 50, Y: 0}}}
+	d.Pages[0].TopLayer().Items = append(d.Pages[0].TopLayer().Items, s)
+	var buf bytes.Buffer
+	Save(&buf, d)
+	got, _ := Load(&buf)
+	g := got.Pages[0].Layers[0].Items[0].(*Stroke)
+	if len(g.Verts) != 3 || g.Verts[1] != s.Verts[1] || g.Corner != 6 {
+		t.Fatalf("corners lost: verts %v corner %v", g.Verts, g.Corner)
+	}
+	for _, a := range g.Extra {
+		if a.Name.Local == "inkVerts" || a.Name.Local == "inkCorner" {
+			t.Fatalf("%s kept twice", a.Name.Local)
+		}
+	}
+}

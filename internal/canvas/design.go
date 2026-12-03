@@ -347,9 +347,15 @@ type SelStyle struct {
 	Strokes bool    // has lines or shapes (thickness, hand-drawn)
 	Width   float32 // the first one's thickness
 	Sketch  bool
-	Rects   bool    // has rectangles (corner roundness)
+	Rects   bool    // has shapes with corners: boxes, triangles, stars... (corner roundness)
 	Corner  float32 // the first one's roundness, 0–1
 	Opacity uint8
+	Color   color.NRGBA // the first line or shape's outline colour
+	Style   string      // the first one's line pattern
+	Fills   bool        // has shapes with an inside (fill colour, fill opacity)
+	Fill    color.NRGBA // the first of those's fill (A == 0: none)
+	Shapes  bool        // has drawn shapes that can become another shape
+	Lines   bool        // has lines or arrows (can become another kind)
 }
 
 func (c *Canvas) SelectionStyle() (SelStyle, bool) {
@@ -369,10 +375,21 @@ func (c *Canvas) SelectionStyle() (SelStyle, bool) {
 		}
 		if !st.Strokes {
 			st.Strokes, st.Width, st.Sketch = true, s.Width, s.Sketch
+			st.Color, st.Style = s.Color, s.Style
 		}
-		if lo, hi, ok := rectBox(s); ok && !st.Rects {
-			st.Rects = true
-			st.Corner = s.Corner / max(0.01, min(hi.X-lo.X, hi.Y-lo.Y)/2)
+		if !st.Fills && (closedOutline(s) || s.Fill.A > 0) {
+			st.Fills, st.Fill = true, s.Fill
+		}
+		st.Shapes = st.Shapes || reshapeable(s)
+		st.Lines = st.Lines || len(s.Ctrl) == 3
+		if !st.Rects {
+			if lo, hi, ok := rectBox(s); ok {
+				st.Rects = true
+				st.Corner = s.Corner / max(0.01, min(hi.X-lo.X, hi.Y-lo.Y)/2)
+			} else if v, ok := polyVerts(s); ok {
+				st.Rects = true
+				st.Corner = min(1, s.Corner/max(0.01, ink.MaxCorner(v)))
+			}
 		}
 	}
 	return st, true
@@ -434,18 +451,27 @@ func (c *Canvas) SetSelectionWidth(w float32, live bool) {
 	}, live)
 }
 
-// SetSelectionCorners rounds the selected rectangles' corners: 0 square,
-// 1 fully round ends.
+// SetSelectionCorners rounds the selected shapes' corners: 0 sharp,
+// 1 as round as they go (a box's short sides become half circles).
 func (c *Canvas) SetSelectionCorners(f float32, live bool) {
-	c.strokeStyle(func(n *document.Stroke) bool {
-		lo, hi, ok := rectBox(n)
-		if !ok {
-			return false
-		}
+	c.strokeStyle(func(n *document.Stroke) bool { return roundCorners(n, f) }, live)
+}
+
+// roundCorners rounds a box's or polygon's corners to fraction f of the
+// most they take; false if n has no corners.
+func roundCorners(n *document.Stroke, f float32) bool {
+	if lo, hi, ok := rectBox(n); ok {
 		n.Corner = f * min(hi.X-lo.X, hi.Y-lo.Y) / 2
 		n.Shape, n.Points, n.Widths = "Rectangle", ink.RoundedBox(lo, hi, n.Corner), nil
 		return true
-	}, live)
+	}
+	v, ok := polyVerts(n)
+	if !ok {
+		return false
+	}
+	n.Verts, n.Corner, n.Widths = v, f*ink.MaxCorner(v), nil
+	n.Points = ink.RoundPoly(v, n.Corner)
+	return true
 }
 
 func (c *Canvas) SetSelectionSketch(on bool) {

@@ -156,6 +156,8 @@ func parseStroke(x xAny) (*Stroke, error) {
 			s.Style = a.Value
 		case "inkShape":
 			s.Shape = a.Value
+		case "inkVerts":
+			s.Verts = parsePoints(a.Value)
 		case "inkCtrl":
 			var v []float32
 			for _, f := range strings.Fields(a.Value) {
@@ -439,6 +441,13 @@ func writeStroke(b *bufio.Writer, s *Stroke) {
 	if s.Shape == "Rectangle" {
 		writeAttr(b, "inkShape", s.Shape)
 		writeAttr(b, "inkCorner", num(s.Corner))
+	} else if len(s.Verts) >= 3 && len(s.Ctrl) == 0 {
+		var v []string
+		for _, p := range s.Verts {
+			v = append(v, num(p.X), num(p.Y))
+		}
+		writeAttr(b, "inkVerts", strings.Join(v, " "))
+		writeAttr(b, "inkCorner", num(s.Corner))
 	}
 	if s.Shape != "" && len(s.Ctrl) == 3 {
 		writeAttr(b, "inkShape", s.Shape)
@@ -477,3 +486,20 @@ func ColorString(c color.NRGBA) string { return colorString(c) }
 
 // ParseColor reads a "#rrggbb[aa]" colour; ok is false for "" or junk.
 func ParseColor(s string) (color.NRGBA, bool) { return parseColor(s) }
+
+// parsePoints reads "x y x y ..." (nil if any number is bad).
+func parsePoints(s string) []f32.Point {
+	var v []float32
+	for _, f := range strings.Fields(s) {
+		x, err := strconv.ParseFloat(f, 32)
+		if err != nil {
+			return nil
+		}
+		v = append(v, float32(x))
+	}
+	var pts []f32.Point
+	for i := 0; i+1 < len(v); i += 2 {
+		pts = append(pts, f32.Pt(v[i], v[i+1]))
+	}
+	return pts
+}

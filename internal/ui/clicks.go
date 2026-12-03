@@ -21,8 +21,19 @@ func (a *App) styleSelection(gtx C) {
 	cv := a.cv
 	if a.sketchB.Update(gtx) {
 		cv.Sketch = a.sketchB.Value
+		if a.shapeSel() {
+			cv.SetSelectionSketch(cv.Sketch)
+		}
 	} else {
 		a.sketchB.Value = cv.Sketch
+	}
+	if a.shapeRound.Update(gtx) {
+		cv.ShapeCorner = a.shapeRound.Value
+		if a.shapeSel() {
+			cv.SetSelectionCorners(cv.ShapeCorner, a.shapeRound.Dragging())
+		}
+	} else if !a.shapeRound.Dragging() {
+		a.shapeRound.Value = cv.ShapeCorner
 	}
 	st, ok := cv.SelectionStyle()
 	if !ok {
@@ -37,15 +48,28 @@ func (a *App) styleSelection(gtx C) {
 		cv.SetSelectionOpacity(uint8(0.1*255+a.selOpacity.Value*0.9*255), a.selOpacity.Dragging())
 	case a.barOpacity.Update(gtx):
 		cv.SetSelectionOpacity(uint8(0.1*255+a.barOpacity.Value*0.9*255), a.barOpacity.Dragging())
+	case a.boxUI.barW.Update(gtx):
+		cv.SetSelectionWidth(logMap(a.boxUI.barW.Value, 0.2, 12), a.boxUI.barW.Dragging())
+	case a.boxUI.barRound.Update(gtx):
+		cv.SetSelectionCorners(a.boxUI.barRound.Value, a.boxUI.barRound.Dragging())
+	case a.boxUI.barOutOp.Update(gtx):
+		cv.SetSelectionOutlineOpacity(uint8(max(0.05, a.boxUI.barOutOp.Value)*255), a.boxUI.barOutOp.Dragging())
+	case a.boxUI.barFillOp.Update(gtx):
+		cv.SetSelectionFillOpacity(uint8(max(0.05, a.boxUI.barFillOp.Value)*255), a.boxUI.barFillOp.Dragging())
 	case a.selSketchB.Update(gtx):
 		cv.SetSelectionSketch(a.selSketchB.Value)
 	default:
-		if !a.selW.Dragging() && !a.selRound.Dragging() && !a.selOpacity.Dragging() && !a.barOpacity.Dragging() {
+		if !a.styleDragging() {
 			cv.CommitRestyle()
 			a.selW.Value = logUnmap(st.Width, 0.2, 12)
 			a.selRound.Value = st.Corner
 			a.selOpacity.Value = (float32(st.Opacity)/255 - 0.1) / 0.9
 			a.barOpacity.Value = a.selOpacity.Value
+			a.boxUI.barW.Value, a.boxUI.barRound.Value = a.selW.Value, a.selRound.Value
+			a.boxUI.barOutOp.Value = float32(st.Color.A) / 255
+			if st.Fill.A > 0 {
+				a.boxUI.barFillOp.Value = float32(st.Fill.A) / 255
+			}
 			a.selSketchB.Value = st.Sketch
 		}
 	}
@@ -207,7 +231,14 @@ func (a *App) handleClicks(gtx C) {
 	}
 	for i := range a.lineStyles {
 		if a.lineStyles[i].Clicked(gtx) {
-			cv.LineStyle = lineStyles[i].style
+			if cv.Tool == canvas.Select && cv.HasSelection() {
+				cv.SetSelectionLineStyle(lineStyles[i].style)
+			} else {
+				cv.LineStyle = lineStyles[i].style
+				if a.shapeSel() {
+					cv.SetSelectionLineStyle(cv.LineStyle)
+				}
+			}
 		}
 	}
 	if a.fillNone.Clicked(gtx) {
@@ -224,6 +255,9 @@ func (a *App) handleClicks(gtx C) {
 	if a.fillOpacity.Update(gtx) {
 		if cv.FillColor.A > 0 {
 			cv.FillColor.A = uint8(max(0.1, a.fillOpacity.Value) * 255)
+			if a.shapeSel() {
+				cv.SetSelectionFillOpacity(cv.FillColor.A, a.fillOpacity.Dragging())
+			}
 		}
 	} else if cv.FillColor.A > 0 {
 		a.fillOpacity.Value = float32(cv.FillColor.A) / 255
@@ -280,6 +314,9 @@ func (a *App) handleClicks(gtx C) {
 	}
 	if a.penW.Update(gtx) {
 		cv.PenWidth = logMap(a.penW.Value, 0.2, 12)
+		if a.shapeSel() {
+			cv.SetSelectionWidth(cv.PenWidth, a.penW.Dragging())
+		}
 	} else {
 		a.penW.Value = logUnmap(cv.PenWidth, 0.2, 12)
 	}
@@ -399,6 +436,7 @@ func (a *App) handleClicks(gtx C) {
 		}
 	}
 	a.styleSelection(gtx)
+	a.editShape(gtx)
 	if a.selCopy.Clicked(gtx) {
 		cv.Copy()
 		a.notify("Copied — paste with " + kb(kSC, "V").label())

@@ -336,7 +336,8 @@ func pill(gtx C, w layout.Widget) D {
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 4, Bottom: 4, Left: 6, Right: 6}.Layout(gtx, w)
 	call := m.Stop()
-	surface(gtx, image.Rectangle{Max: dims.Size}, dims.Size.Y/2)
+	// Fully round ends on one row; a taller bar is a rounded box.
+	surface(gtx, image.Rectangle{Max: dims.Size}, min(dims.Size.Y/2, gtx.Dp(24)))
 	call.Add(gtx.Ops)
 	return dims
 }

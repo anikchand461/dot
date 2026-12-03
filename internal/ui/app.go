@@ -289,6 +289,9 @@ func (a *App) applyToolColor(c color.NRGBA, commit bool) {
 	default:
 		c.A = 0xff
 		cv.PenColor = c
+		if a.shapeSel() && commit { // and the shape just drawn
+			cv.RecolorSelection(c)
+		}
 		if cv.Editing() { // recolour the text being typed
 			f, b, i, sz, _ := cv.TextStyle()
 			cv.SetTextStyle(f, b, i, sz, c)
@@ -311,11 +314,18 @@ func (a *App) applyFill(c color.NRGBA, commit bool) {
 		c.A = alpha
 	}
 	if cv.Tool == canvas.Select {
+		// Keep the selected shapes' own fill opacity.
+		if st, ok := cv.SelectionStyle(); ok && st.Fill.A > 0 && c.A > 0 {
+			c.A = st.Fill.A
+		}
 		if commit {
 			cv.RefillSelection(c)
 		}
 	} else {
 		cv.FillColor = c
+		if a.shapeSel() && commit { // and the shape just drawn
+			cv.RefillSelection(c)
+		}
 		if cv.Tool != canvas.Shape && cv.Tool != canvas.Fill {
 			cv.SetTool(canvas.Fill)
 		}
@@ -420,6 +430,8 @@ type App struct {
 	selSketchB, sketchB                    widget.Bool
 	selGroup                               widget.Clickable
 	selFront, selBack                      widget.Clickable
+	boxUI                                  boxEdit      // the selection's size, place and shape
+	shapeRound                             widget.Float // corner roundness, Shape tool
 	barOpacity                             widget.Float
 	dropper, selLock, unlockAll, unlockOne widget.Clickable
 	zoomBtn                                widget.Clickable
@@ -624,7 +636,7 @@ func (a *App) applySettings() {
 	cv.TextBold, cv.TextItalic = s.TextBold, s.TextItalic
 	cv.LineStyle, cv.FillColor = s.LineStyle, nrgba(s.FillColor)
 	a.showPages = s.ShowPages
-	cv.Sketch = s.Sketch
+	cv.Sketch, cv.ShapeCorner = s.Sketch, max(0, min(1, s.ShapeCorner))
 	a.recentColors = a.recentColors[:0]
 	for _, c := range s.RecentColors {
 		a.recentColors = append(a.recentColors, nrgba(c))
@@ -643,7 +655,7 @@ func (a *App) collectSettings() settings.Settings {
 	s.ShapeKind, s.TextSize, s.ShowPages = int(cv.ShapeKind), cv.TextSize, a.showPages
 	s.TextFont, s.TextBold, s.TextItalic = cv.TextFont, cv.TextBold, cv.TextItalic
 	s.LineStyle, s.FillColor = cv.LineStyle, arr(cv.FillColor)
-	s.Sketch = cv.Sketch
+	s.Sketch, s.ShapeCorner = cv.Sketch, cv.ShapeCorner
 	s.Keys = keyChanges()
 	s.RecentColors = s.RecentColors[:0]
 	for _, c := range a.recentColors {
@@ -1470,7 +1482,7 @@ func (a *App) addPageAtEnd() {
 // typing reports whether a text field has focus, so single-letter
 // shortcuts must not fire.
 func (a *App) typing(gtx C) bool {
-	return a.cv.Editing() || gtx.Source.Focused(&a.customW) || gtx.Source.Focused(&a.customH) ||
+	return a.cv.Editing() || a.boxUI.typing(gtx) || gtx.Source.Focused(&a.customW) || gtx.Source.Focused(&a.customH) ||
 		gtx.Source.Focused(&a.penPicker.hex) || gtx.Source.Focused(&a.paperPicker.hex) ||
 		gtx.Source.Focused(&a.fillPicker.hex) || gtx.Source.Focused(&a.homeUI.search) ||
 		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.exportUI.from) ||

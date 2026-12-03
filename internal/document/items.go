@@ -148,7 +148,19 @@ func Turned(it Item, m f32.Affine2D, s, rot float32) Item {
 	case *Stroke:
 		n := Transformed(it, m, s).(*Stroke)
 		if rot != 0 && n.Shape == "Rectangle" {
-			n.Shape, n.Corner = "", 0
+			// A turned box is no longer upright: keep it as a polygon
+			// through its four corners, so its corners can still be rounded.
+			n.Shape, n.Verts = "", nil
+			if len(it.Points) > 0 {
+				lo, hi := it.Points[0], it.Points[0]
+				for _, p := range it.Points {
+					lo = f32.Pt(min(lo.X, p.X), min(lo.Y, p.Y))
+					hi = f32.Pt(max(hi.X, p.X), max(hi.Y, p.Y))
+				}
+				for _, p := range []f32.Point{lo, {X: hi.X, Y: lo.Y}, hi, {X: lo.X, Y: hi.Y}} {
+					n.Verts = append(n.Verts, m.Transform(p))
+				}
+			}
 		}
 		return n
 	case *RawElement:
@@ -206,6 +218,9 @@ func Transformed(it Item, m f32.Affine2D, s float32) Item {
 		for i, p := range c.Ctrl {
 			c.Ctrl[i] = m.Transform(p)
 		}
+		for i, p := range c.Verts {
+			c.Verts[i] = m.Transform(p)
+		}
 		c.boundsOK = false
 		return c
 	case *RawElement:
@@ -213,6 +228,15 @@ func Transformed(it Item, m f32.Affine2D, s float32) Item {
 		switch c.Name {
 		case "text":
 			p := m.Transform(f32.Pt(c.Float("x"), c.Float("y")))
+			if mirrored(m) { // text can't be mirrored: its box moves to the mirrored place
+				if b, ok := rawBox(it); ok {
+					q := m.Transform(b.Max)
+					p = f32.Pt(min(p.X, q.X), min(p.Y, q.Y))
+				}
+				if Rotation(it) != 0 {
+					c.SetAttr("inkRot", num(-Rotation(it)))
+				}
+			}
 			c.SetAttr("x", num(p.X))
 			c.SetAttr("y", num(p.Y))
 			c.SetAttr("size", num(c.Float("size")*s))
@@ -222,10 +246,14 @@ func Transformed(it Item, m f32.Affine2D, s float32) Item {
 		case "image", "teximage":
 			a := m.Transform(f32.Pt(c.Float("left"), c.Float("top")))
 			b := m.Transform(f32.Pt(c.Float("right"), c.Float("bottom")))
-			c.SetAttr("left", num(a.X))
-			c.SetAttr("top", num(a.Y))
-			c.SetAttr("right", num(b.X))
-			c.SetAttr("bottom", num(b.Y))
+			// A flip turns the box inside out; keep left < right, top < bottom.
+			c.SetAttr("left", num(min(a.X, b.X)))
+			c.SetAttr("top", num(min(a.Y, b.Y)))
+			c.SetAttr("right", num(max(a.X, b.X)))
+			c.SetAttr("bottom", num(max(a.Y, b.Y)))
+			if mirrored(m) && Rotation(it) != 0 {
+				c.SetAttr("inkRot", num(-Rotation(it)))
+			}
 			// The decoded image is reused; only the box changed.
 			if img := it.Image(); img != nil {
 				c.imgOnce.Do(func() { c.img = img })
@@ -234,6 +262,12 @@ func Transformed(it Item, m f32.Affine2D, s float32) Item {
 		return c
 	}
 	return it
+}
+
+// mirrored reports whether m flips (one axis turned inside out).
+func mirrored(m f32.Affine2D) bool {
+	a, b, _, d, e, _ := m.Elems()
+	return a*e-b*d < 0
 }
 
 // GroupOf is the group an item belongs to, or "".
