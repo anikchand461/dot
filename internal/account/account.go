@@ -22,7 +22,7 @@ import (
 // and DOT_SERVER_URL / DOT_GOOGLE_CLIENT_ID override them when testing.
 var (
 	ServerURL = "https://dot-unww.onrender.com"
-	ClientID  = ""
+	ClientID  = "212225844669-h3q9umkb4jlbken52b9fm3n1suceuluh.apps.googleusercontent.com"
 )
 
 func serverURL() string {
