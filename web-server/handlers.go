@@ -1,14 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -41,10 +47,13 @@ func (s *Server) Routes() *gin.Engine {
 	r.GET("/readyz", s.ready)
 
 	r.POST("/auth/google", s.signIn)
+	r.GET("/avatars/:id", s.avatar)
 
 	a := r.Group("/", s.auth)
 	a.POST("/auth/signout", s.signOut)
 	a.GET("/me", s.me)
+	a.PUT("/me/avatar", s.putAvatar)
+	a.DELETE("/me/avatar", s.deleteAvatar)
 	a.DELETE("/me", s.deleteMe)
 	a.GET("/me/stats", s.getStats)
 	a.PUT("/me/stats", s.putStats)
@@ -166,8 +175,65 @@ func (s *Server) signOut(c *gin.Context) {
 
 // ---- the account ----
 
+// me answers with the user as stored now (their name and picture may
+// have changed since this session began).
 func (s *Server) me(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"user": userOf(c)})
+	u, err := s.store.GetUser(c.Request.Context(), userOf(c).ID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "could not read the account", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": u})
+}
+
+// maxAvatar is the largest picture accepted; the app sends ~20 KB.
+const maxAvatar = 512 << 10
+
+// putAvatar: PUT /me/avatar with a PNG or JPEG body (square, at most
+// 1024 px a side) makes it the user's picture.
+func (s *Server) putAvatar(c *gin.Context) {
+	pic, err := io.ReadAll(io.LimitReader(c.Request.Body, maxAvatar+1))
+	if err != nil || len(pic) == 0 || len(pic) > maxAvatar {
+		fail(c, http.StatusBadRequest, "send a PNG or JPEG of at most 512 KB", nil)
+		return
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(pic))
+	if err != nil || (format != "png" && format != "jpeg") || cfg.Width > 1024 || cfg.Height > 1024 || cfg.Width < 16 {
+		fail(c, http.StatusBadRequest, "send a PNG or JPEG of 16 to 1024 pixels a side", nil)
+		return
+	}
+	u, err := s.store.SetAvatar(c.Request.Context(), userOf(c).ID, pic)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "could not save the picture", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": u})
+}
+
+// deleteAvatar goes back to the Google picture.
+func (s *Server) deleteAvatar(c *gin.Context) {
+	u, err := s.store.SetAvatar(c.Request.Context(), userOf(c).ID, nil)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "could not remove the picture", err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": u})
+}
+
+// avatar serves a chosen picture. Its address carries a version, so it
+// can be cached for good.
+func (s *Server) avatar(c *gin.Context) {
+	pic, err := s.store.Avatar(c.Request.Context(), c.Param("id"))
+	if errors.Is(err, ErrNotFound) || (err != nil && strings.Contains(err.Error(), "uuid")) {
+		fail(c, http.StatusNotFound, "no such picture", nil)
+		return
+	}
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "could not read the picture", err)
+		return
+	}
+	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	c.Data(http.StatusOK, http.DetectContentType(pic), pic)
 }
 
 // deleteMe removes the account, its sessions and its stats.

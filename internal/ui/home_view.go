@@ -85,6 +85,9 @@ func (a *App) homeView(gtx C) D {
 	if h.confirmDelete != nil {
 		a.deleteDialog(gtx)
 	}
+	if a.showAccountIntro() {
+		a.accountIntro(gtx)
+	}
 	return d
 }
 
@@ -153,6 +156,9 @@ func (a *App) homeBrandRow(gtx C) D {
 		}),
 		layout.Rigid(func(gtx C) D {
 			return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false)
+		}),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Left: 10}.Layout(gtx, a.accountButton)
 		}),
 	)
 }

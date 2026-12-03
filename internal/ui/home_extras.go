@@ -18,6 +18,7 @@ import (
 	"gioui.org/widget/material"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"dot/internal/account"
 	"dot/internal/stats"
 )
 
@@ -192,18 +193,22 @@ func (a *App) homeAvatar(gtx C, lv levelState) D {
 				return layout.Rigid(func(gtx C) D { return a.menuRow(gtx, c, g, label, "") })
 			}
 			ch := []layout.FlexChild{item(&h.avChange, iconGlyph(icons.ImageCameraAlt), "Change picture…")}
-			if has {
+			switch _, in := account.Current(); {
+			case in && customPicture():
+				ch = append(ch, item(&h.avRemove, iconGlyph(icons.ActionAccountCircle), "Use Google picture"))
+			case has && !in:
 				ch = append(ch, item(&h.avRemove, gDelete, "Remove picture"))
 			}
-			ch = append(ch, item(&h.avStats, gAnalytics, "Level and badges"))
-			ch = append(ch, layout.Rigid(func(gtx C) D { // a line between picture and account
-				return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
-					sz := image.Pt(gtx.Constraints.Min.X, max(1, gtx.Dp(1)))
-					paint.FillShape(gtx.Ops, cBorder, clip.Rect{Max: sz}.Op())
-					return D{Size: sz}
-				})
-			}))
-			ch = append(ch, a.accountItems(item)...)
+			if who := a.accountItems(); len(who) > 0 {
+				ch = append(ch, layout.Rigid(func(gtx C) D { // a line between picture and account
+					return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+						sz := image.Pt(gtx.Constraints.Min.X, max(1, gtx.Dp(1)))
+						paint.FillShape(gtx.Ops, cBorder, clip.Rect{Max: sz}.Op())
+						return D{Size: sz}
+					})
+				}))
+				ch = append(ch, who...)
+			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
 		})
 	})

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,5 +205,45 @@ func TestLeaderboard(t *testing.T) {
 	h.ServeHTTP(w2, req)
 	if w2.Code != http.StatusNotModified || w2.Body.Len() != 0 {
 		t.Fatalf("etag: %d", w2.Code)
+	}
+}
+
+func TestAvatar(t *testing.T) {
+	_, h := testServer(t)
+	a := signIn(t, h, "a", "Ada")
+	call(t, h, "PUT", "/me/stats", a.Token, `{"xp":5,"level":1,"data":{"days":{"2026-03-09":100}}}`, nil)
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	var buf bytes.Buffer
+	png.Encode(&buf, img)
+
+	if w := call(t, h, "PUT", "/me/avatar", a.Token, "not a picture", nil); w.Code != 400 {
+		t.Fatalf("junk accepted: %d", w.Code)
+	}
+	var got struct{ User User }
+	if w := call(t, h, "PUT", "/me/avatar", a.Token, buf.String(), &got); w.Code != 200 {
+		t.Fatalf("upload: %d %s", w.Code, w.Body)
+	}
+	if !strings.HasPrefix(got.User.AvatarURL, "/avatars/"+a.User.ID+"?v=") {
+		t.Fatalf("avatar url %q", got.User.AvatarURL)
+	}
+	w := call(t, h, "GET", got.User.AvatarURL, "", "", nil) // public, no sign-in
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), buf.Bytes()) || w.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("serve: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+	var board Board
+	call(t, h, "GET", "/leaderboard", a.Token, "", &board)
+	if board.Entries[0].AvatarURL != got.User.AvatarURL || board.Me.AvatarURL != got.User.AvatarURL {
+		t.Fatalf("board shows %q", board.Entries[0].AvatarURL)
+	}
+	var me struct{ User User }
+	call(t, h, "DELETE", "/me/avatar", a.Token, "", &me)
+	if me.User.AvatarURL != "" { // back to Google's (none in this test)
+		t.Fatalf("after removing: %q", me.User.AvatarURL)
+	}
+	if w := call(t, h, "GET", "/avatars/"+a.User.ID, "", "", nil); w.Code != 404 {
+		t.Fatalf("removed picture still served: %d", w.Code)
+	}
+	if w := call(t, h, "GET", "/avatars/not-a-uuid", "", "", nil); w.Code != 404 {
+		t.Fatalf("bad id: %d", w.Code)
 	}
 }

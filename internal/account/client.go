@@ -108,3 +108,7 @@ type Board struct {
 	Me      *Entry  `json:"me"`
 	Players int     `json:"players"`
 }
+
+func decodeJSON(r io.Reader, out any) error {
+	return json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(out)
+}

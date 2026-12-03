@@ -49,3 +49,8 @@ CREATE TABLE IF NOT EXISTS user_days (
     PRIMARY KEY (user_id, day)
 );
 CREATE INDEX IF NOT EXISTS user_days_day ON user_days (day);
+
+-- A profile picture the user chose (replacing their Google one), and a
+-- number bumped on each change so its address changes and caches refresh.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar bytea;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_version integer NOT NULL DEFAULT 0;

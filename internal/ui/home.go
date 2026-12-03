@@ -17,6 +17,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
+	"dot/internal/account"
 	"dot/internal/document"
 	"dot/internal/settings"
 	"dot/internal/stats"
@@ -72,9 +73,10 @@ type homeState struct {
 	chipToday, chipStreak, chipBadges           widget.Clickable // the greeting's chips: open Analytics
 	avatarBtn, avatarAway                       widget.Clickable // the profile picture, and outside its menu
 	avatarMenu                                  bool
-	avChange, avRemove, avStats                 widget.Clickable
-	avSignIn, avSwitch, avSignOut, avCancel     widget.Clickable // the account
-	avBoard, boardBtn                           widget.Clickable // Leaderboard (menu, Home's header)
+	avChange, avRemove                          widget.Clickable
+	avSignIn, avSignOut, avCancel               widget.Clickable // the account (beside GitHub)
+	boardBtn                                    widget.Clickable // Leaderboard
+	introOK, introSignIn, introDim              widget.Clickable // the account intro card
 	sum                                         stats.Summary    // for the greeting, read every few seconds
 	news                                        stats.News       // new in Analytics since it was last opened
 	chipNews                                    widget.Clickable
@@ -265,13 +267,14 @@ func (a *App) homeClicks(gtx C) {
 	}
 	if h.avRemove.Clicked(gtx) {
 		h.avatarMenu = false
-		removeAvatar()
-	}
-	if h.avStats.Clicked(gtx) {
-		h.avatarMenu = false
-		a.openStats()
+		if _, in := account.Current(); in {
+			a.useGooglePicture()
+		} else {
+			removeAvatar()
+		}
 	}
 	a.accountClicks(gtx)
+	a.accountIntroClicks(gtx)
 	if h.newBtn.Clicked(gtx) {
 		a.setDocument(newFromDefaults(a.cfg), "")
 		stats.Count("notebook.new")

@@ -534,6 +534,7 @@ func Run(w *app.Window, path string, opts Options) error {
 	signedIn, _ := account.Current()
 	stats.OpenAs(a.cfg.Dir(), signedIn.User.ID)
 	account.Start() // background sync, only when signed in
+	a.syncPicture() // the account's picture, if it changed elsewhere
 	account.OnSignedOut = func() {
 		a.async(func() func() {
 			return func() {
@@ -1644,6 +1645,8 @@ func (a *App) handleKeys(gtx C) {
 				a.doOpen()
 			case act == actHelp:
 				a.openShortcuts()
+			case e.Name == key.NameEscape && a.home && !a.statsUI.on && !a.boardUI.on && a.showAccountIntro():
+				a.doneAccountIntro()
 			case e.Name == key.NameEscape && a.homeUI.avatarMenu:
 				a.homeUI.avatarMenu = false
 			case e.Name == key.NameEscape && a.boardUI.on:
@@ -1866,6 +1869,7 @@ func (a *App) pageChanges() {
 		a.boardShown = a.boardUI.on
 		if !a.boardUI.on {
 			a.boardUI.board, a.boardUI.have = account.Board{}, false // freed; reloaded from the saved copy
+			forgetPlayerPictures()
 		}
 	}
 	if a.statsUI.on != a.statsShown {

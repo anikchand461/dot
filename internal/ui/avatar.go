@@ -27,6 +27,7 @@ import (
 	"golang.org/x/exp/shiny/materialdesign/icons"
 	xdraw "golang.org/x/image/draw"
 
+	"dot/internal/account"
 	"dot/internal/stats"
 )
 
@@ -41,12 +42,28 @@ var gPerson = iconGlyph(icons.SocialPerson)
 
 const avatarPx = 320 // the kept picture's size
 
+// avatarPath is the picture in use: avatar.png signed out, and each
+// signed-in account's own, avatar-<account>.png.
 func avatarPath() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return ""
 	}
+	if s, in := account.Current(); in {
+		return filepath.Join(dir, "dot", "avatar-"+safeName(s.User.ID)+".png")
+	}
 	return filepath.Join(dir, "dot", "avatar.png")
+}
+
+// safeName keeps an id to letters, digits and dashes, for a file name.
+func safeName(id string) string {
+	b := []byte(id)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+			b[i] = '_'
+		}
+	}
+	return string(b)
 }
 
 // avatar caches the picture, read once and again after it changes.
@@ -80,9 +97,15 @@ func forgetAvatar() {
 // saveAvatar crops the middle square of a picture, makes it small and
 // keeps it.
 func saveAvatar(r io.Reader) error {
+	_, err := keepAvatar(r)
+	return err
+}
+
+// keepAvatar is saveAvatar, also returning the kept picture.
+func keepAvatar(r io.Reader) (*image.RGBA, error) {
 	src, _, err := image.Decode(r)
 	if err != nil {
-		return fmt.Errorf("not a picture dot! can read: %w", err)
+		return nil, fmt.Errorf("not a picture dot! can read: %w", err)
 	}
 	b := src.Bounds()
 	side := min(b.Dx(), b.Dy())
@@ -92,20 +115,20 @@ func saveAvatar(r io.Reader) error {
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, crop, xdraw.Src, nil)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, dst); err != nil {
-		return err
+		return nil, err
 	}
 	p := avatarPath()
 	if p == "" {
-		return fmt.Errorf("no folder for it")
+		return nil, fmt.Errorf("no folder for it")
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeAtomic(p, buf.Bytes()); err != nil {
-		return err
+		return nil, err
 	}
 	forgetAvatar()
-	return nil
+	return dst, nil
 }
 
 func removeAvatar() {
@@ -114,6 +137,8 @@ func removeAvatar() {
 }
 
 // chooseAvatar asks for a picture and makes it the profile picture.
+// Signed in, it becomes the account's picture for everyone (on the
+// leaderboard, and on the account's other computers).
 func (a *App) chooseAvatar() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
@@ -121,8 +146,16 @@ func (a *App) chooseAvatar() {
 			return nil // cancelled
 		}
 		defer rc.Close()
-		if err := saveAvatar(rc); err != nil {
+		img, err := keepAvatar(rc)
+		if err != nil {
 			return func() { a.notify("Couldn't use that picture: " + err.Error()) }
+		}
+		if _, in := account.Current(); !in {
+			return func() { a.notify("Profile picture set") }
+		}
+		setPictureSource(pendingUpload)
+		if err := uploadAvatar(img); err != nil {
+			return func() { a.notify("Profile picture set here; it will be shared when dot! is back online") }
 		}
 		return func() { a.notify("Profile picture set") }
 	})

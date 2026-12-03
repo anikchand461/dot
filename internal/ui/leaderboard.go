@@ -16,6 +16,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -83,6 +84,8 @@ func (a *App) signOut() {
 // another account's (or the guest's) are now in use.
 func (a *App) accountChanged() {
 	a.homeUI.sumAt, a.statsUI.at, a.levelUI.at = time.Time{}, time.Time{}, time.Time{}
+	forgetAvatar() // each account has its own picture
+	a.syncPicture()
 	b := &a.boardUI
 	b.have, b.err, b.board = false, "", account.Board{}
 	if b.on {
@@ -100,34 +103,40 @@ func displayName(u account.User) string {
 	return "your Google account"
 }
 
-// accountItems are the avatar menu's account rows.
-func (a *App) accountItems(item func(c *widget.Clickable, g glyph, label string) layout.FlexChild) []layout.FlexChild {
-	h := &a.homeUI
+// accountItems are the avatar menu's account rows: just who is signed
+// in (signing in and out is the button beside GitHub on Home).
+func (a *App) accountItems() []layout.FlexChild {
 	s, in := account.Current()
-	var ch []layout.FlexChild
+	if !in {
+		return nil
+	}
+	return []layout.FlexChild{layout.Rigid(func(gtx C) D {
+		return layout.Inset{Left: 12, Right: 12, Top: 8, Bottom: 6}.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx C) D { return a.text(gtx, displayName(s.User), cText, 13) }),
+				layout.Rigid(func(gtx C) D { return a.text(gtx, s.User.Email, cMuted, 12) }),
+			)
+		})
+	})}
+}
+
+// accountButton is Home's Sign in / Sign out, beside GitHub.
+func (a *App) accountButton(gtx C) D {
+	h := &a.homeUI
+	_, in := account.Current()
 	switch {
 	case a.signCancel != nil:
-		ch = append(ch, item(&h.avCancel, gClose, "Waiting for the browser… Cancel"))
+		return a.flatButton(gtx, &h.avCancel, gClose, "Cancel sign-in", false)
 	case in:
-		ch = append(ch, layout.Rigid(func(gtx C) D {
-			return layout.Inset{Left: 12, Right: 12, Top: 8, Bottom: 6}.Layout(gtx, func(gtx C) D {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx C) D { return a.text(gtx, displayName(s.User), cText, 13) }),
-					layout.Rigid(func(gtx C) D { return a.text(gtx, s.User.Email, cMuted, 12) }),
-				)
-			})
-		}))
-		ch = append(ch, item(&h.avSwitch, gAccount, "Switch account…"), item(&h.avSignOut, gSignOut, "Sign out"))
-	default:
-		ch = append(ch, item(&h.avSignIn, gAccount, "Sign in with Google"))
+		return a.flatButton(gtx, &h.avSignOut, gSignOut, "Sign out", false)
 	}
-	return append(ch, item(&h.avBoard, gTrophy, "Leaderboard"))
+	return a.flatButton(gtx, &h.avSignIn, gAccount, "Sign in", false)
 }
 
 // accountClicks handles the avatar menu's account rows.
 func (a *App) accountClicks(gtx C) {
 	h := &a.homeUI
-	if h.avSignIn.Clicked(gtx) || h.avSwitch.Clicked(gtx) {
+	if h.avSignIn.Clicked(gtx) {
 		h.avatarMenu = false
 		a.startSignIn()
 	}
@@ -139,7 +148,7 @@ func (a *App) accountClicks(gtx C) {
 		h.avatarMenu = false
 		a.signOut()
 	}
-	if h.avBoard.Clicked(gtx) || h.boardBtn.Clicked(gtx) {
+	if h.boardBtn.Clicked(gtx) {
 		h.avatarMenu = false
 		a.openBoard()
 	}
@@ -268,32 +277,43 @@ func (a *App) boardView(gtx C) D {
 		}
 		rows = append(rows, func(gtx C) D { return a.boardNote(gtx, msg) })
 	default:
+		es := b.board.Entries
 		meShown := false
-		for _, e := range b.board.Entries {
-			e := e
+		for _, e := range es {
 			meShown = meShown || e.IsMe
-			rows = append(rows, func(gtx C) D { return a.boardRow(gtx, e) })
+		}
+		rows = append(rows, a.boardPodium) // the top three
+		rest := es[min(3, len(es)):]
+		for i, e := range rest {
+			i, e := i, e
+			rows = append(rows, func(gtx C) D { return a.boardRow(gtx, e, i == 0, i == len(rest)-1) })
 		}
 		if me := b.board.Me; me != nil && !meShown { // the user, further down
 			rows = append(rows, func(gtx C) D {
-				return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
-					return layout.Center.Layout(gtx, func(gtx C) D { return a.text(gtx, "⋯", cMuted, 18) })
-				})
-			}, func(gtx C) D { return a.boardRow(gtx, *me) })
+				return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return a.boardRow(gtx, *me, true, true) })
+			})
 		}
 		if b.board.Me == nil {
 			rows = append(rows, func(gtx C) D {
-				msg := "Write a little and your place will show here."
-				return a.boardNote(gtx, msg)
+				return a.boardNote(gtx, "Write a little and your place will show here.")
 			})
 		}
 	}
 	rows = append(rows, func(gtx C) D { return D{Size: image.Pt(0, gtx.Dp(40))} })
 	return material.List(a.th, &b.list).Layout(gtx, len(rows), func(gtx C, i int) D {
-		return layout.Inset{Left: padDp, Right: padDp}.Layout(gtx, func(gtx C) D {
-			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(820))
-			return rows[i](gtx)
-		})
+		// The header spans the page, like Analytics'; the players are a
+		// column at most 820 wide, in the middle.
+		full := gtx.Constraints.Max.X
+		w := full - 2*gtx.Dp(padDp)
+		if i > 0 {
+			w = min(w, gtx.Dp(820))
+		}
+		cg := gtx
+		cg.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Constraints.Max.Y)}
+		t := op.Offset(image.Pt((full-w)/2, 0)).Push(gtx.Ops)
+		d := rows[i](cg)
+		t.Pop()
+		return D{Size: image.Pt(full, d.Size.Y)}
 	})
 }
 
@@ -423,68 +443,224 @@ func (a *App) boardNote(gtx C, msg string) D {
 	})
 }
 
-// medal colours for the top three.
-var medals = []color.NRGBA{{0xf5, 0xc5, 0x42, 0xff}, {0xc0, 0xc6, 0xd0, 0xff}, {0xd9, 0x8c, 0x52, 0xff}}
+// The podium's colours: gold for the winner, then blue and green.
+var (
+	podiumGold  = color.NRGBA{0xf5, 0xb8, 0x2e, 0xff}
+	podiumBlue  = color.NRGBA{0x1e, 0x9b, 0xf0, 0xff}
+	podiumGreen = color.NRGBA{0x22, 0xc5, 0x5e, 0xff}
+)
 
-// boardRow is one player: rank, initials, name and level, score.
-func (a *App) boardRow(gtx C, e account.Entry) D {
-	b := &a.boardUI
-	return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		m := op.Record(gtx.Ops)
-		dims := layout.Inset{Top: 12, Bottom: 12, Left: 16, Right: 18}.Layout(gtx, func(gtx C) D {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					gtx.Constraints.Min.X = gtx.Dp(46)
-					col := cMuted
-					if e.Rank >= 1 && e.Rank <= len(medals) {
-						col = medals[e.Rank-1]
-					}
-					l := material.Body1(a.th, fmt.Sprintf("#%d", e.Rank))
-					l.Font.Weight, l.Color, l.TextSize = font.Bold, col, unit.Sp(16)
-					return l.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx C) D { return initialsDot(gtx, a, e.Name, gtx.Dp(36)) }),
-				layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(12), 0)} }),
-				layout.Flexed(1, func(gtx C) D {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx C) D {
-							name := e.Name
-							if e.IsMe {
-								name += "  (you)"
-							}
-							l := material.Body1(a.th, name)
-							l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(15), 1
-							return l.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx C) D {
-							return a.text(gtx, fmt.Sprintf("Level %d · %s", e.Level, stats.LevelName(e.Level)), cMuted, 12.5)
-						}),
-					)
-				}),
-				layout.Rigid(func(gtx C) D {
-					score := stats.Commas(e.XP) + " XP"
-					if b.period == "week" {
-						score = minutesText(e.WeekSeconds)
-					}
-					l := material.Body1(a.th, score)
-					l.Font.Weight, l.Color, l.TextSize = font.Bold, cText, unit.Sp(15)
-					return l.Layout(gtx)
-				}),
-			)
-		})
-		call := m.Stop()
-		r := image.Rectangle{Max: dims.Size}
-		rad := gtx.Dp(14)
-		bg := cardBG
-		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
-		if e.IsMe {
-			paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x30), clip.UniformRRect(r, rad).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, hueViolet, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: float32(gtx.Dp(1.5))}.Op())
+// score is what a player is ranked by on the board shown.
+func (a *App) score(e account.Entry) string {
+	if a.boardUI.period == "week" {
+		return minutesText(e.WeekSeconds)
+	}
+	return stats.Commas(e.XP) + " XP"
+}
+
+// boardPodium shows the top three large: the winner in the middle,
+// raised, with a crown; second on the left, third on the right.
+func (a *App) boardPodium(gtx C) D {
+	es := a.boardUI.board.Entries
+	w := gtx.Constraints.Max.X
+	sideW := w * 31 / 100
+	midW := w - 2*sideW
+	dp := gtx.Dp
+	total := dp(305)
+	type slot struct {
+		e         account.Entry
+		x, w      int
+		av, avTop int
+		col       color.NRGBA
+		mid       bool
+	}
+	var slots []slot
+	if len(es) > 1 {
+		slots = append(slots, slot{es[1], 0, sideW, dp(86), dp(78), podiumBlue, false})
+	}
+	if len(es) > 2 {
+		slots = append(slots, slot{es[2], sideW + midW, sideW, dp(86), dp(78), podiumGreen, false})
+	}
+	slots = append(slots, slot{es[0], sideW, midW, dp(112), dp(40), podiumGold, true}) // drawn last, in front
+
+	// The stands: the sides' behind, the winner's taller one in front.
+	for _, sl := range slots {
+		top := sl.avTop + sl.av/2
+		r := image.Rect(sl.x, top, sl.x+sl.w, total)
+		if sl.mid {
+			r.Min.Y -= dp(14)
+			rr := clip.RRect{Rect: r, NW: dp(56), NE: dp(56), SE: dp(18), SW: dp(18)}
+			paint.FillShape(gtx.Ops, cardBG, rr.Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x1c), rr.Op(gtx.Ops))
+			continue
 		}
-		call.Add(gtx.Ops)
-		return dims
+		in := image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
+		if sl.x == 0 {
+			in.Max.X += dp(20) // tucked under the middle stand
+		} else {
+			in.Min.X -= dp(20)
+		}
+		paint.FillShape(gtx.Ops, withAlpha(cardBG, 0xd8), clip.UniformRRect(in, dp(18)).Op(gtx.Ops))
+	}
+
+	for _, sl := range slots {
+		e := sl.e
+		cx := sl.x + sl.w/2
+		// The picture in a coloured ring, with the rank on a small diamond.
+		ring := image.Rect(cx-sl.av/2, sl.avTop, cx+sl.av/2, sl.avTop+sl.av)
+		paint.FillShape(gtx.Ops, sl.col, clip.Ellipse(ring).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, homeBG, clip.Ellipse(ring.Inset(dp(4))).Op(gtx.Ops))
+		pic := ring.Inset(dp(6))
+		t := op.Offset(pic.Min).Push(gtx.Ops)
+		a.playerDot(gtx, e, pic.Dx())
+		t.Pop()
+		a.rankDiamond(gtx, image.Pt(cx, ring.Max.Y), dp(26), sl.col, e.Rank)
+		if sl.mid {
+			crown(gtx, image.Pt(cx, sl.avTop-dp(4)), dp(46), podiumGold)
+		}
+		// Name, score and level, centred under the picture.
+		y := ring.Max.Y + dp(24)
+		name := e.Name
+		if e.IsMe {
+			name += " (you)"
+		}
+		y += a.centredText(gtx, name, cText, 16, font.SemiBold, sl.x+dp(8), sl.w-dp(16), y) + dp(4)
+		size := float32(22)
+		if sl.mid {
+			size = 26
+		}
+		y += a.centredText(gtx, a.score(e), sl.col, size, font.Bold, sl.x+dp(8), sl.w-dp(16), y) + dp(2)
+		a.centredText(gtx, fmt.Sprintf("Level %d · %s", e.Level, stats.LevelName(e.Level)), cMuted, 12.5, font.Normal, sl.x+dp(8), sl.w-dp(16), y)
+	}
+	return D{Size: image.Pt(w, total+dp(22))}
+}
+
+// centredText draws one line centred in the band x..x+w at y and
+// returns its height.
+func (a *App) centredText(gtx C, s string, col color.NRGBA, size float32, weight font.Weight, x, w, y int) int {
+	l := material.Body1(a.th, s)
+	l.Color, l.TextSize, l.Font.Weight, l.Alignment, l.MaxLines = col, unit.Sp(size), weight, text.Middle, 1
+	cg := gtx
+	cg.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Dp(60))}
+	t := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
+	d := l.Layout(cg)
+	t.Pop()
+	return d.Size.Y
+}
+
+// rankDiamond is a small turned square, centred at c, with the rank.
+func (a *App) rankDiamond(gtx C, c image.Point, sz int, col color.NRGBA, rank int) {
+	h := float32(sz) / 2
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	cf := f32.Pt(float32(c.X), float32(c.Y))
+	p.MoveTo(cf.Add(f32.Pt(0, -h)))
+	p.LineTo(cf.Add(f32.Pt(h, 0)))
+	p.LineTo(cf.Add(f32.Pt(0, h)))
+	p.LineTo(cf.Add(f32.Pt(-h, 0)))
+	p.Close()
+	paint.FillShape(gtx.Ops, col, clip.Outline{Path: p.End()}.Op())
+	a.centredText(gtx, fmt.Sprint(rank), cWhite, 11, font.Bold, c.X-sz/2, sz, c.Y-gtx.Dp(8))
+}
+
+// crown draws a small crown of width w, its base centred at base.
+func crown(gtx C, base image.Point, w int, col color.NRGBA) {
+	fw := float32(w)
+	h := fw * 0.62
+	x0, y0 := float32(base.X)-fw/2, float32(base.Y)
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	p.MoveTo(f32.Pt(x0+fw*0.08, y0))
+	p.LineTo(f32.Pt(x0, y0-h*0.78))        // left point
+	p.LineTo(f32.Pt(x0+fw*0.3, y0-h*0.42)) // dip
+	p.LineTo(f32.Pt(x0+fw*0.5, y0-h))      // middle point
+	p.LineTo(f32.Pt(x0+fw*0.7, y0-h*0.42)) // dip
+	p.LineTo(f32.Pt(x0+fw, y0-h*0.78))     // right point
+	p.LineTo(f32.Pt(x0+fw*0.92, y0))
+	p.Close()
+	paint.FillShape(gtx.Ops, col, clip.Outline{Path: p.End()}.Op())
+	// Jewels on the points.
+	for _, q := range []f32.Point{{X: x0, Y: y0 - h*0.78}, {X: x0 + fw*0.5, Y: y0 - h}, {X: x0 + fw, Y: y0 - h*0.78}} {
+		r := fw * 0.09
+		paint.FillShape(gtx.Ops, col, clip.Ellipse{Min: image.Pt(int(q.X-r), int(q.Y-r)), Max: image.Pt(int(q.X+r), int(q.Y+r))}.Op(gtx.Ops))
+	}
+}
+
+// boardRow is one player below the podium: rank, picture, name and
+// level, score. Rows join into one panel (first and last are rounded),
+// with a line between them.
+func (a *App) boardRow(gtx C, e account.Entry, first, last bool) D {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	m := op.Record(gtx.Ops)
+	dims := layout.Inset{Top: 14, Bottom: 14, Left: 20, Right: 22}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Dp(40)
+				l := material.Body1(a.th, fmt.Sprint(e.Rank))
+				l.Font.Weight, l.Color, l.TextSize = font.Bold, cMuted, unit.Sp(15)
+				return l.Layout(gtx)
+			}),
+			layout.Rigid(func(gtx C) D { return a.playerDot(gtx, e, gtx.Dp(46)) }),
+			layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(16), 0)} }),
+			layout.Flexed(1, func(gtx C) D {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						name := e.Name
+						if e.IsMe {
+							name += "  (you)"
+						}
+						l := material.Body1(a.th, name)
+						l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(15.5), 1
+						return l.Layout(gtx)
+					}),
+					layout.Rigid(func(gtx C) D {
+						return a.text(gtx, fmt.Sprintf("Level %d · %s", e.Level, stats.LevelName(e.Level)), cMuted, 12.5)
+					}),
+				)
+			}),
+			layout.Rigid(func(gtx C) D {
+				l := material.Body1(a.th, a.score(e))
+				l.Font.Weight, l.Color, l.TextSize = font.Bold, cText, unit.Sp(16)
+				return l.Layout(gtx)
+			}),
+		)
 	})
+	call := m.Stop()
+	r := image.Rectangle{Max: dims.Size}
+	rad := gtx.Dp(22)
+	rr := clip.RRect{Rect: r}
+	if first {
+		rr.NW, rr.NE = rad, rad
+	}
+	if last {
+		rr.SW, rr.SE = rad, rad
+	}
+	paint.FillShape(gtx.Ops, cardBG, rr.Op(gtx.Ops))
+	if e.IsMe {
+		paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x2c), rr.Op(gtx.Ops))
+	}
+	if !first { // a line between rows
+		ln := image.Rect(gtx.Dp(20), 0, r.Max.X-gtx.Dp(20), max(1, gtx.Dp(1)))
+		paint.FillShape(gtx.Ops, withAlpha(cMuted, 0x30), clip.Rect(ln).Op())
+	}
+	call.Add(gtx.Ops)
+	return dims
+}
+
+// playerDot is a player's picture: the user's own (as on Home), others'
+// from the server, and their initials until it has loaded.
+func (a *App) playerDot(gtx C, e account.Entry, sz int) D {
+	r := image.Rectangle{Max: image.Pt(sz, sz)}
+	if e.IsMe {
+		if img, size, ok := avatarImage(); ok {
+			circlePicture(gtx, img, size, r)
+			return D{Size: r.Max}
+		}
+	} else if img, size, ok := a.playerPicture(e.AvatarURL); ok {
+		circlePicture(gtx, img, size, r)
+		return D{Size: r.Max}
+	}
+	return initialsDot(gtx, a, e.Name, sz)
 }
 
 // initialsDot is a coloured circle with a name's initials (the colour

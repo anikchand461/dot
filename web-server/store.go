@@ -59,7 +59,11 @@ type User struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-const userCols = `u.id::text, u.email, u.name, u.avatar_url, u.created_at`
+// avatarExpr is a user's picture: the one they chose, served by this
+// server (a path; the version changes with the picture), else Google's.
+const avatarExpr = `CASE WHEN u.avatar IS NOT NULL THEN '/avatars/' || u.id::text || '?v=' || u.avatar_version ELSE u.avatar_url END`
+
+const userCols = `u.id::text, u.email, u.name, ` + avatarExpr + `, u.created_at`
 
 func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
@@ -261,7 +265,7 @@ func (s *Store) Leaderboard(ctx context.Context, period string, limit int, meID 
 	var err error
 	if period == "week" {
 		rows, err = s.db.Query(ctx, `
-			SELECT u.id::text, u.name, u.avatar_url, COALESCE(st.xp, 0), COALESCE(st.level, 1), w.secs
+			SELECT u.id::text, u.name, `+avatarExpr+`, COALESCE(st.xp, 0), COALESCE(st.level, 1), w.secs
 			FROM (SELECT user_id, SUM(seconds)::bigint AS secs FROM user_days WHERE day >= $1::date GROUP BY user_id) w
 			JOIN users u ON u.id = w.user_id
 			LEFT JOIN user_stats st ON st.user_id = w.user_id
@@ -270,7 +274,7 @@ func (s *Store) Leaderboard(ctx context.Context, period string, limit int, meID 
 			LIMIT $2`, weekStart.Format(dateLayout), limit)
 	} else {
 		rows, err = s.db.Query(ctx, `
-			SELECT u.id::text, u.name, u.avatar_url, st.xp, st.level, 0::bigint
+			SELECT u.id::text, u.name, `+avatarExpr+`, st.xp, st.level, 0::bigint
 			FROM user_stats st JOIN users u ON u.id = st.user_id
 			ORDER BY st.xp DESC, u.created_at
 			LIMIT $1`, limit)
@@ -319,7 +323,7 @@ func (s *Store) Leaderboard(ctx context.Context, period string, limit int, meID 
 		err = s.db.QueryRow(ctx, `
 			WITH w AS (SELECT user_id, SUM(seconds)::bigint AS secs FROM user_days WHERE day >= $1::date GROUP BY user_id),
 			     mine AS (SELECT COALESCE((SELECT secs FROM w WHERE user_id = $2::uuid), 0) AS secs)
-			SELECT u.name, u.avatar_url, COALESCE(st.xp, 0), COALESCE(st.level, 1), mine.secs,
+			SELECT u.name, `+avatarExpr+`, COALESCE(st.xp, 0), COALESCE(st.level, 1), mine.secs,
 			       1 + (SELECT count(*) FROM w WHERE w.secs > mine.secs)
 			FROM users u CROSS JOIN mine LEFT JOIN user_stats st ON st.user_id = u.id
 			WHERE u.id = $2::uuid`, weekStart.Format(dateLayout), meID).
@@ -329,7 +333,7 @@ func (s *Store) Leaderboard(ctx context.Context, period string, limit int, meID 
 		}
 	} else {
 		err = s.db.QueryRow(ctx, `
-			SELECT u.name, u.avatar_url, st.xp, st.level, 1 + (SELECT count(*) FROM user_stats o WHERE o.xp > st.xp)
+			SELECT u.name, `+avatarExpr+`, st.xp, st.level, 1 + (SELECT count(*) FROM user_stats o WHERE o.xp > st.xp)
 			FROM user_stats st JOIN users u ON u.id = st.user_id
 			WHERE st.user_id = $1::uuid`, meID).
 			Scan(&me.Name, &me.AvatarURL, &me.XP, &me.Level, &me.Rank)
@@ -350,4 +354,28 @@ func displayName(n string) string {
 		return "dot user"
 	}
 	return n
+}
+
+// SetAvatar makes pic (a small PNG or JPEG) the user's picture; nil goes
+// back to their Google picture. It returns the user as now shown.
+func (s *Store) SetAvatar(ctx context.Context, userID string, pic []byte) (User, error) {
+	return scanUser(s.db.QueryRow(ctx, `
+		UPDATE users AS u SET avatar = $2, avatar_version = avatar_version + 1
+		WHERE id = $1::uuid
+		RETURNING `+userCols, userID, pic))
+}
+
+// Avatar is a user's chosen picture (ErrNotFound if they have none).
+func (s *Store) Avatar(ctx context.Context, userID string) ([]byte, error) {
+	var pic []byte
+	err := s.db.QueryRow(ctx, `SELECT avatar FROM users WHERE id = $1::uuid AND avatar IS NOT NULL`, userID).Scan(&pic)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return pic, err
+}
+
+// GetUser is one user, as shown.
+func (s *Store) GetUser(ctx context.Context, userID string) (User, error) {
+	return scanUser(s.db.QueryRow(ctx, `SELECT `+userCols+` FROM users u WHERE u.id = $1::uuid`, userID))
 }

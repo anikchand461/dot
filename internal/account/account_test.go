@@ -147,3 +147,18 @@ func mainPath(t *testing.T, account string) string {
 	}
 	return filepath.Join(dir, "dot", "stats-"+account+".json")
 }
+
+func TestPictureURL(t *testing.T) {
+	t.Setenv("DOT_SERVER_URL", "https://example.test/")
+	for in, want := range map[string]string{
+		"":                 "",
+		"/avatars/abc?v=2": "https://example.test/avatars/abc?v=2",
+		"https://lh3.googleusercontent.com/a/ACg8ocK=s96-c": "https://lh3.googleusercontent.com/a/ACg8ocK=s320-c",
+		"https://lh3.googleusercontent.com/a/ACg8ocK":       "https://lh3.googleusercontent.com/a/ACg8ocK=s320-c",
+		"https://example.org/me.png":                        "https://example.org/me.png",
+	} {
+		if got := PictureURL(in, 320); got != want {
+			t.Errorf("PictureURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
