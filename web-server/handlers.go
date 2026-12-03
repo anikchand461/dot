@@ -34,6 +34,9 @@ func (s *Server) Routes() *gin.Engine {
 	})
 	_ = r.SetTrustedProxies(nil)
 
+	r.GET("/", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"name": "dot web server", "ok": true, "docs": "https://github.com/anikchand461/dot/tree/main/web-server"})
+	})
 	r.GET("/healthz", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 	r.GET("/readyz", s.ready)
 

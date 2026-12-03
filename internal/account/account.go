@@ -21,7 +21,7 @@ import (
 // -ldflags "-X dot/internal/account.ServerURL=... -X dot/internal/account.ClientID=...",
 // and DOT_SERVER_URL / DOT_GOOGLE_CLIENT_ID override them when testing.
 var (
-	ServerURL = "https://dot-web-server.onrender.com"
+	ServerURL = "https://dot-unww.onrender.com"
 	ClientID  = ""
 )
 
