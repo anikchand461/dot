@@ -125,6 +125,10 @@ func SignIn(ctx context.Context, open func(url string)) (User, error) {
 	if s.Token == "" {
 		return User{}, errors.New("couldn't finish signing in: no session")
 	}
+	if p, ok := otherProfileWith(s.User.ID); ok {
+		go endSession(s.Token) // keep the other window's sign-in as it is
+		return User{}, ErrInOtherWindow{Email: s.User.Email, Profile: p}
+	}
 	if err := activate(s); err != nil {
 		return User{}, err
 	}

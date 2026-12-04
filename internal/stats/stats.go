@@ -28,6 +28,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"dot/internal/profile"
 )
 
 // Data is what is kept, as JSON.
@@ -151,7 +153,12 @@ func backupPath(dir, account string) string {
 // fileName puts the account in a stats file's name: "stats-<id>.json".
 func fileName(name, account string) string {
 	if account == "" {
-		return name
+		account = profile.Suffix() // each profile has a guest of its own
+		if account == "" {
+			return name
+		}
+		ext := filepath.Ext(name)
+		return name[:len(name)-len(ext)] + account + ext
 	}
 	ext := filepath.Ext(name)
 	return name[:len(name)-len(ext)] + "-" + safeID(account) + ext

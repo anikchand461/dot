@@ -28,6 +28,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"dot/internal/account"
+	"dot/internal/profile"
 	"dot/internal/stats"
 )
 
@@ -52,7 +53,7 @@ func avatarPath() string {
 	if s, in := account.Current(); in {
 		return filepath.Join(dir, "dot", "avatar-"+safeName(s.User.ID)+".png")
 	}
-	return filepath.Join(dir, "dot", "avatar.png")
+	return filepath.Join(dir, "dot", "avatar"+profile.Suffix()+".png") // each profile's guest has its own
 }
 
 // safeName keeps an id to letters, digits and dashes, for a file name.

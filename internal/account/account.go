@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dot/internal/profile"
 )
 
 // ServerURL is dot's web server and ClientID the Google OAuth client
@@ -63,14 +65,49 @@ var cur struct {
 	loaded bool
 }
 
-// sessionPath is where the sign-in is kept: in dot's own data folder,
-// readable only by this user.
-func sessionPath() string {
-	dir, err := os.UserConfigDir()
+// sessionPath is where the sign-in is kept: in dot's own data folder
+// (each profile's own, see package profile), readable only by this user.
+func sessionPath() string { return sessionPathOf(profile.Name()) }
+
+func sessionPathOf(name string) string {
+	dir, err := profile.DirOf(name)
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "dot", "account.json")
+	return filepath.Join(dir, "account.json")
+}
+
+// UserIn is who is signed in to another profile (ok false: no one).
+func UserIn(name string) (User, bool) {
+	var s Session
+	b, err := os.ReadFile(sessionPathOf(name))
+	if err != nil || json.Unmarshal(b, &s) != nil || s.Token == "" {
+		return User{}, false
+	}
+	return s.User, true
+}
+
+// ErrInOtherWindow is SignIn's answer when the chosen account is already
+// signed in to another profile: two copies of dot would then write the
+// same stats.
+type ErrInOtherWindow struct{ Email, Profile string }
+
+func (e ErrInOtherWindow) Error() string {
+	return e.Email + " is already signed in to " + profile.Label(e.Profile) + ". Choose another account here"
+}
+
+// otherProfileWith is the other profile signed in as user id, if any.
+func otherProfileWith(id string) (string, bool) {
+	me := profile.Name()
+	for _, p := range profile.All() {
+		if p == me {
+			continue
+		}
+		if u, ok := UserIn(p); ok && u.ID == id {
+			return p, true
+		}
+	}
+	return "", false
 }
 
 // Current is who is signed in (ok false: no one).

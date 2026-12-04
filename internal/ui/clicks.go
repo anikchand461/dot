@@ -151,7 +151,7 @@ func (a *App) handleClicks(gtx C) {
 	}
 
 	// Menu.
-	actions := []func(){a.goHome, a.newNotebook, func() { a.newWindow("") }, a.doOpen, a.choosePDF, func() { a.doSave(false, false) }, func() { a.doSave(true, false) },
+	actions := []func(){a.goHome, a.newNotebook, func() { a.newWindow("") }, a.newProfileWindow, a.doOpen, a.choosePDF, func() { a.doSave(false, false) }, func() { a.doSave(true, false) },
 		a.insertImageFile, a.insertPDFPages, a.insertImagePage, a.exportPDF, a.exportPNG, func() { a.showHelp = true }, a.replayTour}
 	for i := range a.menuItems {
 		if a.menuItems[i].Clicked(gtx) {

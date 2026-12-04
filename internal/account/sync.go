@@ -12,17 +12,20 @@ import (
 	"sync"
 	"time"
 
+	"dot/internal/profile"
 	"dot/internal/stats"
 )
 
-// Keeping the account's dashboard data in step with the server, cheaply:
-// there is no polling. A sync runs when dot starts, when the Leaderboard
-// is opened or refreshed, every 10 minutes only if the stats changed,
-// and once on quit. Offline, tries back off (1, 2, 4 … 30 minutes); the
-// next one simply succeeds when the network is back.
+// Keeping the account's dashboard data in step with the server, cheaply
+// (the free server sleeps when idle, so dot rarely wakes it): there is
+// no polling. While dot is open, one sync every 2 hours, and only if
+// the stats changed; one on quit, again only if they changed; and when
+// the user signs in or presses Refresh on the Leaderboard. A failed send
+// is retried sooner (1, 2, 4 … 30 minutes); the next one simply
+// succeeds when the network is back.
 
 const (
-	syncEvery  = 10 * time.Minute
+	syncEvery  = 2 * time.Hour
 	maxBackoff = 30 * time.Minute
 )
 
@@ -50,10 +53,7 @@ func Start() {
 	}
 	syncer.started = true
 	syncer.kick = make(chan struct{}, 1)
-	go syncLoop()
-	if _, ok := Current(); ok {
-		go func() { time.Sleep(3 * time.Second); SyncNow() }() // after the window is up
-	}
+	go syncLoop() // nothing is sent at startup: the first check is syncEvery away
 }
 
 // SyncNow asks for a sync (sending and fetching) soon, without waiting.
@@ -206,11 +206,11 @@ var boards struct {
 }
 
 func boardsPath() string {
-	dir, err := os.UserConfigDir()
+	dir, err := profile.Dir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "dot", "leaderboard.json")
+	return filepath.Join(dir, "leaderboard.json")
 }
 
 // SavedBoard is the last fetched leaderboard for period ("all" or

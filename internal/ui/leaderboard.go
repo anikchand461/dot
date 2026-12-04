@@ -84,7 +84,8 @@ func (a *App) signOut() {
 // another account's (or the guest's) are now in use.
 func (a *App) accountChanged() {
 	a.homeUI.sumAt, a.statsUI.at, a.levelUI.at = time.Time{}, time.Time{}, time.Time{}
-	forgetAvatar() // each account has its own picture
+	forgetAvatar()  // each account has its own picture
+	a.updateTitle() // it names the account
 	a.syncPicture()
 	b := &a.boardUI
 	b.have, b.err, b.board = false, "", account.Board{}
@@ -181,9 +182,10 @@ func (a *App) openBoard() {
 	a.loadBoard(false)
 }
 
-// loadBoard shows the saved board at once, then fetches a fresh one in
-// the background (sending the latest stats first, so the user's rank is
-// current). refresh is the Refresh button: at most one every 5 seconds.
+// loadBoard shows the saved board. The server is asked only when the
+// user presses Refresh (refresh true, at most one every 5 seconds) or
+// there is no saved board yet; the fetch sends the latest stats first,
+// so the user's rank is current.
 func (a *App) loadBoard(refresh bool) {
 	b := &a.boardUI
 	if _, in := account.Current(); !in {
@@ -194,6 +196,9 @@ func (a *App) loadBoard(refresh bool) {
 		b.board, b.at, b.have = saved, at, true
 	} else {
 		b.have = false
+	}
+	if !refresh && b.have {
+		return // the saved board, with "Updated … ago"; Refresh fetches a new one
 	}
 	if b.loading || refresh && time.Since(b.refreshAt) < 5*time.Second {
 		return

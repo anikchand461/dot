@@ -354,6 +354,10 @@ func (a *App) badgePopup(gtx C) {
 	if len(a.pops) == 0 {
 		return
 	}
+	if a.focus && !a.home { // focus mode: they wait, and slide in once it ends
+		a.popAt = gtx.Now
+		return
+	}
 	el := gtx.Now.Sub(a.popAt)
 	if el >= popIn+popHold+popOut {
 		a.pops = a.pops[1:]

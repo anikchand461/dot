@@ -1,5 +1,5 @@
 // Command dot (dot!) is an offline, Xournal++-compatible handwriting and
-// note-taking app. Usage: dot [file.xopp | file.pdf ...]
+// note-taking app. Usage: dot [--profile=<name>] [file.xopp | file.pdf ...]
 //
 // Every window is independent (its own file, undo and tools), like browser
 // windows; the app quits when the last window closes.
@@ -15,6 +15,7 @@ import (
 	"gioui.org/app"
 	"gioui.org/unit"
 
+	"dot/internal/profile"
 	"dot/internal/ui"
 )
 
@@ -43,8 +44,12 @@ func main() {
 		debug.SetMemoryLimit(memoryLimit)
 	}
 	startDebugServer()
+	// --profile=<name>: another copy of dot with its own sign-in.
+	name, args := profile.ParseArgs(os.Args[1:])
+	profile.Set(name)
+	profile.Claim()
 	var paths []string
-	for _, a := range os.Args[1:] {
+	for _, a := range args {
 		if !strings.HasPrefix(a, "-psn") { // macOS Finder process serial number
 			paths = append(paths, a)
 		}

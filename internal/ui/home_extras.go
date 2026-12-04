@@ -209,6 +209,7 @@ func (a *App) homeAvatar(gtx C, lv levelState) D {
 				}))
 				ch = append(ch, who...)
 			}
+			ch = append(ch, a.profileItems()...)
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
 		})
 	})

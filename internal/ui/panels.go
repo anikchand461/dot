@@ -299,10 +299,12 @@ func (a *App) canvasArea(gtx C) D {
 		})
 		a.tourUI.zoom = atRect(gtx, layout.SE, layout.UniformInset(edge), a.zoomPill)
 	}
-	if gtx.Now.Before(a.toastUntil) {
+	toast := gtx.Now.Before(a.toastUntil)
+	if toast {
 		at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
 		gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
 	}
+	a.focusHintView(gtx, toast)
 	return D{Size: size}
 }
 
@@ -1225,7 +1227,7 @@ func (a *App) menuCard(gtx C) D {
 		g          glyph
 		label, key string
 	}{
-		{gHome, "Home · all notebooks", keyLabel(actHome)}, {gAdd, "New notebook", keyLabel(actNew)}, {gWindow, "New window", keyLabel(actNewWindow)}, {iconGlyph(iconsFolder), "Open…", keyLabel(actOpen)}, {gPDF, "Annotate a PDF…", ""}, {iconGlyph(iconsSave), "Save", keyLabel(actSave)},
+		{gHome, "Home · all notebooks", keyLabel(actHome)}, {gAdd, "New notebook", keyLabel(actNew)}, {gWindow, "New window", keyLabel(actNewWindow)}, {gAccount, "New window for another account", ""}, {iconGlyph(iconsFolder), "Open…", keyLabel(actOpen)}, {gPDF, "Annotate a PDF…", ""}, {iconGlyph(iconsSave), "Save", keyLabel(actSave)},
 		{iconGlyph(iconsSave), "Save as…", keyLabel(actSaveAs)}, {gImage, "Insert image…", "or " + kb(kSC, "V").label()},
 		{gPDF, "Insert PDF pages after this one…", ""}, {gImage, "Insert picture as a new page…", ""}, {gExport, "Export as PDF…", keyLabel(actExport)},
 		{gExport, "Export page as PNG…", ""}, {gHelp, "Keyboard shortcuts", keyLabel(actHelp)}, {gHelp, "Take the tour", ""},

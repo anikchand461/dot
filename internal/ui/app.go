@@ -397,7 +397,8 @@ type App struct {
 
 	showPages, showSetup, showMenu, showStyle, showHelp bool
 	allPages                                            bool
-	focus                                               bool // hide everything but the page and dock
+	focus                                               bool // hide everything but the page and dock; badges wait
+	focusHint                                           focusHint
 	home                                                bool // the Home page (all notebooks) is showing
 	homeUI                                              homeState
 	statsUI                                             statsState
@@ -471,7 +472,7 @@ type App struct {
 	zoomCtl                                                          [6]widget.Clickable // back, forward, new line, less, more, close
 	menuBtn, undoBtn, redoBtn, pagesBtn, setupBtn, helpBtn, styleBtn widget.Clickable
 	backdrop                                                         widget.Clickable
-	menuItems                                                        [14]widget.Clickable
+	menuItems                                                        [15]widget.Clickable
 	saveFolderBtn, revealFolderBtn                                   widget.Clickable
 	themeBtn                                                         widget.Clickable // light/dark, in the menu
 	checkUpdBtn, autoUpdBtn, getUpdBtn                               widget.Clickable // updates, in the menu
@@ -533,8 +534,7 @@ func Run(w *app.Window, path string, opts Options) error {
 	// account has stats of its own.
 	signedIn, _ := account.Current()
 	stats.OpenAs(a.cfg.Dir(), signedIn.User.ID)
-	account.Start() // background sync, only when signed in
-	a.syncPicture() // the account's picture, if it changed elsewhere
+	account.Start() // background sync every 2 hours, only when signed in and the stats changed
 	account.OnSignedOut = func() {
 		a.async(func() func() {
 			return func() {
@@ -823,7 +823,7 @@ func (a *App) updateTitle() {
 	if a.home {
 		name = "Home"
 	}
-	if t := name + " — dot!"; t != a.winTitle {
+	if t := name + " — dot!" + titleSuffix(); t != a.winTitle {
 		a.winTitle = t
 		a.w.Option(app.Title(t))
 	}
@@ -1786,8 +1786,9 @@ func (a *App) runAction(gtx C, act action) {
 		a.startEyedropper()
 	case actFocus:
 		a.focus = !a.focus
+		a.focusHint.until = time.Time{} // it has been found
 		if a.focus {
-			a.notify("Focus mode · press " + keyLabel(actFocus) + " or Esc to exit")
+			a.notify("Focus mode · no badges or pop-ups · press " + keyLabel(actFocus) + " or Esc to exit")
 		}
 	case actHelp:
 		if a.showHelp {
