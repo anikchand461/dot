@@ -33,12 +33,14 @@ var eng struct {
 	inst pdfium.Pdfium
 	err  error
 	docs map[string]references.FPDF_DOCUMENT // open source PDFs by path
+	used time.Time                           // the last call into PDFium
 }
 
 // instance starts PDFium on first use. Compiled WebAssembly is cached on
 // disk, so only the very first launch pays the compile cost.
 // Callers must hold eng.
 func instance() (pdfium.Pdfium, error) {
+	eng.used = time.Now()
 	if eng.inst != nil || eng.err != nil {
 		return eng.inst, eng.err
 	}
@@ -63,6 +65,42 @@ func instance() (pdfium.Pdfium, error) {
 	}
 	eng.pool, eng.inst, eng.docs = pool, inst, map[string]references.FPDF_DOCUMENT{}
 	return inst, nil
+}
+
+// Trim shuts PDFium down when it has had nothing to do for idle and
+// holds memory no PDF on screen needs: no PDF is in use (inUse is empty),
+// or it still has a PDF open that no longer is. PDFium's memory only
+// grows, so a big PDF keeps it large until the engine stops; the next
+// call starts it again (in well under a second, from the compiled code
+// cached on disk) and reopens only what is needed. It reports whether it
+// shut down.
+func Trim(inUse map[string]bool, idle time.Duration) bool {
+	eng.Lock()
+	defer eng.Unlock()
+	if eng.inst == nil || time.Since(eng.used) < idle {
+		return false
+	}
+	unneeded := len(inUse) == 0
+	for p := range eng.docs {
+		unneeded = unneeded || !inUse[p]
+	}
+	if !unneeded {
+		return false
+	}
+	for _, d := range eng.docs {
+		eng.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: d})
+	}
+	eng.inst.Close()
+	eng.pool.Close() // frees the WebAssembly memory and compiled code
+	eng.inst, eng.pool, eng.docs = nil, nil, nil
+	return true
+}
+
+// Running reports whether PDFium is started.
+func Running() bool {
+	eng.Lock()
+	defer eng.Unlock()
+	return eng.inst != nil
 }
 
 // open returns the (cached) document for path. Callers must hold eng.

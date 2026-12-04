@@ -102,63 +102,73 @@ func (a *App) homeHeader(gtx C) D {
 
 func (a *App) homeBrandRow(gtx C) D {
 	h := &a.homeUI
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return logoMark(gtx, gtx.Dp(38)) })
-		}),
-		layout.Rigid(func(gtx C) D {
-			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					l := material.H5(a.th, "dot")
-					l.Font.Weight, l.Color = font.Bold, cText
-					return l.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx C) D {
-					l := material.H5(a.th, "!")
-					l.Font.Weight, l.Color = font.Bold, cAccent
-					return l.Layout(gtx)
-				}),
-			)
-		}),
-		layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-		layout.Rigid(func(gtx C) D {
-			if a.path == "" && isEmpty(a.doc) {
-				return D{}
+	brand := func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return logoMark(gtx, gtx.Dp(38)) })
+			}),
+			layout.Rigid(func(gtx C) D {
+				return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						l := material.H5(a.th, "dot")
+						l.Font.Weight, l.Color = font.Bold, cText
+						return l.Layout(gtx)
+					}),
+					layout.Rigid(func(gtx C) D {
+						l := material.H5(a.th, "!")
+						l.Font.Weight, l.Color = font.Bold, cAccent
+						return l.Layout(gtx)
+					}),
+				)
+			}),
+		)
+	}
+	// The buttons, in order; the ones that don't apply are left out.
+	var btns []layout.Widget
+	if a.path != "" || !isEmpty(a.doc) {
+		btns = append(btns, func(gtx C) D { return a.flatButton(gtx, &h.backBtn, gUndo, "Back to "+a.baseName(), false) })
+	}
+	if a.inSplit {
+		btns = append(btns, func(gtx C) D { return a.flatButton(gtx, &a.closeSide, gClose, "Close this side", false) })
+	}
+	if rel, ok := newerRelease(); ok {
+		btns = append(btns, func(gtx C) D {
+			return a.gradientButton(gtx, &h.updateBtn, gExport, "Update to "+rel.Version, hueTeal, hueGreen)
+		})
+	}
+	btns = append(btns,
+		func(gtx C) D { return a.themeButton(gtx, &h.themeBtn) },
+		func(gtx C) D {
+			news := h.news.Badges + h.news.Levels + h.news.Recaps
+			return a.withBubble(gtx, news, func(gtx C) D {
+				return a.gradientButton(gtx, &h.statsBtn, gAnalytics, "Analytics", hueViolet, huePink)
+			})
+		},
+		func(gtx C) D { return a.flatButton(gtx, &h.boardBtn, gTrophy, "Leaderboard", false) },
+		func(gtx C) D { return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false) },
+		a.accountButton,
+	)
+	// One row if everything fits, else the brand on its own line and the
+	// buttons wrapping below it (never squeezed).
+	if fitsInRow(gtx, gtx.Dp(10), append([]layout.Widget{brand, func(gtx C) D { return D{Size: image.Pt(gtx.Dp(14), 0)} }}, btns...)...) {
+		ch := []layout.FlexChild{
+			layout.Rigid(brand),
+			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
+		}
+		for i, b := range btns {
+			left := unit.Dp(10)
+			if i == 0 {
+				left = 0
 			}
-			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-				return a.flatButton(gtx, &h.backBtn, gUndo, "Back to "+a.baseName(), false)
-			})
-		}),
+			b := b
+			ch = append(ch, layout.Rigid(func(gtx C) D { return layout.Inset{Left: left}.Layout(gtx, b) }))
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(brand),
 		layout.Rigid(func(gtx C) D {
-			if !a.inSplit {
-				return D{}
-			}
-			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-				return a.flatButton(gtx, &a.closeSide, gClose, "Close this side", false)
-			})
-		}),
-		layout.Rigid(func(gtx C) D { return a.updateButton(gtx, &h.updateBtn) }),
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return a.themeButton(gtx, &h.themeBtn) })
-		}),
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-				news := h.news.Badges + h.news.Levels + h.news.Recaps
-				return a.withBubble(gtx, news, func(gtx C) D {
-					return a.gradientButton(gtx, &h.statsBtn, gAnalytics, "Analytics", hueViolet, huePink)
-				})
-			})
-		}),
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-				return a.flatButton(gtx, &h.boardBtn, gTrophy, "Leaderboard", false)
-			})
-		}),
-		layout.Rigid(func(gtx C) D {
-			return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false)
-		}),
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Left: 10}.Layout(gtx, a.accountButton)
+			return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return flowGap(gtx, 10, btns...) })
 		}),
 	)
 }
@@ -221,6 +231,37 @@ func (a *App) homeToolbar(gtx C) D {
 				}))
 			}),
 		)
+	}
+	// Too narrow even for that: wrap into rows instead of squeezing (the
+	// tour, which points at the one-row layout, waits for a wider window).
+	count := func(gtx C) D {
+		n := "notebooks"
+		if len(h.notes) == 1 {
+			n = "notebook"
+		}
+		return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
+			return a.text(gtx, fmt.Sprintf("%d %s in", len(h.notes), n), cMuted, 13)
+		})
+	}
+	sort := func(gtx C) D {
+		return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
+	}
+	newBtn := func(gtx C) D { return a.flatButton(gtx, &h.newBtn, gAdd, "New notebook", true) }
+	pdfBtn := func(gtx C) D { return a.flatButton(gtx, &h.pdfBtn, gPDF, "Annotate PDF", false) }
+	openBtn := func(gtx C) D { return a.flatButton(gtx, &h.openBtn, iconGlyph(iconsFolder), "Open…", false) }
+	keysBtn := func(gtx C) D { return a.flatButton(gtx, &h.keysBtn, gKeyboard, "Keyboard shortcuts", false) }
+	row := []layout.Widget{newBtn, pdfBtn, openBtn, a.folderButton, sort}
+	if !narrow {
+		row = append(row, a.formatSwitch, count)
+	}
+	g.wrapped = !fitsInRow(gtx, gtx.Dp(14), row...)
+	if g.wrapped {
+		return layout.Inset{Bottom: 20}.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx C) D { return flowGap(gtx, 10, newBtn, pdfBtn, openBtn) }),
+				layout.Rigid(func(gtx C) D { return flowGap(gtx, 10, a.folderButton, sort, keysBtn) }),
+			)
+		})
 	}
 	return layout.Inset{Bottom: 20}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx C) D {

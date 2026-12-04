@@ -38,7 +38,7 @@ func tourText(s string) string {
 // startHomeTour shows Home's tour on the first launch. People who already
 // use dot! (they finished the notebook tour) aren't shown it.
 func (a *App) startHomeTour() {
-	if a.cfg.HomeTourDone || a.cfg.TourDone || a.tourUI.on || a.isPane {
+	if a.cfg.HomeTourDone || a.cfg.TourDone || a.tourUI.on || a.isPane || a.homeUI.geo.wrapped {
 		return
 	}
 	if s := settings.Load(); s.HomeTourDone || s.TourDone { // another window got there first
@@ -56,6 +56,7 @@ type homeGeo struct {
 	pad, itemW                                                      int
 	itemH                                                           [4]int // header, toolbar, templates, search
 	narrow                                                          bool
+	wrapped                                                         bool // the toolbar wrapped into rows
 	barW, barH                                                      int
 	newSz, fmtSz, pdfSz, openSz, folderSz, sortSz, keysSz, searchSz image.Point
 }

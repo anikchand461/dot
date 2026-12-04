@@ -246,37 +246,68 @@ func (a *App) statsHeader(gtx C) D {
 	return layout.Inset{Top: 26, Bottom: 22}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		m := op.Record(gtx.Ops)
-		dims := layout.Inset{Top: 20, Bottom: 20, Left: 20, Right: 20}.Layout(gtx, func(gtx C) D {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &s.backBtn, gLeft, "Home", false) }),
-				layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(20), 0)} }),
-				layout.Rigid(func(gtx C) D { return a.avatarRing(gtx, gtx.Dp(76), a.currentLevel(gtx.Now), false) }),
-				layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(18), 0)} }),
+		home := func(gtx C) D { return a.flatButton(gtx, &s.backBtn, gLeft, "Home", false) }
+		reset := func(gtx C) D { return a.flatButton(gtx, &s.resetBtn, gDelete, "Reset analytics", false) }
+		avatar := func(gtx C) D { return a.avatarRing(gtx, gtx.Dp(76), a.currentLevel(gtx.Now), false) }
+		info := func(gtx C) D {
+			lv := a.currentLevel(gtx.Now)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					lv := a.currentLevel(gtx.Now)
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx C) D {
-							l := material.H4(a.th, "Analytics")
-							l.Font.Weight, l.Color = font.Bold, cText
-							return l.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx C) D {
-							return a.text(gtx, fmt.Sprintf("Counting since %s  ·  %d of %d badges earned", since, got, len(stats.Badges)), cMuted, 13.5)
-						}),
-						layout.Rigid(func(gtx C) D {
-							return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.xpBar(gtx, lv) })
-						}),
+					l := material.H4(a.th, "Analytics")
+					l.Font.Weight, l.Color = font.Bold, cText
+					return l.Layout(gtx)
+				}),
+				layout.Rigid(func(gtx C) D {
+					return a.text(gtx, fmt.Sprintf("Counting since %s  ·  %d of %d badges earned", since, got, len(stats.Badges)), cMuted, 13.5)
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.xpBar(gtx, lv) })
+				}),
+			)
+		}
+		right := func(gtx C) D {
+			// Reset on top, the recaps box (when there are recaps) under it.
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.End}.Layout(gtx,
+				layout.Rigid(reset),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 10}.Layout(gtx, a.recapBox)
+				}),
+			)
+		}
+		dims := layout.Inset{Top: 20, Bottom: 20, Left: 20, Right: 20}.Layout(gtx, func(gtx C) D {
+			if fitsInRow(gtx, gtx.Dp(20), home, avatar, info, right) {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(home),
+					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(20), 0)} }),
+					layout.Rigid(avatar),
+					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(18), 0)} }),
+					layout.Rigid(info),
+					layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
+					layout.Rigid(right),
+				)
+			}
+			// Narrow (a split view's side): Home and Reset on top, then the
+			// picture beside the title, then the recaps; nothing squeezed.
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(home),
+						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
+						layout.Rigid(reset),
 					)
 				}),
-				layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 				layout.Rigid(func(gtx C) D {
-					// Reset on top, the recaps box (when there are recaps) under it.
-					return layout.Flex{Axis: layout.Vertical, Alignment: layout.End}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &s.resetBtn, gDelete, "Reset analytics", false) }),
-						layout.Rigid(func(gtx C) D {
-							return layout.Inset{Top: 10}.Layout(gtx, a.recapBox)
-						}),
-					)
+					return layout.Inset{Top: 18}.Layout(gtx, func(gtx C) D {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(avatar),
+							layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(18), 0)} }),
+							layout.Flexed(1, info),
+						)
+					})
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 14}.Layout(gtx, a.recapBox)
 				}),
 			)
 		})
@@ -531,12 +562,13 @@ func (a *App) statsGraph(gtx C) D {
 								l.Font.Weight, l.Color = font.SemiBold, cText
 								return l.Layout(gtx)
 							}),
-							layout.Rigid(func(gtx C) D {
-								return layout.Inset{Left: 12}.Layout(gtx, func(gtx C) D {
+							// The total takes the room left (wrapping if it must),
+							// so the year picker is never squeezed.
+							layout.Flexed(1, func(gtx C) D {
+								return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
 									return a.text(gtx, fmtDur(total)+" "+r.label, cMuted, 12.5)
 								})
 							}),
-							layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 							layout.Rigid(a.yearPicker),
 						)
 					})
@@ -999,13 +1031,13 @@ func (a *App) resetDialog(gtx C) {
 
 // xpBar: "Level 7 · Scholar", a bar towards the next level, and the XP.
 func (a *App) xpBar(gtx C, lv levelState) D {
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Rigid(func(gtx C) D {
-			return a.text(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), onCard(huePink), 13)
-		}),
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
-				w, h := gtx.Dp(220), gtx.Dp(8)
+	name := func(gtx C) D {
+		return a.text(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), onCard(huePink), 13)
+	}
+	barAt := func(in layout.Inset) layout.Widget {
+		return func(gtx C) D {
+			return in.Layout(gtx, func(gtx C) D {
+				w, h := min(gtx.Dp(220), gtx.Constraints.Max.X), gtx.Dp(8)
 				r := image.Rectangle{Max: image.Pt(w, h)}
 				paint.FillShape(gtx.Ops, cardLine, clip.UniformRRect(r, h/2).Op(gtx.Ops))
 				if lv.span > 0 && lv.into > 0 {
@@ -1014,10 +1046,28 @@ func (a *App) xpBar(gtx C, lv levelState) D {
 				}
 				return D{Size: image.Pt(w, h)}
 			})
-		}),
-		layout.Rigid(func(gtx C) D {
-			return a.text(gtx, fmt.Sprintf("%s XP · %s to Level %d", stats.Commas(lv.total), stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 12.5)
-		}),
+		}
+	}
+	bar := barAt(layout.Inset{Left: 12, Right: 12})
+	xp := func(gtx C) D {
+		return a.text(gtx, fmt.Sprintf("%s XP · %s to Level %d", stats.Commas(lv.total), stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 12.5)
+	}
+	if fitsInRow(gtx, 0, name, bar, xp) {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(name), layout.Rigid(bar), layout.Rigid(xp))
+	}
+	if fitsInRow(gtx, 0, name, bar) { // the XP on its own line, under the bar
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(name), layout.Rigid(bar))
+			}),
+			layout.Rigid(func(gtx C) D { return layout.Inset{Top: 4}.Layout(gtx, xp) }),
+		)
+	}
+	// Narrower still: the level, the bar (no wider than the room), the XP.
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(name),
+		layout.Rigid(barAt(layout.Inset{Top: 6, Bottom: 6})),
+		layout.Rigid(xp),
 	)
 }
 

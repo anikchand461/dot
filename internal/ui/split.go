@@ -74,6 +74,7 @@ var leftSide, rightSide = new(int), new(int)
 
 // layoutWindow lays out the window: one app, or two side by side.
 func (a *App) layoutWindow(gtx C) {
+	defer a.reportPDFs()
 	p := a.pane
 	if p == nil {
 		a.keysOff, a.inSplit, a.cv.SharedWindow = false, false, false

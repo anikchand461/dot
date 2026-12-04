@@ -399,7 +399,9 @@ type App struct {
 	allPages                                            bool
 	focus                                               bool // hide everything but the page and dock; badges wait
 	focusHint                                           focusHint
-	home                                                bool // the Home page (all notebooks) is showing
+	pdfLast                                             pdfShown // what reportPDFs last saw of this side
+	pdfSides                                            int      // how many sides it last reported
+	home                                                bool     // the Home page (all notebooks) is showing
 	homeUI                                              homeState
 	statsUI                                             statsState
 	boardUI                                             boardState         // the Leaderboard page
@@ -572,6 +574,7 @@ func Run(w *app.Window, path string, opts Options) error {
 		a.exp.ListenEvents(ev)
 		switch e := ev.(type) {
 		case app.DestroyEvent:
+			canvas.UsePDFs(a.w, nil) // its PDFs' memory can go
 			settings.Save(a.collectSettings())
 			stats.Flush()
 			account.FinalSync(3 * time.Second) // send the last stats, if online

@@ -421,6 +421,29 @@ func flow(gtx C, ws ...layout.Widget) D {
 	return D{Size: image.Pt(width, y+rowH)}
 }
 
+// fitsInRow reports whether ws, at their natural sizes and gap px apart,
+// fit across gtx in one row. Squeezed into less, a widget wraps its label
+// letter by letter, so rows that don't fit should wrap instead.
+func fitsInRow(gtx C, gap int, ws ...layout.Widget) bool {
+	free := gtx
+	free.Constraints = layout.Constraints{Max: gtx.Constraints.Max}
+	need := -gap
+	for _, w := range ws {
+		need += recordWidget(free, w).dims.Size.X + gap
+	}
+	return need <= gtx.Constraints.Max.X
+}
+
+// flowGap is flow with gap dp between widgets and between rows.
+func flowGap(gtx C, gap unit.Dp, ws ...layout.Widget) D {
+	spaced := make([]layout.Widget, len(ws))
+	for i, w := range ws {
+		w := w
+		spaced[i] = func(gtx C) D { return layout.Inset{Right: gap, Bottom: gap}.Layout(gtx, w) }
+	}
+	return flow(gtx, spaced...)
+}
+
 var (
 	iconsFolder = icons.FileFolderOpen
 	iconsSave   = icons.ContentSave

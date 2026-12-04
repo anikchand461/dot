@@ -330,72 +330,90 @@ func (a *App) boardHeader(gtx C) D {
 	return layout.Inset{Top: 26, Bottom: 18}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		m := op.Record(gtx.Ops)
-		dims := layout.UniformInset(20).Layout(gtx, func(gtx C) D {
+		home := func(gtx C) D { return a.flatButton(gtx, &b.backBtn, gLeft, "Home", false) }
+		title := func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &b.backBtn, gLeft, "Home", false) }),
-						layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(20), 0)} }),
-						layout.Rigid(func(gtx C) D {
-							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx C) D {
-									l := material.H4(a.th, "Leaderboard")
-									l.Font.Weight, l.Color = font.Bold, cText
-									return l.Layout(gtx)
-								}),
-								layout.Rigid(func(gtx C) D {
-									sub := "Sign in to see where you stand"
-									if in {
-										sub = "Signed in as " + displayName(s.User)
-										if b.have && b.board.Me != nil {
-											sub += fmt.Sprintf("  ·  you're #%d", b.board.Me.Rank)
-										}
-										if b.have && b.board.Players > 0 {
-											sub += fmt.Sprintf(" of %d %s", b.board.Players, plural2(b.board.Players, "player", "players"))
-											if b.board.Me == nil {
-												sub = strings.Replace(sub, " of ", "  ·  ", 1)
-											}
-										}
-									}
-									return a.text(gtx, sub, cMuted, 13.5)
-								}),
-							)
-						}),
-						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-						layout.Rigid(func(gtx C) D {
-							if !in {
-								return D{}
-							}
-							label := "Refresh"
-							if b.loading {
-								label = "Refreshing…"
-							}
-							return a.flatButton(gtx, &b.refreshBtn, gRefresh, label, false)
-						}),
-					)
+					l := material.H4(a.th, "Leaderboard")
+					l.Font.Weight, l.Color = font.Bold, cText
+					return l.Layout(gtx)
 				}),
 				layout.Rigid(func(gtx C) D {
-					if !in {
-						return D{}
+					sub := "Sign in to see where you stand"
+					if in {
+						sub = "Signed in as " + displayName(s.User)
+						if b.have && b.board.Me != nil {
+							sub += fmt.Sprintf("  ·  you're #%d", b.board.Me.Rank)
+						}
+						if b.have && b.board.Players > 0 {
+							sub += fmt.Sprintf(" of %d %s", b.board.Players, plural2(b.board.Players, "player", "players"))
+							if b.board.Me == nil {
+								sub = strings.Replace(sub, " of ", "  ·  ", 1)
+							}
+						}
 					}
-					return layout.Inset{Top: 16}.Layout(gtx, func(gtx C) D {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx C) D { return a.chip(gtx, &b.tabAll, "All time · XP", b.period == "all") }),
-							layout.Rigid(func(gtx C) D { return a.chip(gtx, &b.tabWeek, "This week · time written", b.period == "week") }),
-							layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-							layout.Rigid(func(gtx C) D {
-								switch {
-								case b.err != "":
-									return a.text(gtx, b.err, cDanger, 12.5)
-								case b.have:
-									return a.text(gtx, "Updated "+updatedAgo(gtx.Now, b.at), cMuted, 12.5)
-								}
-								return D{}
-							}),
-						)
-					})
+					return a.text(gtx, sub, cMuted, 13.5)
 				}),
 			)
+		}
+		refresh := func(gtx C) D {
+			if !in {
+				return D{}
+			}
+			label := "Refresh"
+			if b.loading {
+				label = "Refreshing…"
+			}
+			return a.flatButton(gtx, &b.refreshBtn, gRefresh, label, false)
+		}
+		allTab := func(gtx C) D { return a.chip(gtx, &b.tabAll, "All time · XP", b.period == "all") }
+		weekTab := func(gtx C) D { return a.chip(gtx, &b.tabWeek, "This week · time written", b.period == "week") }
+		status := func(gtx C) D {
+			switch {
+			case b.err != "":
+				return a.text(gtx, b.err, cDanger, 12.5)
+			case b.have:
+				return a.text(gtx, "Updated "+updatedAgo(gtx.Now, b.at), cMuted, 12.5)
+			}
+			return D{}
+		}
+		spacer := layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} })
+		dims := layout.UniformInset(20).Layout(gtx, func(gtx C) D {
+			// Each row stays one line while it fits; narrower (a split
+			// view's side), it wraps instead of squeezing.
+			top := func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				if fitsInRow(gtx, gtx.Dp(20), home, title, refresh) {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(home),
+						layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(20), 0)} }),
+						layout.Rigid(title), spacer, layout.Rigid(refresh))
+				}
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						gtx.Constraints.Min.X = gtx.Constraints.Max.X
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(home), spacer, layout.Rigid(refresh))
+					}),
+					layout.Rigid(func(gtx C) D { return layout.Inset{Top: 16}.Layout(gtx, title) }),
+				)
+			}
+			tabs := func(gtx C) D {
+				if !in {
+					return D{}
+				}
+				return layout.Inset{Top: 16}.Layout(gtx, func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					if fitsInRow(gtx, gtx.Dp(16), allTab, weekTab, status) {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(allTab), layout.Rigid(weekTab), spacer, layout.Rigid(status))
+					}
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx C) D { return flowGap(gtx, 8, allTab, weekTab) }),
+						layout.Rigid(status),
+					)
+				})
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(top), layout.Rigid(tabs))
 		})
 		call := m.Stop()
 		r := image.Rectangle{Max: dims.Size}

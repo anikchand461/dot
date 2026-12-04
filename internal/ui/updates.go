@@ -5,9 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/widget"
 
 	"dot/internal/settings"
 	"dot/internal/stats"
@@ -102,17 +100,6 @@ func newerRelease() (update.Release, bool) {
 	updates.Lock()
 	defer updates.Unlock()
 	return updates.latest, updates.newer
-}
-
-// updateButton is Home's "Update to 0.7.0" (only when there is one).
-func (a *App) updateButton(gtx C, c *widget.Clickable) D {
-	rel, ok := newerRelease()
-	if !ok {
-		return D{}
-	}
-	return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D {
-		return a.gradientButton(gtx, c, gExport, "Update to "+rel.Version, hueTeal, hueGreen)
-	})
 }
 
 // toggleUpdateChecks turns automatic checks on or off, and keeps it.

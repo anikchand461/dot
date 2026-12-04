@@ -66,41 +66,39 @@ func onCard(c color.NRGBA) color.NRGBA {
 func (a *App) homeGreeting(gtx C) D {
 	h := &a.homeUI
 	now := time.Now()
-	chip := func(c *widget.Clickable, g glyph, hue color.NRGBA, label string) layout.FlexChild {
-		return layout.Rigid(func(gtx C) D {
-			return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
-				return c.Layout(gtx, func(gtx C) D {
-					m := recordWidget(gtx, func(gtx C) D {
-						return layout.Inset{Top: 5, Bottom: 5, Left: 6, Right: 12}.Layout(gtx, func(gtx C) D {
-							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx C) D {
-									sz := gtx.Dp(22)
-									r := image.Rectangle{Max: image.Pt(sz, sz)}
-									paint.FillShape(gtx.Ops, withAlpha(hue, 0x30), clip.Ellipse(r).Op(gtx.Ops))
-									isz := gtx.Dp(14)
-									t := offset(gtx, (sz-isz)/2, (sz-isz)/2)
-									g(gtx, isz, hue)
-									t.Pop()
-									return D{Size: r.Max}
-								}),
-								layout.Rigid(func(gtx C) D {
-									return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, 13) })
-								}),
-							)
-						})
+	chip := func(c *widget.Clickable, g glyph, hue color.NRGBA, label string) layout.Widget {
+		return func(gtx C) D {
+			return c.Layout(gtx, func(gtx C) D {
+				m := recordWidget(gtx, func(gtx C) D {
+					return layout.Inset{Top: 5, Bottom: 5, Left: 6, Right: 12}.Layout(gtx, func(gtx C) D {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(func(gtx C) D {
+								sz := gtx.Dp(22)
+								r := image.Rectangle{Max: image.Pt(sz, sz)}
+								paint.FillShape(gtx.Ops, withAlpha(hue, 0x30), clip.Ellipse(r).Op(gtx.Ops))
+								isz := gtx.Dp(14)
+								t := offset(gtx, (sz-isz)/2, (sz-isz)/2)
+								g(gtx, isz, hue)
+								t.Pop()
+								return D{Size: r.Max}
+							}),
+							layout.Rigid(func(gtx C) D {
+								return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, 13) })
+							}),
+						)
 					})
-					r := image.Rectangle{Max: m.dims.Size}
-					bg, line := cardBG, cardLine
-					if c.Hovered() {
-						bg, line = cardHover, withAlpha(hue, 0x90)
-					}
-					paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, r.Dy()/2).Op(gtx.Ops))
-					paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(r, r.Dy()/2).Path(gtx.Ops), Width: 1}.Op())
-					m.call.Add(gtx.Ops)
-					return m.dims
 				})
+				r := image.Rectangle{Max: m.dims.Size}
+				bg, line := cardBG, cardLine
+				if c.Hovered() {
+					bg, line = cardHover, withAlpha(hue, 0x90)
+				}
+				paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, r.Dy()/2).Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(r, r.Dy()/2).Path(gtx.Ops), Width: 1}.Op())
+				m.call.Add(gtx.Ops)
+				return m.dims
 			})
-		})
+		}
 	}
 	s := h.sum
 	streak := fmt.Sprintf("%d-day streak", s.Streak)
@@ -108,7 +106,7 @@ func (a *App) homeGreeting(gtx C) D {
 		streak = "Start a streak"
 	}
 	lv := a.currentLevel(now)
-	return layout.Inset{Top: 22}.Layout(gtx, func(gtx C) D {
+	person := func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D { return a.homeAvatar(gtx, lv) }),
 			layout.Rigid(func(gtx C) D {
@@ -126,14 +124,30 @@ func (a *App) homeGreeting(gtx C) D {
 					)
 				})
 			}),
-			chip(&h.chipToday, iconGlyph(icons.DeviceAccessTime), hueViolet, fmtDur(s.Today)+" today"),
-			chip(&h.chipStreak, iconGlyph(icons.ImageFlashOn), hueOrange, streak),
-			chip(&h.chipBadges, iconGlyph(icons.ActionStars), huePink, fmt.Sprintf("%d %s", h.badges, plural2(h.badges, "badge", "badges"))),
+		)
+	}
+	chips := []layout.Widget{
+		chip(&h.chipToday, iconGlyph(icons.DeviceAccessTime), hueViolet, fmtDur(s.Today)+" today"),
+		chip(&h.chipStreak, iconGlyph(icons.ImageFlashOn), hueOrange, streak),
+		chip(&h.chipBadges, iconGlyph(icons.ActionStars), huePink, fmt.Sprintf("%d %s", h.badges, plural2(h.badges, "badge", "badges"))),
+	}
+	if h.news.Any() {
+		chips = append(chips, a.newsChip)
+	}
+	return layout.Inset{Top: 22}.Layout(gtx, func(gtx C) D {
+		// One row if it all fits; else the chips wrap below the greeting.
+		if fitsInRow(gtx, gtx.Dp(8), append([]layout.Widget{person}, chips...)...) {
+			ch := []layout.FlexChild{layout.Rigid(person)}
+			for _, c := range chips {
+				c := c
+				ch = append(ch, layout.Rigid(func(gtx C) D { return layout.Inset{Left: 8}.Layout(gtx, c) }))
+			}
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(person),
 			layout.Rigid(func(gtx C) D {
-				if !h.news.Any() {
-					return D{}
-				}
-				return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.newsChip(gtx) })
+				return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return flowGap(gtx, 8, chips...) })
 			}),
 		)
 	})
