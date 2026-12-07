@@ -64,7 +64,11 @@ func newPresets() []*template {
 		if ps.land {
 			w, h = h, w
 		}
-		out = append(out, &template{name: ps.name, build: func() *document.Document { return doc(ps.page(w, h)) }})
+		kind := kindColour
+		if ps.page(w, h).DarkGround() {
+			kind = kindDark
+		}
+		out = append(out, &template{name: ps.name, kind: kind, build: func() *document.Document { return doc(ps.page(w, h)) }})
 	}
 	return out
 }

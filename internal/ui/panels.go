@@ -299,12 +299,7 @@ func (a *App) canvasArea(gtx C) D {
 		})
 		a.tourUI.zoom = atRect(gtx, layout.SE, layout.UniformInset(edge), a.zoomPill)
 	}
-	toast := gtx.Now.Before(a.toastUntil)
-	if toast {
-		at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
-		gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
-	}
-	a.focusHintView(gtx, toast)
+	a.focusHintView(gtx)
 	return D{Size: size}
 }
 
@@ -872,14 +867,6 @@ func (a *App) zoomPill(gtx C) D {
 	})
 }
 
-func (a *App) toastView(gtx C) D {
-	return pill(gtx, func(gtx C) D {
-		return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
-			return a.text(gtx, a.toast, cText, 13)
-		})
-	})
-}
-
 // ---- pages panel ----
 
 // floating sizes a side panel to width w (dp) and the full available
@@ -1241,6 +1228,7 @@ func (a *App) menuCard(gtx C) D {
 			ch = append(ch, layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuItems[i], it.g, it.label, it.key) }))
 		}
 		ch = append(ch,
+			layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuSettings, gSettings, "Settings", keyLabel(actSettings)) }),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Left: 8, Top: 6}.Layout(gtx, func(gtx C) D { return a.title(gtx, "SAVE FOLDER") })
 			}),

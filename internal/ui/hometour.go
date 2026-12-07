@@ -17,7 +17,7 @@ var homeTour = []tourStep{
 	{title: "Where should your notebooks live?", folder: true,
 		body:   "dot! saves each notebook as a file in one folder. Pick a folder in iCloud Drive or Dropbox to have them on all your computers, or skip to keep this one. You can change it any time here.",
 		target: func(a *App) image.Rectangle { return a.homeRect("folder") }},
-	{title: "Start a notebook", body: "New notebook opens a fresh page. .dott keeps everything in one file; .xopp also opens in Xournal++.",
+	{title: "Start a notebook", body: "New notebook opens a fresh page. The end of the button picks the file: .dott keeps everything in one, .xopp also opens in Xournal++.",
 		target: func(a *App) image.Rectangle { return a.homeRect("new") }},
 	{title: "Annotate a PDF", body: "Write on lecture slides or papers, then press {find} to find text in them. Open… brings in any .dott or .xopp file.",
 		target: func(a *App) image.Rectangle { return a.homeRect("pdf") }},
@@ -38,7 +38,7 @@ func tourText(s string) string {
 // startHomeTour shows Home's tour on the first launch. People who already
 // use dot! (they finished the notebook tour) aren't shown it.
 func (a *App) startHomeTour() {
-	if a.cfg.HomeTourDone || a.cfg.TourDone || a.tourUI.on || a.isPane || a.homeUI.geo.wrapped {
+	if a.cfg.HomeTourDone || a.cfg.TourDone || a.tourUI.on || a.isPane {
 		return
 	}
 	if s := settings.Load(); s.HomeTourDone || s.TourDone { // another window got there first
@@ -49,57 +49,20 @@ func (a *App) startHomeTour() {
 	a.showMenu, a.showHelp = false, false
 }
 
-// homeGeo is where Home's controls were drawn, for the tour's spotlight.
-// Home is a scrolling list; during the tour it stays at the top, so each
-// part sits below the ones before it.
-type homeGeo struct {
-	pad, itemW                                                      int
-	itemH                                                           [4]int // header, toolbar, templates, search
-	narrow                                                          bool
-	wrapped                                                         bool // the toolbar wrapped into rows
-	barW, barH                                                      int
-	newSz, fmtSz, pdfSz, openSz, folderSz, sortSz, keysSz, searchSz image.Point
-}
-
-// homeRect is where a Home control is on screen.
+// homeRect is where a Home control was last drawn, for the tour's
+// spotlight.
 func (a *App) homeRect(which string) image.Rectangle {
-	g := &a.homeUI.geo
-	itemY := func(i int) int {
-		y := 0
-		for _, h := range g.itemH[:i] {
-			y += h
-		}
-		return y
-	}
-	box := func(x, y int, sz image.Point) image.Rectangle {
-		return image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x, y).Add(sz)}
-	}
-	ox, oy := g.pad, itemY(1) // the toolbar
-	mid := func(sz image.Point) int { return oy + (g.barH-sz.Y)/2 }
-	dp := func(v int) int { return v * g.pad / 40 } // the pad is 40 dp
+	g := a.homeUI.geo
 	switch which {
-	case "folder":
-		x := ox + g.barW - g.sortSz.X - dp(14) - g.folderSz.X
-		return box(x, mid(g.folderSz), g.folderSz)
 	case "new":
-		r := box(ox, mid(g.newSz), g.newSz)
-		if !g.narrow { // with the .dott / .xopp switch
-			r = r.Union(box(ox+g.newSz.X+dp(8), mid(g.fmtSz), g.fmtSz))
-		}
-		return r
-	case "pdf":
-		x := ox + g.newSz.X + dp(16)
-		if !g.narrow {
-			x += dp(8) + g.fmtSz.X
-		}
-		r := box(x, mid(g.pdfSz), g.pdfSz)
-		return r.Union(box(x+g.pdfSz.X+dp(8), mid(g.openSz), g.openSz))
+		return g["new"] // with its .dott / .xopp end
 	case "keys":
-		return box(ox+g.barW-g.keysSz.X, oy+g.barH+dp(8), g.keysSz)
-	case "templates":
-		return box(ox, itemY(2), image.Pt(g.itemW, g.itemH[2]))
-	case "search":
-		return box(ox+(g.itemW-g.searchSz.X)/2, itemY(3), g.searchSz)
+		if r := g["icons"]; !r.Empty() { // the second of four
+			w := r.Dx() / 4
+			return image.Rect(r.Min.X+w, r.Min.Y, r.Min.X+2*w, r.Max.Y)
+		}
+	case "pdf":
+		return g["pdf"].Union(g["open"])
 	}
-	return image.Rectangle{}
+	return g[which]
 }

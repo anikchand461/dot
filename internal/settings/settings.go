@@ -46,6 +46,16 @@ type Settings struct {
 	NewFormat string
 	// NoUpdateCheck turns off asking GitHub, once a day, for a newer dot!.
 	NoUpdateCheck bool `json:",omitempty"`
+	// NoMotion turns animations off.
+	NoMotion bool `json:",omitempty"`
+	// NoBadgePops: no card for a new badge or level.
+	NoBadgePops bool `json:",omitempty"`
+	// NoFocusHint: no reminder of focus mode when a notebook opens.
+	NoFocusHint bool `json:",omitempty"`
+	// SortByName lists Home's notebooks A–Z, not newest first.
+	SortByName bool `json:",omitempty"`
+	// AutosaveSecs is how often an open notebook is saved; 0 is the default.
+	AutosaveSecs int `json:",omitempty"`
 	// Theme is the app's look: "dark" (the default) or "light".
 	Theme string `json:",omitempty"`
 	// TourDone is set once the first-run tour is finished or skipped.

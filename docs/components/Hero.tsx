@@ -34,7 +34,7 @@ export default function Hero() {
           }}
         >
           <span style={{ background: "var(--grad)", color: "#fff", fontWeight: 700, fontSize: 12, padding: "3px 10px", borderRadius: 999, whiteSpace: "nowrap" }}>New in {VERSION}</span>
-          19 page presets &amp; print-friendly PDFs
+          A new Home, Settings &amp; smoother buttons
           <span aria-hidden>→</span>
         </motion.a>
 

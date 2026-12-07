@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -22,34 +21,8 @@ import (
 	"dot/internal/stats"
 )
 
-// Small touches of colour for Home: a soft glow at the top, a greeting
-// with today's numbers, section titles with a coloured mark.
-
-// homeGlow washes the top of Home with a faint violet-to-pink light.
-func homeGlow(gtx C) {
-	w, h := gtx.Constraints.Max.X, min(gtx.Constraints.Max.Y, gtx.Dp(460))
-	a1, a2 := uint8(0x1c), uint8(0x12)
-	if lightTheme {
-		a1, a2 = 0x1e, 0x14
-	}
-	// Violet from the top, fading to nothing.
-	r := clip.Rect{Max: image.Pt(w, h)}.Push(gtx.Ops)
-	paint.LinearGradientOp{Stop1: f32.Pt(0, 0), Color1: withAlpha(hueViolet, a1), Stop2: f32.Pt(0, float32(h)), Color2: withAlpha(hueViolet, 0)}.Add(gtx.Ops)
-	paint.PaintOp{}.Add(gtx.Ops)
-	r.Pop()
-	// A hint of pink towards the right, fading down too: drawn as thin
-	// bands, each fainter, since one gradient can only fade one way.
-	const bands = 24
-	for i := range bands {
-		y0, y1 := h*i/bands, h*(i+1)/bands
-		k := 1 - float32(i)/bands
-		b := clip.Rect{Min: image.Pt(0, y0), Max: image.Pt(w, y1)}.Push(gtx.Ops)
-		paint.LinearGradientOp{Stop1: f32.Pt(float32(w)*0.45, 0), Color1: withAlpha(huePink, 0),
-			Stop2: f32.Pt(float32(w), 0), Color2: withAlpha(huePink, uint8(float32(a2)*k*k))}.Add(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-		b.Pop()
-	}
-}
+// Small parts of Home: today's numbers, the profile picture and its menu,
+// section titles with a coloured mark.
 
 // onCard is a badge colour as text on a card: lighter on the dark theme,
 // darker on the light one, so it reads on both.
@@ -61,16 +34,15 @@ func onCard(c color.NRGBA) color.NRGBA {
 	return color.NRGBA{d(c.R), d(c.G), d(c.B), c.A}
 }
 
-// homeGreeting: "Good evening", then today's minutes, the streak and the
-// badges as small chips that open Analytics.
-func (a *App) homeGreeting(gtx C) D {
+// homeChips are today's minutes, the streak and the badges (and what's
+// new) as small chips that open Analytics.
+func (a *App) homeChips() []layout.Widget {
 	h := &a.homeUI
-	now := time.Now()
 	chip := func(c *widget.Clickable, g glyph, hue color.NRGBA, label string) layout.Widget {
 		return func(gtx C) D {
 			return c.Layout(gtx, func(gtx C) D {
 				m := recordWidget(gtx, func(gtx C) D {
-					return layout.Inset{Top: 5, Bottom: 5, Left: 6, Right: 12}.Layout(gtx, func(gtx C) D {
+					return layout.Inset{Top: 4, Bottom: 4, Left: 5, Right: 11}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx C) D {
 								sz := gtx.Dp(22)
@@ -83,7 +55,7 @@ func (a *App) homeGreeting(gtx C) D {
 								return D{Size: r.Max}
 							}),
 							layout.Rigid(func(gtx C) D {
-								return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, 13) })
+								return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, 12.5) })
 							}),
 						)
 					})
@@ -105,27 +77,6 @@ func (a *App) homeGreeting(gtx C) D {
 	if s.Streak == 0 {
 		streak = "Start a streak"
 	}
-	lv := a.currentLevel(now)
-	person := func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.homeAvatar(gtx, lv) }),
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Left: 14, Right: 8}.Layout(gtx, func(gtx C) D {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx C) D {
-							l := material.Body1(a.th, greeting()+".")
-							l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(17)
-							return l.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx C) D {
-							msg := fmt.Sprintf("Level %d · %s · %s XP to Level %d", lv.level, stats.LevelName(lv.level), stats.Commas(lv.span-lv.into), lv.level+1)
-							return a.text(gtx, msg, cMuted, 12.5)
-						}),
-					)
-				})
-			}),
-		)
-	}
 	chips := []layout.Widget{
 		chip(&h.chipToday, iconGlyph(icons.DeviceAccessTime), hueViolet, fmtDur(s.Today)+" today"),
 		chip(&h.chipStreak, iconGlyph(icons.ImageFlashOn), hueOrange, streak),
@@ -134,23 +85,7 @@ func (a *App) homeGreeting(gtx C) D {
 	if h.news.Any() {
 		chips = append(chips, a.newsChip)
 	}
-	return layout.Inset{Top: 22}.Layout(gtx, func(gtx C) D {
-		// One row if it all fits; else the chips wrap below the greeting.
-		if fitsInRow(gtx, gtx.Dp(8), append([]layout.Widget{person}, chips...)...) {
-			ch := []layout.FlexChild{layout.Rigid(person)}
-			for _, c := range chips {
-				c := c
-				ch = append(ch, layout.Rigid(func(gtx C) D { return layout.Inset{Left: 8}.Layout(gtx, c) }))
-			}
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
-		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(person),
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return flowGap(gtx, 8, chips...) })
-			}),
-		)
-	})
+	return chips
 }
 
 // sectionTitle is a small heading with a coloured mark before it.
@@ -171,23 +106,13 @@ func (a *App) sectionTitle(gtx C, s string, c1, c2 color.NRGBA) D {
 	)
 }
 
-// themeButton switches light and dark.
-func (a *App) themeButton(gtx C, c *widget.Clickable) D {
-	g, label := gSun, "Light"
-	if lightTheme {
-		g, label = gMoon, "Dark"
-	}
-	return a.flatButton(gtx, c, g, label, false)
-}
-
 // homeAvatar is the profile picture with its level ring; clicking it
 // opens a small menu.
-func (a *App) homeAvatar(gtx C, lv levelState) D {
+func (a *App) homeAvatar(gtx C, lv levelState, sz int) D {
 	h := &a.homeUI
-	sz := gtx.Dp(60)
 	d := h.avatarBtn.Layout(gtx, func(gtx C) D { return a.avatarRing(gtx, sz, lv, h.avatarBtn.Hovered()) })
 	if h.avatarBtn.Hovered() && !h.avatarMenu {
-		a.tooltip(gtx, "Your picture · level ring", image.Pt(d.Size.X/2, d.Size.Y+gtx.Dp(6)))
+		a.tipRight(gtx, "Your picture · level ring", image.Pt(0, -gtx.Dp(32)))
 	}
 	if !h.avatarMenu {
 		return d
@@ -227,7 +152,7 @@ func (a *App) homeAvatar(gtx C, lv levelState) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
 		})
 	})
-	t := offset(gtx, 0, d.Size.Y+gtx.Dp(8))
+	t := offset(gtx, 0, -list.dims.Size.Y-gtx.Dp(8)) // upwards: it's at the bottom of the window
 	r := image.Rectangle{Max: list.dims.Size}
 	paint.FillShape(gtx.Ops, cShadow, clip.UniformRRect(r.Add(image.Pt(0, gtx.Dp(3))), gtx.Dp(10)).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, cSurface, clip.UniformRRect(r, gtx.Dp(10)).Op(gtx.Ops))
@@ -287,35 +212,6 @@ func (a *App) newsChip(gtx C) D {
 		m.call.Add(gtx.Ops)
 		return m.dims
 	})
-}
-
-// withBubble draws w with a small count in its top-right corner.
-func (a *App) withBubble(gtx C, n int, w layout.Widget) D {
-	d := w(gtx)
-	if n <= 0 {
-		return d
-	}
-	label := fmt.Sprint(n)
-	if n > 9 {
-		label = "9+"
-	}
-	lg := gtx
-	lg.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(60), gtx.Dp(30))}
-	m := recordWidget(lg, func(gtx C) D {
-		return layout.Inset{Left: 5, Right: 5}.Layout(gtx, func(gtx C) D {
-			l := material.Body2(a.th, label)
-			l.Color, l.TextSize, l.Font.Weight = cWhite, unit.Sp(11), font.Bold
-			return l.Layout(gtx)
-		})
-	})
-	bw := max(m.dims.Size.X, m.dims.Size.Y)
-	r := image.Rect(d.Size.X-bw+gtx.Dp(6), -gtx.Dp(6), d.Size.X+gtx.Dp(6), m.dims.Size.Y-gtx.Dp(6))
-	paint.FillShape(gtx.Ops, homeBG, clip.UniformRRect(r.Inset(-gtx.Dp(2)), r.Dy()/2+gtx.Dp(2)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, hueRed, clip.UniformRRect(r, r.Dy()/2).Op(gtx.Ops))
-	t := offset(gtx, r.Min.X+(bw-m.dims.Size.X)/2, r.Min.Y)
-	m.call.Add(gtx.Ops)
-	t.Pop()
-	return d
 }
 
 // refreshHomeStats reads the numbers Home shows (the greeting, what's new

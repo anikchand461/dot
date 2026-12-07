@@ -61,7 +61,26 @@ __attribute__ ((visibility ("hidden"))) CALayer *gio_layerFactory(BOOL presentWi
 	NSWindow *window = (NSWindow *)[notification object];
 	GioView *view = (GioView *)window.contentView;
 	if ([window firstResponder] == view) {
+		// dot patch: a dialog or another window has the pointer now.
+		gio_onPointerGone(view.handle, 1);
 		gio_onFocus(view.handle, 0);
+	}
+}
+// dot patch: a dialog attached to the window closed. Take the mouse back,
+// and say where it is, or nothing is hovered until the next click.
+- (void)windowDidEndSheet:(NSNotification *)notification {
+	NSWindow *window = (NSWindow *)[notification object];
+	GioView *view = (GioView *)window.contentView;
+	if (NSApp.isActive) {
+		[window makeKeyWindow];
+	}
+	[window makeFirstResponder:view];
+	[window setAcceptsMouseMovedEvents:YES];
+	NSPoint p = [view convertPoint:[window mouseLocationOutsideOfEventStream] fromView:nil];
+	if (NSPointInRect(p, view.bounds)) {
+		gio_onMouse(view.handle, NULL, MOUSE_MOVE, 0, p.x, view.bounds.size.height - p.y, 0, 0, [[NSProcessInfo processInfo] systemUptime], 0);
+	} else {
+		gio_onPointerGone(view.handle, 0);
 	}
 }
 @end
@@ -99,6 +118,18 @@ static void handleMouse(GioView *view, NSEvent *event, int typ, CGFloat dx, CGFl
 }
 - (void)viewDidMoveToWindow {
 	gio_onAttached(self.handle, self.window != nil ? 1 : 0);
+	// dot patch: hear when the mouse leaves the window.
+	if (self.window != nil && self.trackingAreas.count == 0) {
+		[self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+			options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+			owner:self userInfo:nil]];
+	}
+}
+// dot patch
+- (void)mouseExited:(NSEvent *)event {
+	if (self.window != nil) {
+		gio_onPointerGone(self.handle, 0);
+	}
 }
 - (void)mouseDown:(NSEvent *)event {
 	handleMouse(self, event, MOUSE_DOWN, 0, 0);

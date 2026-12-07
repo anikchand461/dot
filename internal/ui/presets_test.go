@@ -329,8 +329,8 @@ func TestPresetUISnapshot(t *testing.T) {
 			dp   float32
 			draw func(gtx C)
 		}{
-			{"home", 2400, 1100, 2, func(gtx C) { a.homeTemplates(gtx) }},
-			{"home-narrow", 900, 900, 1.25, func(gtx C) { a.homeTemplates(gtx) }},
+			{"home", 2400, 1100, 2, func(gtx C) { a.homeGallery(gtx) }},
+			{"home-narrow", 900, 900, 1.25, func(gtx C) { a.homeGallery(gtx) }},
 			{"setup", 640, 1800, 2, func(gtx C) { a.setupPanel(gtx) }},
 		} {
 			win, err := headless.NewWindow(v.w, v.h)

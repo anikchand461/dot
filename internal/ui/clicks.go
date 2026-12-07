@@ -159,6 +159,10 @@ func (a *App) handleClicks(gtx C) {
 			actions[i]()
 		}
 	}
+	if a.menuSettings.Clicked(gtx) {
+		a.showMenu = false
+		a.openSettings()
+	}
 	if a.saveFolderBtn.Clicked(gtx) {
 		a.showMenu = false
 		a.chooseSaveFolder()

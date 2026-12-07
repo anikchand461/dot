@@ -83,7 +83,12 @@ type homeState struct {
 	chipNews                                    widget.Clickable
 	badges                                      int
 	sumAt                                       time.Time
-	geo                                         homeGeo // where things are, for the tour
+	geo                                         map[string]image.Rectangle // where things are, for the tour
+	navNotes, navTemplates, navSettings         widget.Clickable           // the sidebar's pages
+	page                                        string                     // what homeShow last drew, and since when
+	pageAt                                      time.Time
+	gallery                                     bool // the Templates page is showing
+	sideList                                    widget.List
 	byName                                      bool
 }
 
@@ -92,7 +97,8 @@ func (a *App) goHome() {
 	if a.doc.Dirty && !isEmpty(a.doc) {
 		a.saveNow(a.savePath())
 	}
-	a.home, a.statsUI.on, a.boardUI.on = true, false, false
+	a.home = true
+	a.leavePages()
 	a.dropFind()
 	a.showMenu, a.showStyle, a.showSetup = false, false, false
 	a.scanNotes()
@@ -244,6 +250,17 @@ func (a *App) homeClicks(gtx C) {
 	if h.keysBtn.Clicked(gtx) {
 		a.openShortcuts()
 	}
+	if h.navNotes.Clicked(gtx) {
+		a.openFolder(a.cfg.Dir())
+	}
+	if h.navTemplates.Clicked(gtx) {
+		a.leavePages()
+		h.gallery, h.list.Position = true, layout.Position{}
+		h.search.SetText("")
+	}
+	if h.navSettings.Clicked(gtx) {
+		a.openSettings()
+	}
 	a.folderClicks(gtx)
 	if h.statsBtn.Clicked(gtx) || h.chipNews.Clicked(gtx) || h.chipToday.Clicked(gtx) || h.chipStreak.Clicked(gtx) || h.chipBadges.Clicked(gtx) {
 		a.openStats()
@@ -307,10 +324,10 @@ func (a *App) homeClicks(gtx C) {
 		settings.Save(a.collectSettings())
 	}
 	if h.sortRecent.Clicked(gtx) {
-		h.byName = false
+		a.sortNotes(false)
 	}
 	if h.sortName.Clicked(gtx) {
-		h.byName = true
+		a.sortNotes(true)
 	}
 	if h.confirmNo.Clicked(gtx) || h.dimmer.Clicked(gtx) {
 		h.confirmDelete = nil
@@ -332,7 +349,7 @@ func (a *App) homeClicks(gtx C) {
 			}
 		}
 	}
-	for _, n := range h.notes {
+	for _, n := range h.all { // the search shows every folder's
 		if n.renameBtn.Clicked(gtx) {
 			h.renaming, h.renameFocus = n, true
 			h.renameEd.SetText(n.name)
@@ -342,7 +359,7 @@ func (a *App) homeClicks(gtx C) {
 			h.confirmDelete = n
 		}
 	}
-	for _, n := range h.notes {
+	for _, n := range h.all {
 		if n.click.Clicked(gtx) {
 			if h.renaming != nil {
 				h.renaming = nil // clicking elsewhere cancels a rename
@@ -484,7 +501,8 @@ func (a *App) openFolder(path string) {
 	}
 	h.dir = path
 	h.search.SetText("")
-	h.list.Position = layout.Position{First: 3} // keep the folder view in sight
+	h.list.Position = layout.Position{}
+	a.leavePages()
 	a.scanNotes()
 }
 

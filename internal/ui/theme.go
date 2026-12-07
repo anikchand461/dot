@@ -205,16 +205,13 @@ func (a *App) iconBtn(gtx C, c *widget.Clickable, g glyph, active bool, tip stri
 	sz := gtx.Dp(36)
 	return c.Layout(gtx, func(gtx C) D {
 		rect := image.Rectangle{Max: image.Pt(sz, sz)}
-		switch {
-		case active:
-			paint.FillShape(gtx.Ops, cAccent, clip.UniformRRect(rect, gtx.Dp(9)).Op(gtx.Ops))
-		case c.Hovered():
-			paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(rect, gtx.Dp(9)).Op(gtx.Ops))
+		hover, press, on := a.motion(gtx, c, active)
+		defer pressed(gtx, rect.Max, press).Pop()
+		if hover > 0 || on > 0 {
+			bg := blend(faded(cSurface2, hover), cAccent, on)
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, gtx.Dp(9)).Op(gtx.Ops))
 		}
-		col := cText
-		if active {
-			col = cWhite
-		}
+		col := blend(cText, cWhite, on)
 		isz := gtx.Dp(20)
 		off := (sz - isz) / 2
 		t := op.Offset(image.Pt(off, off)).Push(gtx.Ops)
@@ -251,17 +248,14 @@ func (a *App) chip(gtx C, c *widget.Clickable, label string, active bool) D {
 		return c.Layout(gtx, func(gtx C) D {
 			l := material.Body2(a.th, label)
 			l.TextSize = unit.Sp(13)
-			l.Color = cText
-			bg := cSurface2
-			if active {
-				bg, l.Color = cAccent, cWhite
-			} else if c.Hovered() {
-				bg = cBorder
-			}
+			hover, press, on := a.motion(gtx, c, active)
+			l.Color = blend(cText, cWhite, on)
+			bg := blend(blend(cSurface2, cBorder, hover), cAccent, on)
 			m := op.Record(gtx.Ops)
 			gtx.Constraints.Min = image.Point{}
 			dims := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 11}.Layout(gtx, l.Layout)
 			call := m.Stop()
+			defer pressed(gtx, dims.Size, press).Pop()
 			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, dims.Size.Y/2).Op(gtx.Ops))
 			call.Add(gtx.Ops)
 			return dims
@@ -378,12 +372,7 @@ func (a *App) toggle(gtx C, b *widget.Bool, label string) D {
 	return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx C) D { return a.text(gtx, label, cText, 13) }),
-			layout.Rigid(func(gtx C) D {
-				s := material.Switch(a.th, b, label)
-				s.Color.Enabled = cAccent
-				s.Color.Track = cBorder
-				return s.Layout(gtx)
-			}),
+			layout.Rigid(func(gtx C) D { return a.onOff(gtx, b, label) }),
 		)
 	})
 }

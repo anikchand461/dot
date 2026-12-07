@@ -121,17 +121,18 @@ func (a *App) accountItems() []layout.FlexChild {
 	})}
 }
 
-// accountButton is Home's Sign in / Sign out, beside GitHub.
-func (a *App) accountButton(gtx C) D {
+// accountAction is the sidebar's account row: sign in, sign out, or stop
+// signing in.
+func (a *App) accountAction() (*widget.Clickable, glyph, string) {
 	h := &a.homeUI
 	_, in := account.Current()
 	switch {
 	case a.signCancel != nil:
-		return a.flatButton(gtx, &h.avCancel, gClose, "Cancel sign-in", false)
+		return &h.avCancel, gClose, "Cancel sign-in"
 	case in:
-		return a.flatButton(gtx, &h.avSignOut, gSignOut, "Sign out", false)
+		return &h.avSignOut, gSignOut, "Sign out"
 	}
-	return a.flatButton(gtx, &h.avSignIn, gAccount, "Sign in", false)
+	return &h.avSignIn, gAccount, "Sign in"
 }
 
 // accountClicks handles the avatar menu's account rows.
@@ -168,11 +169,12 @@ type boardState struct {
 	err       string
 	refreshAt time.Time // the last refresh asked for, to space them out
 
-	backBtn, refreshBtn, signInBtn widget.Clickable
-	tabAll, tabWeek                widget.Clickable
+	refreshBtn, signInBtn widget.Clickable
+	tabAll, tabWeek       widget.Clickable
 }
 
 func (a *App) openBoard() {
+	a.leavePages()
 	b := &a.boardUI
 	b.on = true
 	if b.period == "" {
@@ -233,9 +235,6 @@ func (a *App) loadBoard(refresh bool) {
 
 func (a *App) boardClicks(gtx C) {
 	b := &a.boardUI
-	if b.backBtn.Clicked(gtx) {
-		b.on = false
-	}
 	if b.refreshBtn.Clicked(gtx) {
 		if time.Since(b.refreshAt) < 5*time.Second {
 			a.notify("Just refreshed")
@@ -262,7 +261,7 @@ func (a *App) boardView(gtx C) D {
 	b := &a.boardUI
 	paint.Fill(gtx.Ops, homeBG)
 	b.list.Axis = layout.Vertical
-	padDp := unit.Dp(40)
+	padDp := pagePad(gtx)
 	_, in := account.Current()
 
 	rows := []layout.Widget{a.boardHeader}
@@ -305,7 +304,7 @@ func (a *App) boardView(gtx C) D {
 		}
 	}
 	rows = append(rows, func(gtx C) D { return D{Size: image.Pt(0, gtx.Dp(40))} })
-	return material.List(a.th, &b.list).Layout(gtx, len(rows), func(gtx C, i int) D {
+	return a.scroll(&b.list).Layout(gtx, len(rows), func(gtx C, i int) D {
 		// The header spans the page, like Analytics'; the players are a
 		// column at most 820 wide, in the middle.
 		full := gtx.Constraints.Max.X
@@ -322,116 +321,56 @@ func (a *App) boardView(gtx C) D {
 	})
 }
 
-// boardHeader: back, the title and who's signed in, the tabs, Refresh,
-// and when the board was fetched.
+// boardHeader: the title and who's signed in, Refresh, the tabs, and when
+// the board was fetched.
 func (a *App) boardHeader(gtx C) D {
 	b := &a.boardUI
 	s, in := account.Current()
-	return layout.Inset{Top: 26, Bottom: 18}.Layout(gtx, func(gtx C) D {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		m := op.Record(gtx.Ops)
-		home := func(gtx C) D { return a.flatButton(gtx, &b.backBtn, gLeft, "Home", false) }
-		title := func(gtx C) D {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					l := material.H4(a.th, "Leaderboard")
-					l.Font.Weight, l.Color = font.Bold, cText
-					return l.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx C) D {
-					sub := "Sign in to see where you stand"
-					if in {
-						sub = "Signed in as " + displayName(s.User)
-						if b.have && b.board.Me != nil {
-							sub += fmt.Sprintf("  ·  you're #%d", b.board.Me.Rank)
-						}
-						if b.have && b.board.Players > 0 {
-							sub += fmt.Sprintf(" of %d %s", b.board.Players, plural2(b.board.Players, "player", "players"))
-							if b.board.Me == nil {
-								sub = strings.Replace(sub, " of ", "  ·  ", 1)
-							}
-						}
-					}
-					return a.text(gtx, sub, cMuted, 13.5)
-				}),
-			)
+	sub := "Sign in to see where you stand"
+	if in {
+		sub = "Signed in as " + displayName(s.User)
+		if b.have && b.board.Me != nil {
+			sub += fmt.Sprintf("  ·  you're #%d", b.board.Me.Rank)
 		}
-		refresh := func(gtx C) D {
-			if !in {
-				return D{}
+		if b.have && b.board.Players > 0 {
+			sep := "  ·  "
+			if b.board.Me != nil {
+				sep = " of "
 			}
-			label := "Refresh"
-			if b.loading {
-				label = "Refreshing…"
-			}
-			return a.flatButton(gtx, &b.refreshBtn, gRefresh, label, false)
+			sub += sep + fmt.Sprintf("%d %s", b.board.Players, plural2(b.board.Players, "player", "players"))
 		}
-		allTab := func(gtx C) D { return a.chip(gtx, &b.tabAll, "All time · XP", b.period == "all") }
-		weekTab := func(gtx C) D { return a.chip(gtx, &b.tabWeek, "This week · time written", b.period == "week") }
-		status := func(gtx C) D {
-			switch {
-			case b.err != "":
-				return a.text(gtx, b.err, cDanger, 12.5)
-			case b.have:
-				return a.text(gtx, "Updated "+updatedAgo(gtx.Now, b.at), cMuted, 12.5)
-			}
-			return D{}
+	}
+	if b.loading || b.have && gtx.Now.Sub(b.at) < time.Hour {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(30 * time.Second)}) // keep "Updated …" current
+	}
+	if !in {
+		return a.pageTitle(gtx, "Leaderboard", sub, nil)
+	}
+	tabs := func(gtx C) D {
+		return segmented(gtx, a, []segment{{&b.tabAll, "All time · XP", b.period == "all"}, {&b.tabWeek, "This week · time", b.period == "week"}})
+	}
+	refresh := func(gtx C) D {
+		label := "Refresh"
+		if b.loading {
+			label = "Refreshing…"
 		}
-		spacer := layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} })
-		dims := layout.UniformInset(20).Layout(gtx, func(gtx C) D {
-			// Each row stays one line while it fits; narrower (a split
-			// view's side), it wraps instead of squeezing.
-			top := func(gtx C) D {
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				if fitsInRow(gtx, gtx.Dp(20), home, title, refresh) {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(home),
-						layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(20), 0)} }),
-						layout.Rigid(title), spacer, layout.Rigid(refresh))
-				}
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(home), spacer, layout.Rigid(refresh))
-					}),
-					layout.Rigid(func(gtx C) D { return layout.Inset{Top: 16}.Layout(gtx, title) }),
-				)
-			}
-			tabs := func(gtx C) D {
-				if !in {
-					return D{}
-				}
-				return layout.Inset{Top: 16}.Layout(gtx, func(gtx C) D {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					if fitsInRow(gtx, gtx.Dp(16), allTab, weekTab, status) {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(allTab), layout.Rigid(weekTab), spacer, layout.Rigid(status))
-					}
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return flowGap(gtx, 8, allTab, weekTab) }),
-						layout.Rigid(status),
-					)
-				})
-			}
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(top), layout.Rigid(tabs))
-		})
-		call := m.Stop()
-		r := image.Rectangle{Max: dims.Size}
-		rad := gtx.Dp(18)
-		paint.FillShape(gtx.Ops, cardBG, clip.UniformRRect(r, rad).Op(gtx.Ops))
-		func() {
-			defer clip.UniformRRect(r, rad).Push(gtx.Ops).Pop()
-			paint.LinearGradientOp{
-				Stop1: f32.Pt(0, 0), Color1: withAlpha(hueViolet, 0x38),
-				Stop2: f32.Pt(float32(r.Max.X)*0.6, float32(r.Max.Y)), Color2: withAlpha(hueViolet, 0),
-			}.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
-		}()
-		call.Add(gtx.Ops)
-		if b.loading || b.have && gtx.Now.Sub(b.at) < time.Hour {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(30 * time.Second)}) // keep "Updated …" current
+		return a.flatButton(gtx, &b.refreshBtn, gRefresh, label, false)
+	}
+	status := func(gtx C) D {
+		switch {
+		case b.err != "":
+			return a.text(gtx, b.err, cDanger, 12.5)
+		case b.have:
+			return a.text(gtx, "Updated "+updatedAgo(gtx.Now, b.at), cMuted, 12.5)
 		}
-		return dims
+		return D{}
+	}
+	return a.pageTitle(gtx, "Leaderboard", sub, func(gtx C) D {
+		if fitsInRow(gtx, gtx.Dp(10), status, tabs, refresh) {
+			gap := layout.Rigid(layout.Spacer{Width: 10}.Layout)
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(status), gap, layout.Rigid(tabs), gap, layout.Rigid(refresh))
+		}
+		return flowGap(gtx, 8, tabs, refresh, status)
 	})
 }
 

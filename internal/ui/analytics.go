@@ -30,17 +30,17 @@ import (
 // A badge opens large when clicked.
 
 type statsState struct {
-	on                bool
-	list              widget.List
-	backBtn, resetBtn widget.Clickable
-	confirm           bool // the reset dialog is open
-	yes, no, dimmer   widget.Clickable
-	grid              struct{} // pointer tag for the graph
-	hover             image.Point
-	hovering          bool
-	data              stats.Data
-	sum               stats.Summary
-	at                time.Time // when data was read
+	on              bool
+	list            widget.List
+	resetBtn        widget.Clickable
+	confirm         bool // the reset dialog is open
+	yes, no, dimmer widget.Clickable
+	grid            struct{} // pointer tag for the graph
+	hover           image.Point
+	hovering        bool
+	data            stats.Data
+	sum             stats.Summary
+	at              time.Time // when data was read
 
 	year     int // the year the graph shows; 0 for the last 12 months
 	yearOpen bool
@@ -82,6 +82,7 @@ func (a *App) openStats() {
 	a.recordLibrary()
 	stats.MarkSeen(time.Now()) // what's new is now seen
 	a.homeUI.sumAt = time.Time{}
+	a.leavePages()
 	s := &a.statsUI
 	s.on, s.confirm, s.at, s.open = true, false, time.Time{}, -1
 	s.year, s.yearOpen = 0, false
@@ -117,9 +118,6 @@ func (a *App) closeStatsLayer() {
 
 func (a *App) statsClicks(gtx C) {
 	s := &a.statsUI
-	if s.backBtn.Clicked(gtx) {
-		s.on = false
-	}
 	if s.resetBtn.Clicked(gtx) {
 		s.confirm = true
 	}
@@ -190,16 +188,15 @@ func (a *App) statsView(gtx C) D {
 	}
 	paint.Fill(gtx.Ops, homeBG)
 	s.list.Axis = layout.Vertical
-	padDp := unit.Dp(40)
-	pad := gtx.Dp(padDp)
-	width := gtx.Constraints.Max.X - 2*pad - gtx.Dp(16)
+	padDp := pagePad(gtx)
+	width := gtx.Constraints.Max.X - 2*gtx.Dp(padDp)
 
 	// Badges in rows of as many as fit.
 	cols := max(1, (width+gtx.Dp(14))/(gtx.Dp(230)+gtx.Dp(14)))
 	rows := (len(stats.Badges) + cols - 1) / cols
 	head := []layout.Widget{a.statsHeader, a.statsTiles, a.statsGraph, a.statsTools, a.badgesTitle}
 	total := len(head) + rows + 1
-	d := material.List(a.th, &s.list).Layout(gtx, total, func(gtx C, i int) D {
+	d := a.scroll(&s.list).Layout(gtx, total, func(gtx C, i int) D {
 		in := layout.Inset{Left: padDp, Right: padDp}
 		switch {
 		case i < len(head):
@@ -224,8 +221,8 @@ func (a *App) statsView(gtx C) D {
 	return d
 }
 
-// statsHeader is a bright banner: the page's name, since when, and how
-// many badges are earned.
+// statsHeader: the page's name, since when, how many badges are earned,
+// then your level and recaps.
 func (a *App) statsHeader(gtx C) D {
 	s := &a.statsUI
 	since := s.data.Since
@@ -243,96 +240,31 @@ func (a *App) statsHeader(gtx C) D {
 			got++
 		}
 	}
-	return layout.Inset{Top: 26, Bottom: 22}.Layout(gtx, func(gtx C) D {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		m := op.Record(gtx.Ops)
-		home := func(gtx C) D { return a.flatButton(gtx, &s.backBtn, gLeft, "Home", false) }
-		reset := func(gtx C) D { return a.flatButton(gtx, &s.resetBtn, gDelete, "Reset analytics", false) }
-		avatar := func(gtx C) D { return a.avatarRing(gtx, gtx.Dp(76), a.currentLevel(gtx.Now), false) }
-		info := func(gtx C) D {
-			lv := a.currentLevel(gtx.Now)
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					l := material.H4(a.th, "Analytics")
-					l.Font.Weight, l.Color = font.Bold, cText
-					return l.Layout(gtx)
-				}),
-				layout.Rigid(func(gtx C) D {
-					return a.text(gtx, fmt.Sprintf("Counting since %s  ·  %d of %d badges earned", since, got, len(stats.Badges)), cMuted, 13.5)
-				}),
-				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.xpBar(gtx, lv) })
-				}),
-			)
-		}
-		right := func(gtx C) D {
-			// Reset on top, the recaps box (when there are recaps) under it.
-			return layout.Flex{Axis: layout.Vertical, Alignment: layout.End}.Layout(gtx,
-				layout.Rigid(reset),
-				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 10}.Layout(gtx, a.recapBox)
-				}),
-			)
-		}
-		dims := layout.Inset{Top: 20, Bottom: 20, Left: 20, Right: 20}.Layout(gtx, func(gtx C) D {
-			if fitsInRow(gtx, gtx.Dp(20), home, avatar, info, right) {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(home),
-					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(20), 0)} }),
-					layout.Rigid(avatar),
-					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(18), 0)} }),
-					layout.Rigid(info),
-					layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-					layout.Rigid(right),
-				)
-			}
-			// Narrow (a split view's side): Home and Reset on top, then the
-			// picture beside the title, then the recaps; nothing squeezed.
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(home),
-						layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-						layout.Rigid(reset),
+	lv := a.currentLevel(gtx.Now)
+	reset := func(gtx C) D { return a.flatButton(gtx, &s.resetBtn, gDelete, "Reset analytics", false) }
+	avatar := func(gtx C) D { return a.avatarRing(gtx, gtx.Dp(60), lv, false) }
+	level := func(gtx C) D { return a.xpBar(gtx, lv) }
+	gap := layout.Rigid(layout.Spacer{Width: 16}.Layout)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx C) D {
+			return a.pageTitle(gtx, "Analytics", fmt.Sprintf("Counting since %s  ·  %d of %d badges earned", since, got, len(stats.Badges)), reset)
+		}),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
+				return panel(gtx, gtx.Constraints.Max.X, func(gtx C) D {
+					if fitsInRow(gtx, gtx.Dp(16), avatar, level, a.recapBox) {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(avatar), gap, layout.Flexed(1, level), layout.Rigid(a.recapBox))
+					}
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx C) D {
+							return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(avatar), gap, layout.Flexed(1, level))
+						}),
+						layout.Rigid(func(gtx C) D { return layout.Inset{Top: 12}.Layout(gtx, a.recapBox) }),
 					)
-				}),
-				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 18}.Layout(gtx, func(gtx C) D {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(avatar),
-							layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(18), 0)} }),
-							layout.Flexed(1, info),
-						)
-					})
-				}),
-				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 14}.Layout(gtx, a.recapBox)
-				}),
-			)
-		})
-		call := m.Stop()
-		r := image.Rectangle{Max: dims.Size}
-		rad := gtx.Dp(18)
-		paint.FillShape(gtx.Ops, cardBG, clip.UniformRRect(r, rad).Op(gtx.Ops))
-		func() {
-			defer clip.UniformRRect(r, rad).Push(gtx.Ops).Pop()
-			// A soft violet light from the left, a hint of pink at the right.
-			paint.LinearGradientOp{
-				Stop1: f32.Pt(0, 0), Color1: withAlpha(hueViolet, 0x38),
-				Stop2: f32.Pt(float32(r.Max.X)*0.6, float32(r.Max.Y)), Color2: withAlpha(hueViolet, 0),
-			}.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
-			paint.LinearGradientOp{
-				Stop1: f32.Pt(float32(r.Max.X), 0), Color1: withAlpha(huePink, 0x22),
-				Stop2: f32.Pt(float32(r.Max.X)*0.6, float32(r.Max.Y)), Color2: withAlpha(huePink, 0),
-			}.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
-		}()
-		paint.FillShape(gtx.Ops, cardLine, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
-		call.Add(gtx.Ops)
-		return dims
-	})
+				})
+			})
+		}),
+	)
 }
 
 // fmtDur writes seconds as "47 min" or "3 h 05 min".
@@ -373,6 +305,9 @@ func (a *App) statsTiles(gtx C) D {
 	gap := gtx.Dp(14)
 	w := gtx.Constraints.Max.X
 	cols := max(1, min(len(tiles), (w+gap)/(gtx.Dp(160)+gap)))
+	if cols == 4 || cols == 5 { // even rows of the six
+		cols = 3
+	}
 	tw := (w - (cols-1)*gap) / cols
 	var rows []layout.FlexChild
 	for r := 0; r*cols < len(tiles); r++ {
@@ -427,12 +362,11 @@ func (a *App) statsTiles(gtx C) D {
 
 // panel is a flat Home-style card of width w.
 func panel(gtx C, w int, content layout.Widget) D {
-	return colorPanel(gtx, w, color.NRGBA{}, color.NRGBA{}, content)
+	return colorPanel(gtx, w, color.NRGBA{}, content)
 }
 
-// colorPanel is a card with a faint wash of c1→c2 and a thin coloured
-// edge along the top (plain when the colours are zero).
-func colorPanel(gtx C, w int, c1, c2 color.NRGBA, content layout.Widget) D {
+// colorPanel is a card with an edge tinted c1 (plain when it's zero).
+func colorPanel(gtx C, w int, c1 color.NRGBA, content layout.Widget) D {
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	m := op.Record(gtx.Ops)
 	dims := layout.UniformInset(16).Layout(gtx, func(gtx C) D {
@@ -445,13 +379,6 @@ func colorPanel(gtx C, w int, c1, c2 color.NRGBA, content layout.Widget) D {
 	paint.FillShape(gtx.Ops, cardBG, clip.UniformRRect(r, rad).Op(gtx.Ops))
 	line := cardLine
 	if c1.A > 0 {
-		func() {
-			defer clip.UniformRRect(r, rad).Push(gtx.Ops).Pop()
-			paint.LinearGradientOp{Stop1: f32.Pt(0, 0), Color1: withAlpha(c1, 0x1c),
-				Stop2: f32.Pt(float32(r.Max.X), float32(r.Max.Y)), Color2: withAlpha(c2, 0x04)}.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
-			gradient(gtx, image.Rect(0, 0, r.Max.X, gtx.Dp(3)), c1, c2, clip.Rect{Max: image.Pt(r.Max.X, gtx.Dp(3))}.Op())
-		}()
 		line = tint(c1, 0.35)
 	}
 	paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
@@ -459,11 +386,11 @@ func colorPanel(gtx C, w int, c1, c2 color.NRGBA, content layout.Widget) D {
 	return dims
 }
 
-// heatDark and heatLight: one violet scale, from a little writing to a
+// heatDark and heatLight: one scale in the theme's accent, from a little writing to a
 // big day, for each theme.
 var (
 	heatDark  = []color.NRGBA{rgb(0x3b2f6e), rgb(0x5a43b8), rgb(0x7d5cf2), rgb(0xb79bff)}
-	heatLight = []color.NRGBA{rgb(0xddd5ff), rgb(0xb5a3ff), rgb(0x8b6cff), rgb(0x5a3dd6)}
+	heatLight = []color.NRGBA{rgb(0xc3e0d8), rgb(0x84c4b9), rgb(0x389c91), rgb(0x0a6159)}
 )
 
 // heat is the colour for a day with sec seconds of use.
@@ -921,11 +848,11 @@ func (a *App) badgeCard(gtx C, i int, w int) D {
 	c1, c2 := hues(b.Kind)
 	btn := &s.badgeBtns[i]
 	return btn.Layout(gtx, func(gtx C) D {
-		w1, w2 := color.NRGBA{}, color.NRGBA{}
+		edge := color.NRGBA{}
 		if earned {
-			w1, w2 = c1, c2
+			edge = c1
 		}
-		dims := colorPanel(gtx, w, w1, w2, func(gtx C) D {
+		dims := colorPanel(gtx, w, edge, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D { return medal(gtx, b, gtx.Dp(46), earned) }),
 				layout.Flexed(1, func(gtx C) D {

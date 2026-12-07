@@ -726,6 +726,23 @@ func gio_onMouse(h C.uintptr_t, evt C.CFTypeRef, cdir C.int, cbtn C.NSInteger, x
 	})
 }
 
+// gio_onPointerGone tells the app the mouse isn't over it any more, so that
+// nothing stays hovered: it left the window, or (taken) a dialog or another
+// window has it, which also ends any press.
+//
+// dot patch (not in upstream Gio).
+//
+//export gio_onPointerGone
+func gio_onPointerGone(h C.uintptr_t, taken C.int) {
+	w := windowFor(h)
+	if taken == 1 {
+		w.pointerBtns = 0
+		w.ProcessEvent(pointer.Event{Kind: pointer.Cancel, Source: pointer.Mouse})
+	} else if w.pointerBtns == 0 { // a drag may leave and come back
+		w.ProcessEvent(pointer.Event{Kind: pointer.Leave, Source: pointer.Mouse, Position: f32.Pt(-1, -1)})
+	}
+}
+
 //export gio_onDraw
 func gio_onDraw(h C.uintptr_t) {
 	w := windowFor(h)

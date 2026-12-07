@@ -126,9 +126,9 @@ func (a *App) gradientButton(gtx C, c *widget.Clickable, g glyph, label string, 
 		call := m.Stop()
 		r := image.Rectangle{Max: dims.Size}
 		rad := gtx.Dp(8)
-		if c.Hovered() {
-			c1, c2 = lighten(c1), lighten(c2)
-		}
+		hover, press, _ := a.motion(gtx, c, false)
+		defer pressed(gtx, dims.Size, press).Pop()
+		c1, c2 := blend(c1, lighten(c1), hover), blend(c2, lighten(c2), hover)
 		glow := r.Inset(-gtx.Dp(3))
 		paint.FillShape(gtx.Ops, withAlpha(c2, 0x38), clip.UniformRRect(glow, rad+gtx.Dp(3)).Op(gtx.Ops))
 		gradient(gtx, r, c1, c2, clip.UniformRRect(r, rad).Op(gtx.Ops))
@@ -324,15 +324,9 @@ func kindLabel(k string) string {
 	return "Tools"
 }
 
-// ---- a badge slides in while writing ----
+// ---- badges earned while writing ----
 
-const (
-	popIn   = 320 * time.Millisecond
-	popHold = 2600 * time.Millisecond
-	popOut  = 300 * time.Millisecond
-)
-
-// queueBadges takes newly earned badges for the slide-in card.
+// queueBadges takes newly earned badges for their cards (see notices).
 func (a *App) queueBadges(now time.Time) {
 	var news []stats.Badge
 	for _, l := range stats.TakeLevelUps() {
@@ -340,92 +334,12 @@ func (a *App) queueBadges(now time.Time) {
 			Name: fmt.Sprintf("Level %d · %s", l, stats.LevelName(l)), Desc: "Keep writing to fill the next ring"})
 	}
 	for _, b := range append(news, stats.TakeEarned()...) {
+		if a.cfg.NoBadgePops { // turned off in Settings
+			continue
+		}
 		if len(a.pops) == 0 {
 			a.popAt = now
 		}
 		a.pops = append(a.pops, b)
 	}
-}
-
-// badgePopup slides the newest badge in from the left, holds it a moment
-// and slides it out; then the next, if more were earned. It takes no
-// input: writing carries on under it.
-func (a *App) badgePopup(gtx C) {
-	if len(a.pops) == 0 {
-		return
-	}
-	if a.focus && !a.home { // focus mode: they wait, and slide in once it ends
-		a.popAt = gtx.Now
-		return
-	}
-	el := gtx.Now.Sub(a.popAt)
-	if el >= popIn+popHold+popOut {
-		a.pops = a.pops[1:]
-		a.popAt = gtx.Now
-		if len(a.pops) == 0 {
-			return
-		}
-		el = 0
-	}
-	gtx.Execute(op.InvalidateCmd{})
-	b := a.pops[0]
-	c1, c2 := hues(b.Kind)
-	var k float64 // 0 = off screen, 1 = in place
-	switch {
-	case el < popIn:
-		k = ease(float64(el) / float64(popIn))
-	case el < popIn+popHold:
-		k = 1
-	default:
-		k = 1 - ease(float64(el-popIn-popHold)/float64(popOut))
-	}
-	gc := gtx
-	gc.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(340), gtx.Dp(200))}
-	m := op.Record(gtx.Ops)
-	d := layout.Inset{Top: 14, Bottom: 14, Left: 14, Right: 18}.Layout(gc, func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return medal(gtx, b, gtx.Dp(48), true) }),
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Left: 14}.Layout(gtx, func(gtx C) D {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx C) D {
-							title := "BADGE UNLOCKED"
-							switch b.Kind {
-							case "level":
-								title = "LEVEL UP"
-							case "recap":
-								title = "RECAP READY"
-							case "update":
-								title = "UPDATE AVAILABLE"
-							}
-							return a.text(gtx, title, onCard(c1), 11)
-						}),
-						layout.Rigid(func(gtx C) D {
-							l := material.Body1(a.th, b.Name)
-							l.Font.Weight, l.Color, l.TextSize = font.Bold, cText, unit.Sp(16)
-							return l.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx C) D { return a.text(gtx, b.Desc, cMuted, 12.5) }),
-					)
-				})
-			}),
-		)
-	})
-	body := m.Stop()
-	r := image.Rectangle{Max: d.Size}
-	rad := gtx.Dp(14)
-	x := int(float64(gtx.Dp(18)+d.Size.X)*k) - d.Size.X
-	t := op.Offset(image.Pt(x, gtx.Dp(84))).Push(gtx.Ops)
-	paint.FillShape(gtx.Ops, color.NRGBA{0, 0, 0, 0x60}, clip.UniformRRect(r.Add(image.Pt(0, gtx.Dp(4))), rad).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, cardBG, clip.UniformRRect(r, rad).Op(gtx.Ops))
-	func() {
-		defer clip.UniformRRect(r, rad).Push(gtx.Ops).Pop()
-		paint.LinearGradientOp{Stop1: f32.Pt(0, 0), Color1: withAlpha(c1, 0x38), Stop2: f32.Pt(float32(r.Max.X), 0), Color2: withAlpha(c2, 0)}.Add(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-		// A bright edge on the left, in the badge's colours.
-		gradient(gtx, image.Rect(0, 0, gtx.Dp(4), r.Max.Y), c1, c2, clip.Rect{Max: image.Pt(gtx.Dp(4), r.Max.Y)}.Op())
-	}()
-	paint.FillShape(gtx.Ops, withAlpha(c1, 0x50), clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
-	body.Add(gtx.Ops)
-	t.Pop()
 }

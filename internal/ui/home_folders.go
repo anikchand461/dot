@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"gioui.org/font"
 	"gioui.org/layout"
@@ -17,9 +18,9 @@ import (
 	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
-// Home's lower part: the folders in the open one on the left, in a
-// narrow column, and its notebooks and PDFs on the right. Clicking a
-// folder opens it; Back, or a step of the path, goes up again.
+// Home's notebooks and PDFs, as cards, and the folders they're in (in the
+// sidebar, or above the cards in a narrow window). Clicking a folder opens
+// it; Back, or a step of the path, goes up again.
 
 var gFolder = iconGlyph(icons.FileFolder)
 
@@ -62,69 +63,67 @@ func (a *App) folderClicks(gtx C) {
 	}
 }
 
-// homeBrowse lays out the files and the folders.
-func (a *App) homeBrowse(gtx C, shown []*noteInfo, query string) D {
-	gap := gtx.Dp(28)
-	if gtx.Constraints.Max.X < gtx.Dp(900) { // narrow: folders above the files
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Bottom: 22}.Layout(gtx, func(gtx C) D { return a.homeFolders(gtx) })
-			}),
-			layout.Rigid(func(gtx C) D { return a.homeFiles(gtx, shown, query) }),
-		)
+// homeBrowse lays out the files, below the folders if there's no sidebar
+// wide enough for them.
+func (a *App) homeBrowse(gtx C, shown []*noteInfo, query string, rail bool) D {
+	if !rail || len(a.homeUI.folders) == 0 {
+		return a.homeFiles(gtx, shown, query)
 	}
-	side := max(gtx.Dp(170), min(gtx.Dp(210), gtx.Constraints.Max.X/6)) // the folders: a narrow column
-	files := gtx.Constraints.Max.X - gap - side
-	return layout.Flex{}.Layout(gtx,
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			gtx.Constraints.Min.X, gtx.Constraints.Max.X = side, side
-			return a.homeFolders(gtx)
+			return layout.Inset{Bottom: 16}.Layout(gtx, func(gtx C) D { return a.homeFolders(gtx) })
 		}),
-		layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gap, 0)} }),
-		layout.Rigid(func(gtx C) D {
-			gtx.Constraints.Min.X, gtx.Constraints.Max.X = files, files
-			return a.homeFiles(gtx, shown, query)
-		}),
+		layout.Rigid(func(gtx C) D { return a.homeFiles(gtx, shown, query) }),
 	)
 }
 
-// homeFiles: where we are (Back and the path), then the notebooks and
-// PDFs as cards.
+// homeFiles is the notebooks and PDFs as tiles: under Today,
+// Previous 7 days and Earlier, or in one run when sorted by name.
 func (a *App) homeFiles(gtx C, shown []*noteInfo, query string) D {
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Bottom: 16}.Layout(gtx, func(gtx C) D {
-				if query != "" {
-					return a.sectionTitle(gtx, fmt.Sprintf("Results for “%s” in all folders", query), hueViolet, huePink)
-				}
-				return a.homePath(gtx)
-			})
-		}),
-		layout.Rigid(func(gtx C) D {
-			if len(shown) == 0 {
-				return a.homeEmpty(gtx, query)
+	if len(shown) == 0 {
+		return a.homeEmpty(gtx, query)
+	}
+	minW, gap := gtx.Dp(140), gtx.Dp(18)
+	avail := gtx.Constraints.Max.X
+	cols := max(1, (avail+gap)/(minW+gap))
+	w := min((avail-(cols-1)*gap)/cols, gtx.Dp(180))
+	now := time.Now()
+	var rows []layout.FlexChild
+	for i := 0; i < len(shown); {
+		end := len(shown)
+		if !a.homeUI.byName {
+			when := noteGroup(shown[i].mod, now)
+			for end = i + 1; end < len(shown) && noteGroup(shown[end].mod, now) == when; {
+				end++
 			}
-			minW, gap := gtx.Dp(180), gtx.Dp(18)
-			avail := gtx.Constraints.Max.X
-			cols := max(1, (avail+gap)/(minW+gap))
-			cardW := min((avail-(cols-1)*gap)/cols, gtx.Dp(250))
-			var rows []layout.FlexChild
-			for r := 0; r*cols < len(shown); r++ {
-				var ch []layout.FlexChild
-				for c := 0; c < cols && r*cols+c < len(shown); c++ {
-					n := shown[r*cols+c]
-					if c > 0 {
-						ch = append(ch, layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gap, 0)} }))
-					}
-					ch = append(ch, layout.Rigid(func(gtx C) D { return a.noteCard(gtx, n, cardW) }))
+			rows = append(rows, layout.Rigid(func(gtx C) D { return a.groupTitle(gtx, when) }))
+		}
+		for ; i < end; i += cols {
+			row := shown[i:min(i+cols, end)]
+			rows = append(rows, layout.Rigid(func(gtx C) D {
+				for k, n := range row {
+					t := offset(gtx, k*(w+gap), 0)
+					a.noteCard(gtx, n, w)
+					t.Pop()
 				}
-				rows = append(rows, layout.Rigid(func(gtx C) D {
-					return layout.Inset{Bottom: 20}.Layout(gtx, func(gtx C) D { return layout.Flex{}.Layout(gtx, ch...) })
-				}))
-			}
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
-		}),
-	)
+				return D{Size: image.Pt(avail, thumbHeight(w)+gtx.Dp(50)+gtx.Dp(14))}
+			}))
+		}
+		i = end
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+}
+
+// noteGroup is the heading a notebook last changed at t goes under.
+func noteGroup(t, now time.Time) string {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch {
+	case !t.Before(today):
+		return "Today"
+	case !t.Before(today.AddDate(0, 0, -7)):
+		return "Previous 7 days"
+	}
+	return "Earlier"
 }
 
 // homePath: Back (inside a folder), then the path, each step clickable.
@@ -140,22 +139,17 @@ func (a *App) homePath(gtx C) D {
 			return layout.Inset{Right: 12}.Layout(gtx, func(gtx C) D { return a.flatButton(gtx, &h.upBtn, gLeft, "Back", false) })
 		}))
 	}
-	ch = append(ch, layout.Rigid(func(gtx C) D {
-		r := image.Rectangle{Max: image.Pt(gtx.Dp(4), gtx.Dp(16))}
-		gradient(gtx, r, hueViolet, huePink, clip.UniformRRect(r, gtx.Dp(2)).Op(gtx.Ops))
-		return layout.Inset{Right: 9}.Layout(gtx, func(gtx C) D { return D{Size: r.Max} })
-	}))
 	for i, c := range crumbs {
 		last := i == len(crumbs)-1
 		if i > 0 {
 			ch = append(ch, layout.Rigid(func(gtx C) D {
-				return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, "›", cMuted, 15) })
+				return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, "›", cMuted, 18) })
 			}))
 		}
 		ch = append(ch, layout.Rigid(func(gtx C) D {
 			label := func(gtx C) D {
 				l := material.Body2(a.th, c.name)
-				l.TextSize, l.Font.Weight, l.MaxLines = unit.Sp(14), font.SemiBold, 1
+				l.TextSize, l.Font.Weight, l.MaxLines = unit.Sp(20), font.SemiBold, 1
 				l.Color = cText
 				if !last {
 					l.Color, l.Font.Weight = cMuted, font.Normal
@@ -204,7 +198,7 @@ func (a *App) homeFolders(gtx C) D {
 	}
 	for _, f := range h.folders {
 		rows = append(rows, layout.Rigid(func(gtx C) D {
-			return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D { return a.folderRow(gtx, f) })
+			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D { return a.folderRow(gtx, f) })
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)

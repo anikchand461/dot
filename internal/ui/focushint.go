@@ -30,14 +30,14 @@ type focusHint struct {
 	until time.Time
 }
 
-// focusHintView shows the hint above the toast (if one is up) the first
+// focusHintView shows the hint the first
 // frames a notebook is on screen.
-func (a *App) focusHintView(gtx C, toastUp bool) {
+func (a *App) focusHintView(gtx C) {
 	h := &a.focusHint
 	if a.doc != h.doc {
 		h.doc = a.doc
 		h.until = time.Time{}
-		if !a.focus && a.doc != nil {
+		if !a.focus && a.doc != nil && !a.cfg.NoFocusHint {
 			h.until = gtx.Now.Add(focusHintFor)
 		}
 	}
@@ -52,11 +52,7 @@ func (a *App) focusHintView(gtx C, toastUp bool) {
 	} else {
 		gtx.Execute(op.InvalidateCmd{At: h.until.Add(-focusHintFade)})
 	}
-	bottom := layout.Inset{Bottom: 18}
-	if toastUp {
-		bottom.Bottom = 64 // above the toast
-	}
-	at(gtx, layout.S, bottom, func(gtx C) D {
+	at(gtx, layout.S, layout.Inset{Bottom: 18}, func(gtx C) D {
 		m := op.Record(gtx.Ops)
 		d := a.focusHintCard(gtx)
 		call := m.Stop()

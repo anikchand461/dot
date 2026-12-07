@@ -26,6 +26,7 @@ import (
 
 type template struct {
 	name  string
+	kind  string // its heading on the Templates page
 	build func() *document.Document
 	page  *document.Page // the first page, built once, for the preview
 	thumb *tplThumb
@@ -191,55 +192,49 @@ func whiteboard() *document.Document {
 
 func newTemplates() []*template {
 	return append(newPresets(), []*template{
-		{name: "Blank", build: plainDoc(document.StylePlain)},
-		{name: "Lined", build: plainDoc(document.StyleLined)},
-		{name: "Grid", build: plainDoc(document.StyleGraph)},
-		{name: "Dots", build: plainDoc(document.StyleDotted)},
-		{name: "Cornell notes", build: cornell},
-		{name: "Daily planner", build: dailyPlanner},
-		{name: "Weekly planner", build: weeklyPlanner},
-		{name: "To-do list", build: todoList},
-		{name: "Meeting notes", build: meetingNotes},
-		{name: "Whiteboard ∞", build: whiteboard},
+		{name: "Blank", kind: kindBasic, build: plainDoc(document.StylePlain)},
+		{name: "Lined", kind: kindBasic, build: plainDoc(document.StyleLined)},
+		{name: "Grid", kind: kindBasic, build: plainDoc(document.StyleGraph)},
+		{name: "Dots", kind: kindBasic, build: plainDoc(document.StyleDotted)},
+		{name: "Cornell notes", kind: kindPlanner, build: cornell},
+		{name: "Daily planner", kind: kindPlanner, build: dailyPlanner},
+		{name: "Weekly planner", kind: kindPlanner, build: weeklyPlanner},
+		{name: "To-do list", kind: kindPlanner, build: todoList},
+		{name: "Meeting notes", kind: kindPlanner, build: meetingNotes},
+		{name: "Whiteboard ∞", kind: kindBasic, build: whiteboard},
 	}...)
 }
 
-// homeTemplates is the "Start from a template" row on Home.
-func (a *App) homeTemplates(gtx C) D {
+const (
+	kindBasic   = "Plain pages"
+	kindPlanner = "Planners and notes"
+	kindColour  = "Colourful papers"
+	kindDark    = "Dark papers"
+)
+
+var templateKinds = []string{kindBasic, kindPlanner, kindColour, kindDark}
+
+// homeGallery is Home's Templates page: every one, kind by kind.
+func (a *App) homeGallery(gtx C) D {
 	if a.templates == nil {
 		a.templates = newTemplates()
 	}
-	cw := gtx.Dp(104)
-	var cards []layout.Widget
-	for _, t := range a.templates {
-		cards = append(cards, func(gtx C) D {
-			return layout.Inset{Right: 14, Bottom: 12}.Layout(gtx, func(gtx C) D { return a.templateCard(gtx, t, cw, false) })
-		})
-	}
-	// Two rows at first, so the notebooks below stay in reach.
-	more := ""
-	if two := 2 * max(1, gtx.Constraints.Max.X/(cw+gtx.Dp(14))); len(cards) > two {
-		more = "Show fewer"
-		if !a.tplAll {
-			more = "Show all " + strconv.Itoa(len(cards))
-			cards = cards[:two]
+	cw := gtx.Dp(116)
+	var rows []layout.FlexChild
+	for _, kind := range templateKinds {
+		var cards []layout.Widget
+		for _, t := range a.templates {
+			if t.kind == kind {
+				cards = append(cards, func(gtx C) D {
+					return layout.Inset{Right: 18, Bottom: 16}.Layout(gtx, func(gtx C) D { return a.templateCard(gtx, t, cw, false) })
+				})
+			}
 		}
+		rows = append(rows,
+			layout.Rigid(func(gtx C) D { return a.groupTitle(gtx, kind) }),
+			layout.Rigid(func(gtx C) D { return flow(gtx, cards...) }))
 	}
-	return layout.Inset{Bottom: 18}.Layout(gtx, func(gtx C) D {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx C) D { return a.sectionTitle(gtx, "Start from a template", hueViolet, huePink) })
-			}),
-			layout.Rigid(func(gtx C) D { return a.title(gtx, "BUILT-IN") }),
-			layout.Rigid(func(gtx C) D { return flow(gtx, cards...) }),
-			layout.Rigid(func(gtx C) D {
-				if more == "" {
-					return D{}
-				}
-				return a.chip(gtx, &a.tplMore, more, false)
-			}),
-		)
-	})
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 }
 
 // tplThumb is a template's preview as a picture, drawn once for its size:
@@ -289,10 +284,9 @@ func (a *App) templateCard(gtx C, t *template, w int, active bool) D {
 		k := min(float32(w)/p.Width, float32(ph)/p.Height)
 		pw, phh := int(p.Width*k+0.5), int(p.Height*k+0.5)
 		box := image.Rect((w-pw)/2, ph-phh, (w-pw)/2+pw, ph)
-		ring := cardLine
-		if active || t.btn.Hovered() {
-			ring = cAccent
-		}
+		hover, press, on := a.motion(gtx, &t.btn, active)
+		defer pressed(gtx, image.Pt(w, ph), press).Pop()
+		ring := blend(cardLine, cAccent, max(hover, on))
 		paint.FillShape(gtx.Ops, cShadow, clip.UniformRRect(box.Add(image.Pt(0, gtx.Dp(3))).Inset(-1), gtx.Dp(6)).Op(gtx.Ops))
 		paint.FillShape(gtx.Ops, ring, clip.UniformRRect(box.Inset(-2), gtx.Dp(6)).Op(gtx.Ops))
 		cl := clip.UniformRRect(box, gtx.Dp(4)).Push(gtx.Ops)
@@ -311,12 +305,9 @@ func (a *App) templateCard(gtx C, t *template, w int, active bool) D {
 		}
 		cl.Pop()
 		tt := op.Offset(image.Pt(0, ph+gtx.Dp(6))).Push(gtx.Ops)
-		col := cMuted
-		if active || t.btn.Hovered() {
-			col = cText
-		}
+		col := blend(cMuted, cText, max(hover, on))
 		gtx.Constraints.Min.X, gtx.Constraints.Max.X = 0, w
-		d := a.text(gtx, t.name, col, 12)
+		d := a.text(gtx, t.name, col, 11.5)
 		tt.Pop()
 		return D{Size: image.Pt(full, 2*edge+ph+gtx.Dp(6)+d.Size.Y)}
 	})
@@ -324,9 +315,6 @@ func (a *App) templateCard(gtx C, t *template, w int, active bool) D {
 
 // templateClicks starts a notebook from the clicked template.
 func (a *App) templateClicks(gtx C) {
-	if a.tplMore.Clicked(gtx) {
-		a.tplAll = !a.tplAll
-	}
 	for _, t := range a.templates {
 		if t.btn.Clicked(gtx) {
 			if a.doc.Dirty && !isEmpty(a.doc) {

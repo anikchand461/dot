@@ -49,6 +49,7 @@ const (
 	actThicker     action = "thicker"
 	actFocus       action = "focus"
 	actHelp        action = "shortcuts"
+	actSettings    action = "settings"
 )
 
 // binding is a key with its modifiers. The zero binding means no key.
@@ -112,6 +113,7 @@ var actionDefs = []actionDef{
 	{actZoomWin, "View", "Zoom writing window", kb(0, "Z")},
 	{actFocus, "View", "Focus mode", kb(0, "F")},
 	{actHelp, "View", "Keyboard shortcuts", kb(kShift, "/")},
+	{actSettings, "View", "Settings", kb(kSC, ",")},
 }
 
 // fixedKey is a key that can't be changed, shown in the shortcuts sheet.

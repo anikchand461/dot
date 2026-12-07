@@ -98,7 +98,7 @@ func TestAnalyticsSnapshot(t *testing.T) {
 	a.pops, a.popAt = []stats.Badge{stats.Badges[12]}, gtx.Now.Add(-time.Second)
 	shot("analytics-popup.png", func() {
 		paint.Fill(gtx.Ops, color.NRGBA{0x2a, 0x2b, 0x31, 0xff})
-		a.badgePopup(gtx)
+		a.notices(gtx)
 	})
 	a.pops = nil
 

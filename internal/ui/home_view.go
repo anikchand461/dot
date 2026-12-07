@@ -41,7 +41,6 @@ func (a *App) homeView(gtx C) D {
 	h.search.SingleLine = true
 	h.renameEd.SingleLine, h.renameEd.Submit = true, true
 	paint.Fill(gtx.Ops, homeBG)
-	homeGlow(gtx)
 	a.refreshHomeStats(time.Now())
 	a.watchFolder(gtx)
 
@@ -60,232 +59,157 @@ func (a *App) homeView(gtx C) D {
 		sort.SliceStable(shown, func(i, j int) bool { return strings.ToLower(shown[i].name) < strings.ToLower(shown[j].name) })
 	}
 
-	padDp := unit.Dp(40)
-	pad := gtx.Dp(padDp)
-
-	head := []layout.Widget{a.homeHeader, a.homeToolbar, a.homeTemplates, a.homeSearch}
-	total := len(head) + 2 // the files and folders, then room at the bottom
-	if a.tourUI.on && a.tourUI.home {
-		h.list.Position = layout.Position{} // the tour points at the top part
+	// The sidebar; then, beside it, a bar that stays and the rest scrolling.
+	rail := gtx.Constraints.Max.X < gtx.Dp(820)
+	side := gtx.Dp(sideW)
+	if rail {
+		side = gtx.Dp(railW)
 	}
-	h.geo.pad = pad
-	d := material.List(a.th, &h.list).Layout(gtx, total, func(gtx C, i int) D {
-		in := layout.Inset{Left: padDp, Right: padDp}
-		if i < len(head) {
-			h.geo.itemW = gtx.Constraints.Max.X - 2*pad
-			d := in.Layout(gtx, head[i])
-			h.geo.itemH[i] = d.Size.Y
-			return d
-		}
-		if i == len(head) {
-			return in.Layout(gtx, func(gtx C) D { return a.homeBrowse(gtx, shown, query) })
-		}
-		return D{Size: image.Pt(0, gtx.Dp(48))}
-	})
+	h.geo = map[string]image.Rectangle{}
+	size := gtx.Constraints.Max
+	mg := gtx
+	mg.Constraints = layout.Exact(image.Pt(max(0, size.X-side), size.Y))
+	t := offset(gtx, side, 0)
+	a.homeShow(mg, shown, query, rail)
+	t.Pop()
+	for k, r := range h.geo { // drawn beside the sidebar
+		h.geo[k] = r.Add(image.Pt(side, 0))
+	}
+	sg := gtx
+	sg.Constraints = layout.Exact(image.Pt(side, size.Y))
+	a.homeSidebar(sg, rail)
 	if h.confirmDelete != nil {
 		a.deleteDialog(gtx)
 	}
-	if a.showAccountIntro() {
+	if a.homePage() == "notebooks" && a.showAccountIntro() {
 		a.accountIntro(gtx)
 	}
-	return d
+	return D{Size: size}
 }
 
-func (a *App) homeHeader(gtx C) D {
-	return layout.Inset{Top: 30, Bottom: 26}.Layout(gtx, func(gtx C) D {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(a.homeBrandRow),
-			layout.Rigid(a.homeGreeting),
-		)
+// homeShow draws the page beside the sidebar; a new one eases in.
+func (a *App) homeShow(gtx C, shown []*noteInfo, query string, rail bool) {
+	h := &a.homeUI
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	page := a.homePage()
+	if key := page + a.homeDir(); key != h.page {
+		if h.page != "" {
+			h.pageAt = gtx.Now
+		}
+		h.page = key
+	}
+	if el := gtx.Now.Sub(h.pageAt); el < pageFor && !motionOff {
+		k := float32(ease(float64(max(0, el)) / float64(pageFor)))
+		gtx.Execute(op.InvalidateCmd{})
+		defer offset(gtx, 0, int(float32(gtx.Dp(12))*(1-k))).Pop()
+		defer paint.PushOpacity(gtx.Ops, k).Pop()
+	}
+	switch page {
+	case "leaderboard":
+		a.boardView(gtx)
+	case "analytics":
+		a.statsView(gtx)
+	case "settings":
+		a.settingsView(gtx)
+	default:
+		a.homeMain(gtx, shown, query, rail)
+	}
+}
+
+// homeMain is Home beside the sidebar: where you are and the search in a
+// bar that stays, then the notebooks (or the templates).
+func (a *App) homeMain(gtx C, shown []*noteInfo, query string, rail bool) {
+	h := &a.homeUI
+	size := gtx.Constraints.Max
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	gallery := h.gallery && query == ""
+	padDp := unit.Dp(28)
+	if rail {
+		padDp = 16
+	}
+	bg := gtx
+	bg.Constraints = layout.Constraints{Max: image.Pt(max(0, size.X-2*gtx.Dp(padDp)), size.Y)}
+	t := offset(gtx, gtx.Dp(padDp), gtx.Dp(14))
+	y := gtx.Dp(14) + a.homeBar(bg, query, gallery).Size.Y + gtx.Dp(10)
+	t.Pop()
+	h.geo["search"] = h.geo["search"].Add(image.Pt(gtx.Dp(padDp), gtx.Dp(14)))
+
+	if a.tourUI.on && a.tourUI.home {
+		h.list.Position = layout.Position{} // the tour points at the top part
+	}
+	parts := []layout.Widget{}
+	if rail { // what doesn't fit on the rail
+		parts = append(parts, func(gtx C) D {
+			return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D { return flowGap(gtx, 6, append(a.homeChips(), a.formatSwitch)...) })
+		})
+	}
+	if gallery {
+		parts = append(parts, a.homeGallery)
+	} else {
+		parts = append(parts, func(gtx C) D { return a.homeBrowse(gtx, shown, query, rail) })
+	}
+	parts = append(parts, func(gtx C) D { return D{Size: image.Pt(0, gtx.Dp(24))} })
+	defer offset(gtx, 0, y).Pop()
+	gtx.Constraints = layout.Exact(image.Pt(size.X, max(0, size.Y-y)))
+	a.scroll(&h.list).Layout(gtx, len(parts), func(gtx C, i int) D {
+		return layout.Inset{Left: padDp, Right: padDp}.Layout(gtx, parts[i])
 	})
 }
 
-func (a *App) homeBrandRow(gtx C) D {
+// homeBar: where you are on the left, search and sorting on the right; on
+// two rows if they don't fit.
+func (a *App) homeBar(gtx C, query string, gallery bool) D {
 	h := &a.homeUI
-	brand := func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Right: 10}.Layout(gtx, func(gtx C) D { return logoMark(gtx, gtx.Dp(38)) })
-			}),
-			layout.Rigid(func(gtx C) D {
-				return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						l := material.H5(a.th, "dot")
-						l.Font.Weight, l.Color = font.Bold, cText
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx C) D {
-						l := material.H5(a.th, "!")
-						l.Font.Weight, l.Color = font.Bold, cAccent
-						return l.Layout(gtx)
-					}),
-				)
-			}),
-		)
-	}
-	// The buttons, in order; the ones that don't apply are left out.
-	var btns []layout.Widget
-	if a.path != "" || !isEmpty(a.doc) {
-		btns = append(btns, func(gtx C) D { return a.flatButton(gtx, &h.backBtn, gUndo, "Back to "+a.baseName(), false) })
-	}
-	if a.inSplit {
-		btns = append(btns, func(gtx C) D { return a.flatButton(gtx, &a.closeSide, gClose, "Close this side", false) })
-	}
-	if rel, ok := newerRelease(); ok {
-		btns = append(btns, func(gtx C) D {
-			return a.gradientButton(gtx, &h.updateBtn, gExport, "Update to "+rel.Version, hueTeal, hueGreen)
-		})
-	}
-	btns = append(btns,
-		func(gtx C) D { return a.themeButton(gtx, &h.themeBtn) },
-		func(gtx C) D {
-			news := h.news.Badges + h.news.Levels + h.news.Recaps
-			return a.withBubble(gtx, news, func(gtx C) D {
-				return a.gradientButton(gtx, &h.statsBtn, gAnalytics, "Analytics", hueViolet, huePink)
-			})
-		},
-		func(gtx C) D { return a.flatButton(gtx, &h.boardBtn, gTrophy, "Leaderboard", false) },
-		func(gtx C) D { return a.flatButton(gtx, &h.githubBtn, githubGlyph, "GitHub", false) },
-		a.accountButton,
-	)
-	// One row if everything fits, else the brand on its own line and the
-	// buttons wrapping below it (never squeezed).
-	if fitsInRow(gtx, gtx.Dp(10), append([]layout.Widget{brand, func(gtx C) D { return D{Size: image.Pt(gtx.Dp(14), 0)} }}, btns...)...) {
-		ch := []layout.FlexChild{
-			layout.Rigid(brand),
-			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-		}
-		for i, b := range btns {
-			left := unit.Dp(10)
-			if i == 0 {
-				left = 0
-			}
-			b := b
-			ch = append(ch, layout.Rigid(func(gtx C) D { return layout.Inset{Left: left}.Layout(gtx, b) }))
-		}
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
-	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(brand),
-		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return flowGap(gtx, 10, btns...) })
-		}),
-	)
-}
-
-// homeToolbar: create/open actions on the left, folder and sorting on the right.
-func (a *App) homeToolbar(gtx C) D {
-	h := &a.homeUI
-	space := func(dp unit.Dp) layout.FlexChild {
-		return layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(dp), 0)} })
-	}
-	// Narrow (a split view's side): keep the main actions, drop the extras.
-	narrow := gtx.Constraints.Max.X < gtx.Dp(860)
-	g := &h.geo
-	g.narrow, g.barW = narrow, gtx.Constraints.Max.X
-	// size records how big w was drawn (the tour points at it).
-	size := func(p *image.Point, w layout.Widget) layout.Widget {
-		return func(gtx C) D { d := w(gtx); *p = d.Size; return d }
-	}
-	only := func(show bool, c layout.FlexChild) layout.FlexChild {
-		if show {
-			return c
-		}
-		return layout.Rigid(func(gtx C) D { return D{} })
-	}
-	bar := func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(size(&g.newSz, func(gtx C) D { return a.flatButton(gtx, &h.newBtn, gAdd, "New notebook", true) })),
-			only(!narrow, space(8)),
-			only(!narrow, layout.Rigid(size(&g.fmtSz, a.formatSwitch))),
-			space(16),
-			layout.Rigid(size(&g.pdfSz, func(gtx C) D { return a.flatButton(gtx, &h.pdfBtn, gPDF, "Annotate PDF", false) })),
-			space(8),
-			layout.Rigid(size(&g.openSz, func(gtx C) D {
-				return a.flatButton(gtx, &h.openBtn, iconGlyph(iconsFolder), "Open…", false)
-			})),
-			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-			only(!narrow, layout.Rigid(func(gtx C) D {
-				n := "notebooks"
-				if len(h.notes) == 1 {
-					n = "notebook"
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx C) D {
-					return a.text(gtx, fmt.Sprintf("%d %s in", len(h.notes), n), cMuted, 13)
-				})
-			})),
-			layout.Rigid(size(&g.folderSz, a.folderButton)),
-			space(14),
-			layout.Rigid(size(&g.sortSz, func(gtx C) D {
-				return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
-			})),
-		)
-	}
-	// Keyboard shortcuts, under the sort switch.
-	keys := func(gtx C) D {
-		return layout.Flex{}.Layout(gtx,
-			layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 8}.Layout(gtx, size(&g.keysSz, func(gtx C) D {
-					return a.flatButton(gtx, &h.keysBtn, gKeyboard, "Keyboard shortcuts", false)
-				}))
-			}),
-		)
-	}
-	// Too narrow even for that: wrap into rows instead of squeezing (the
-	// tour, which points at the one-row layout, waits for a wider window).
-	count := func(gtx C) D {
-		n := "notebooks"
-		if len(h.notes) == 1 {
-			n = "notebook"
-		}
-		return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
-			return a.text(gtx, fmt.Sprintf("%d %s in", len(h.notes), n), cMuted, 13)
-		})
-	}
-	sort := func(gtx C) D {
-		return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
-	}
-	newBtn := func(gtx C) D { return a.flatButton(gtx, &h.newBtn, gAdd, "New notebook", true) }
-	pdfBtn := func(gtx C) D { return a.flatButton(gtx, &h.pdfBtn, gPDF, "Annotate PDF", false) }
-	openBtn := func(gtx C) D { return a.flatButton(gtx, &h.openBtn, iconGlyph(iconsFolder), "Open…", false) }
-	keysBtn := func(gtx C) D { return a.flatButton(gtx, &h.keysBtn, gKeyboard, "Keyboard shortcuts", false) }
-	row := []layout.Widget{newBtn, pdfBtn, openBtn, a.folderButton, sort}
-	if !narrow {
-		row = append(row, a.formatSwitch, count)
-	}
-	g.wrapped = !fitsInRow(gtx, gtx.Dp(14), row...)
-	if g.wrapped {
-		return layout.Inset{Bottom: 20}.Layout(gtx, func(gtx C) D {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx C) D { return flowGap(gtx, 10, newBtn, pdfBtn, openBtn) }),
-				layout.Rigid(func(gtx C) D { return flowGap(gtx, 10, a.folderButton, sort, keysBtn) }),
+	title := func(s, sub string) layout.Widget {
+		return func(gtx C) D {
+			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					l := material.Body1(a.th, s)
+					l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(20), 1
+					return l.Layout(gtx)
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, sub, cMuted, 12.5) })
+				}),
 			)
-		})
+		}
 	}
-	return layout.Inset{Bottom: 20}.Layout(gtx, func(gtx C) D {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx C) D {
-			d := bar(gtx)
-			g.barH = d.Size.Y
-			return d
-		}), layout.Rigid(keys))
-	})
-}
-
-// folderButton shows the notebook folder Home lists (and new notebooks
-// save to); clicking it picks another.
-func (a *App) folderButton(gtx C) D {
-	h := &a.homeUI
-	dir := filepath.Clean(a.cfg.Dir())
-	label := shortPath(dir)
-	if len([]rune(label)) > 28 { // long: the folder's name, full path in the tooltip
-		label = "…/" + filepath.Base(dir)
+	left := a.homePath
+	switch {
+	case query != "":
+		left = title("Search results", "in all folders")
+	case gallery:
+		left = title("Templates", "click one to start a notebook")
 	}
-	dims := a.flatButton(gtx, &h.folderBtn, iconGlyph(iconsFolder), label, false)
-	if h.folderBtn.Hovered() {
-		a.tooltip(gtx, shortPath(dir)+" · click to choose another folder", image.Pt(dims.Size.X/2, dims.Size.Y+gtx.Dp(4)))
+	var searchSz image.Point
+	search := func(gtx C) D { d := a.searchBox(gtx); searchSz = d.Size; return d }
+	right := []layout.FlexChild{layout.Rigid(search)}
+	if !gallery {
+		right = append(right, layout.Rigid(layout.Spacer{Width: 10}.Layout), layout.Rigid(func(gtx C) D {
+			return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
+		}))
 	}
-	return dims
+	w := gtx.Constraints.Max.X
+	l := recordWidget(gtx, left)
+	r := recordWidget(gtx, func(gtx C) D { return layout.Flex{Alignment: layout.Middle}.Layout(gtx, right...) })
+	lh, rh := l.dims.Size.Y, r.dims.Size.Y
+	if l.dims.Size.X+gtx.Dp(16)+r.dims.Size.X > w {
+		l.call.Add(gtx.Ops)
+		t := offset(gtx, 0, lh+gtx.Dp(10))
+		r.call.Add(gtx.Ops)
+		t.Pop()
+		h.geo["search"] = image.Rectangle{Max: searchSz}.Add(image.Pt(0, lh+gtx.Dp(10)+(rh-searchSz.Y)/2))
+		return D{Size: image.Pt(w, lh+gtx.Dp(10)+rh)}
+	}
+	height := max(lh, rh)
+	t := offset(gtx, 0, (height-lh)/2)
+	l.call.Add(gtx.Ops)
+	t.Pop()
+	t = offset(gtx, w-r.dims.Size.X, (height-rh)/2)
+	r.call.Add(gtx.Ops)
+	t.Pop()
+	h.geo["search"] = image.Rectangle{Max: searchSz}.Add(image.Pt(w-r.dims.Size.X, (height-searchSz.Y)/2))
+	return D{Size: image.Pt(w, height)}
 }
 
 type segment struct {
@@ -294,38 +218,46 @@ type segment struct {
 	on    bool
 }
 
-// segmented is a small two-or-more-way switch.
+// segmented is a small two-or-more-way switch; its marker slides to the
+// choice.
 func segmented(gtx C, a *App, segs []segment) D {
-	m := op.Record(gtx.Ops)
-	dims := layout.UniformInset(3).Layout(gtx, func(gtx C) D {
-		var ch []layout.FlexChild
-		for _, s := range segs {
-			s := s
-			ch = append(ch, layout.Rigid(func(gtx C) D {
-				return s.c.Layout(gtx, func(gtx C) D {
-					m := op.Record(gtx.Ops)
-					dims := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 11}.Layout(gtx, func(gtx C) D {
-						col := cMuted
-						if s.on {
-							col = cText
-						}
-						return a.text(gtx, s.label, col, 13)
-					})
-					call := m.Stop()
-					if s.on {
-						paint.FillShape(gtx.Ops, cBorder, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(6)).Op(gtx.Ops))
-					}
-					call.Add(gtx.Ops)
-					return dims
-				})
-			}))
+	gtx.Constraints.Min = image.Point{}
+	pad := gtx.Dp(3)
+	x, height := pad, 0
+	var calls []op.CallOp
+	mark := image.Rectangle{}
+	for _, s := range segs {
+		m := op.Record(gtx.Ops)
+		t := offset(gtx, x, pad)
+		d := s.c.Layout(gtx, func(gtx C) D {
+			return layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 11}.Layout(gtx, func(gtx C) D {
+				hover, _, on := a.motion(gtx, s.c, s.on)
+				return a.text(gtx, s.label, blend(cMuted, cText, max(hover*0.6, on)), 13)
+			})
+		})
+		t.Pop()
+		calls = append(calls, m.Stop())
+		if s.on {
+			mark = image.Rect(x, pad, x+d.Size.X, pad+d.Size.Y)
 		}
-		return layout.Flex{}.Layout(gtx, ch...)
-	})
-	call := m.Stop()
-	paint.FillShape(gtx.Ops, cardBG, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
-	call.Add(gtx.Ops)
-	return dims
+		x += d.Size.X
+		height = max(height, d.Size.Y)
+	}
+	size := image.Pt(x+pad, height+2*pad)
+	paint.FillShape(gtx.Ops, trackBG, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, cardLine, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Path(gtx.Ops), Width: 1}.Op())
+	if !mark.Empty() {
+		mx, mw := a.slideTo(gtx, segs[0].c, mark.Min.X, mark.Dx())
+		mark.Min.X, mark.Max.X = mx, mx+mw
+		if lightTheme { // raised, not just another shade
+			paint.FillShape(gtx.Ops, cShadow, clip.UniformRRect(mark.Add(image.Pt(0, max(1, gtx.Dp(1)))), gtx.Dp(6)).Op(gtx.Ops))
+		}
+		paint.FillShape(gtx.Ops, markBG, clip.UniformRRect(mark, gtx.Dp(6)).Op(gtx.Ops))
+	}
+	for _, c := range calls {
+		c.Add(gtx.Ops)
+	}
+	return D{Size: size}
 }
 
 // formatSwitch picks the file type for new notebooks.
@@ -336,11 +268,11 @@ func (a *App) formatSwitch(gtx C) D {
 }
 
 func (a *App) homeEmpty(gtx C, query string) D {
-	msg, sub := "No notebooks yet", "Click New notebook, or pick a template above, to start writing."
+	msg, sub := "No notebooks yet", "Click New notebook, or pick one of the Templates, to start writing."
 	if query != "" {
 		msg, sub = "Nothing matches “"+query+"”", "Try a different name."
 	}
-	return layout.Inset{Top: 40}.Layout(gtx, func(gtx C) D {
+	return layout.Inset{Top: 20}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
@@ -387,23 +319,11 @@ func greeting() string {
 	return "Good evening"
 }
 
-// homeSearch centres the search box above the notebook grid.
-func (a *App) homeSearch(gtx C) D {
-	return layout.Inset{Bottom: 28}.Layout(gtx, func(gtx C) D {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Center.Layout(gtx, func(gtx C) D {
-			d := a.searchBox(gtx)
-			a.homeUI.geo.searchSz = d.Size
-			return d
-		})
-	})
-}
-
 func (a *App) searchBox(gtx C) D {
-	w := min(gtx.Dp(420), gtx.Constraints.Max.X)
+	w := min(gtx.Dp(240), gtx.Constraints.Max.X*3/5)
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	m := op.Record(gtx.Ops)
-	dims := layout.Inset{Top: 9, Bottom: 9, Left: 14, Right: 14}.Layout(gtx, func(gtx C) D {
+	dims := layout.Inset{Top: 7, Bottom: 7, Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
 				sz := gtx.Dp(16)
@@ -412,8 +332,8 @@ func (a *App) searchBox(gtx C) D {
 			}),
 			layout.Flexed(1, func(gtx C) D {
 				return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-					ed := material.Editor(a.th, &a.homeUI.search, "Search")
-					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(14)
+					ed := material.Editor(a.th, &a.homeUI.search, "Search notebooks")
+					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
 					return ed.Layout(gtx)
 				})
 			}),
@@ -421,8 +341,8 @@ func (a *App) searchBox(gtx C) D {
 	})
 	call := m.Stop()
 	r := image.Rectangle{Max: dims.Size}
-	paint.FillShape(gtx.Ops, cardBG, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, cardLine, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(8)).Path(gtx.Ops), Width: 1}.Op())
+	paint.FillShape(gtx.Ops, buttonBG, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, buttonLine, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(8)).Path(gtx.Ops), Width: 1}.Op())
 	call.Add(gtx.Ops)
 	if h := &a.homeUI; h.searchFocus {
 		gtx.Execute(key.FocusCmd{Tag: &h.search})
@@ -459,19 +379,13 @@ func (a *App) flatButton(gtx C, c *widget.Clickable, g glyph, label string, prim
 		call := m.Stop()
 		r := image.Rectangle{Max: dims.Size}
 		rad := gtx.Dp(8)
+		hover, press, _ := a.motion(gtx, c, false)
+		defer pressed(gtx, dims.Size, press).Pop()
 		if primary {
-			bg := cAccent
-			if c.Hovered() {
-				bg = color.NRGBA{0x9b, 0x80, 0xff, 0xff}
-			}
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, blend(cAccent, lighten(cAccent), hover), clip.UniformRRect(r, rad).Op(gtx.Ops))
 		} else {
-			bg := cardBG
-			if c.Hovered() {
-				bg = cardHover
-			}
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, cardLine, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
+			paint.FillShape(gtx.Ops, blend(buttonBG, cardHover, hover), clip.UniformRRect(r, rad).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, blend(buttonLine, cardLineHi, hover), clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
 		}
 		call.Add(gtx.Ops)
 		return dims
@@ -484,65 +398,76 @@ func (a *App) homeButton(gtx C, c *widget.Clickable, g glyph, label string, acce
 }
 
 // thumbHeight keeps cards roughly page-shaped.
-func thumbHeight(w int) int { return w * 5 / 4 }
+func thumbHeight(w int) int { return w * 13 / 10 }
 
 func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 	h := &a.homeUI
 	th := thumbHeight(w)
-	total := th + gtx.Dp(58)
+	total := th + gtx.Dp(50)
 	renaming := h.renaming == n
 	hover := n.click.Hovered() || n.renameBtn.Hovered() || n.deleteBtn.Hovered()
 
 	body := func(gtx C) D {
 		r := image.Rect(0, 0, w, total)
-		rad := gtx.Dp(12)
-		bg, line := cardBG, cardLine
-		if hover || renaming {
-			bg, line = cardHover, cardLineHi
-		}
-		if n.path == a.path {
-			line = cAccent
-		}
-		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
-		paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
-
-		well := image.Rect(gtx.Dp(8), gtx.Dp(8), w-gtx.Dp(8), th)
-		paint.FillShape(gtx.Ops, previewWell, clip.UniformRRect(well, gtx.Dp(8)).Op(gtx.Ops))
-		inner := well.Inset(gtx.Dp(12))
+		rad := gtx.Dp(8)
+		// The first page fills the tile, from its top; a wide page is shown
+		// whole, in the middle.
+		in, press, _ := a.motion(gtx, &n.click, false)
+		defer pressed(gtx, image.Pt(w, th), press*0.6).Pop()
+		pic := image.Rect(0, 0, w, th)
+		cl := clip.UniformRRect(pic, rad).Push(gtx.Ops)
+		paint.Fill(gtx.Ops, cardBG)
 		if n.thumbSize.X > 0 {
-			s := min(float32(inner.Dx())/float32(n.thumbSize.X), float32(inner.Dy())/float32(n.thumbSize.Y))
-			pw, ph := int(float32(n.thumbSize.X)*s), int(float32(n.thumbSize.Y)*s)
-			pos := image.Pt(inner.Min.X+(inner.Dx()-pw)/2, inner.Min.Y+(inner.Dy()-ph)/2)
-			pr := image.Rectangle{Min: pos, Max: pos.Add(image.Pt(pw, ph))}
-			paint.FillShape(gtx.Ops, color.NRGBA{0, 0, 0, 0x50}, clip.UniformRRect(pr.Add(image.Pt(0, gtx.Dp(2))), gtx.Dp(2)).Op(gtx.Ops))
-			cl := clip.UniformRRect(pr, gtx.Dp(2)).Push(gtx.Ops)
-			t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s)).Offset(f32.Pt(float32(pos.X), float32(pos.Y)))).Push(gtx.Ops)
+			sx, sy := float32(w)/float32(n.thumbSize.X), float32(th)/float32(n.thumbSize.Y)
+			s, pos := max(sx, sy), f32.Point{}
+			if n.thumbSize.X > n.thumbSize.Y {
+				s = min(sx, sy)
+				pos.Y = (float32(th) - float32(n.thumbSize.Y)*s) / 2
+			} else {
+				pos.X = (float32(w) - float32(n.thumbSize.X)*s) / 2
+			}
+			z := 1 + 0.03*in // hovered: a touch closer
+			t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s)).Offset(pos).Scale(f32.Pt(float32(w)/2, float32(th)/2), f32.Pt(z, z))).Push(gtx.Ops)
 			n.thumb.Filter = paint.FilterLinear
 			n.thumb.Add(gtx.Ops)
 			paint.PaintOp{}.Add(gtx.Ops)
 			t.Pop()
-			cl.Pop()
-		} else {
-			pw := inner.Dx() * 3 / 4
-			ph := min(pw*141/100, inner.Dy())
-			pos := image.Pt(inner.Min.X+(inner.Dx()-pw)/2, inner.Min.Y+(inner.Dy()-ph)/2)
-			paint.FillShape(gtx.Ops, cardLine, clip.UniformRRect(image.Rectangle{Min: pos, Max: pos.Add(image.Pt(pw, ph))}, gtx.Dp(2)).Op(gtx.Ops))
+		}
+		cl.Pop()
+		line, lw := blend(withAlpha(cText, 0x20), withAlpha(cText, 0x80), in), float32(gtx.Dp(1))*(1+in)
+		if n.path == a.path {
+			line, lw = cAccent, float32(gtx.Dp(2))
+		}
+		paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(pic, rad).Path(gtx.Ops), Width: lw}.Op())
+		if kind := noteKind(n); kind != "" { // a small tag: what isn't dot!'s own
+			lg := gtx
+			lg.Constraints = layout.Constraints{Max: image.Pt(w, th)}
+			m := recordWidget(lg, func(gtx C) D {
+				return layout.Inset{Top: 2, Bottom: 2, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
+					return a.text(gtx, kind, darkPalette.text, 10.5)
+				})
+			})
+			at := image.Pt(gtx.Dp(6), th-m.dims.Size.Y-gtx.Dp(6))
+			t := op.Offset(at).Push(gtx.Ops)
+			paint.FillShape(gtx.Ops, color.NRGBA{0x0d, 0x0e, 0x12, 0xc8}, clip.UniformRRect(image.Rectangle{Max: m.dims.Size}, gtx.Dp(4)).Op(gtx.Ops))
+			m.call.Add(gtx.Ops)
+			t.Pop()
 		}
 		if renaming {
 			return D{Size: r.Max} // the name field is laid out on top
 		}
-		t := op.Offset(image.Pt(gtx.Dp(12), th+gtx.Dp(10))).Push(gtx.Ops)
+		t := op.Offset(image.Pt(gtx.Dp(2), th+gtx.Dp(8))).Push(gtx.Ops)
 		tg := gtx
 		tg.Constraints.Min = image.Point{}
-		tg.Constraints.Max.X = w - gtx.Dp(24)
+		tg.Constraints.Max.X = w - gtx.Dp(4)
 		layout.Flex{Axis: layout.Vertical}.Layout(tg,
 			layout.Rigid(func(gtx C) D {
 				l := material.Body2(a.th, n.name)
-				l.Font.Weight, l.Color, l.MaxLines, l.TextSize = font.SemiBold, cText, 1, unit.Sp(14)
+				l.Font.Weight, l.Color, l.MaxLines, l.TextSize = font.Medium, cText, 1, unit.Sp(13.5)
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D {
+				return layout.Inset{Top: 1}.Layout(gtx, func(gtx C) D {
 					l := material.Body2(a.th, noteMeta(n))
 					l.Color, l.TextSize, l.MaxLines = cMuted, unit.Sp(12), 1
 					return l.Layout(gtx)
@@ -564,27 +489,31 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 	// so their clicks don't open the notebook.
 	if hover && !renaming {
 		x := w - gtx.Dp(8) - 2*gtx.Dp(30) - gtx.Dp(6)
-		t := op.Offset(image.Pt(x, gtx.Dp(14))).Push(gtx.Ops)
+		t := op.Offset(image.Pt(x, gtx.Dp(8))).Push(gtx.Ops)
 		a.cardAction(gtx, &n.renameBtn, gRename, "Rename", false)
 		t.Pop()
-		t = op.Offset(image.Pt(x+gtx.Dp(36), gtx.Dp(14))).Push(gtx.Ops)
+		t = op.Offset(image.Pt(x+gtx.Dp(36), gtx.Dp(8))).Push(gtx.Ops)
 		a.cardAction(gtx, &n.deleteBtn, gDelete, "Move to Trash", true)
 		t.Pop()
 	}
 	return dims
 }
 
-func noteMeta(n *noteInfo) string {
-	kind := "Xournal++"
+// noteKind names a notebook that isn't a plain dot! one.
+func noteKind(n *noteInfo) string {
 	switch {
 	case strings.EqualFold(filepath.Ext(n.path), ".pdf"):
-		kind = "PDF"
+		return "PDF"
 	case n.pdf:
-		kind = "PDF notes"
-	case document.IsDott(n.path):
-		kind = "dot!"
+		return "PDF notes"
+	case !document.IsDott(n.path):
+		return "Xournal++"
 	}
-	meta := kind + " · " + ago(n.mod)
+	return ""
+}
+
+func noteMeta(n *noteInfo) string {
+	meta := ago(n.mod)
 	if n.pages > 1 {
 		meta += fmt.Sprintf(" · %d pages", n.pages)
 	}
@@ -596,14 +525,15 @@ func (a *App) cardAction(gtx C, c *widget.Clickable, g glyph, tip string, destru
 	return c.Layout(gtx, func(gtx C) D {
 		sz := gtx.Dp(30)
 		r := image.Rectangle{Max: image.Pt(sz, sz)}
-		bg := color.NRGBA{0x0d, 0x0e, 0x12, 0xd8}
 		col := darkPalette.text // over the preview, dark in both themes
-		if c.Hovered() {
-			bg = cBorder
-			if destructive {
-				bg, col = danger, cWhite
-			}
+		hover, press, _ := a.motion(gtx, c, false)
+		defer pressed(gtx, r.Max, press*2).Pop()
+		to := cAccent
+		if destructive {
+			to = danger
 		}
+		bg := blend(color.NRGBA{0x0d, 0x0e, 0x12, 0xd8}, to, hover)
+		col = blend(col, cWhite, hover)
 		paint.FillShape(gtx.Ops, bg, clip.Ellipse(r).Op(gtx.Ops))
 		isz := gtx.Dp(16)
 		t := op.Offset(image.Pt((sz-isz)/2, (sz-isz)/2)).Push(gtx.Ops)
@@ -619,10 +549,10 @@ func (a *App) cardAction(gtx C, c *widget.Clickable, g glyph, tip string, destru
 // renameField edits a card's name in place. Enter saves, Esc cancels.
 func (a *App) renameField(gtx C, w, th int) {
 	h := &a.homeUI
-	t := op.Offset(image.Pt(gtx.Dp(8), th+gtx.Dp(8))).Push(gtx.Ops)
+	t := op.Offset(image.Pt(0, th+gtx.Dp(6))).Push(gtx.Ops)
 	defer t.Pop()
 	gtx.Constraints.Min = image.Point{}
-	gtx.Constraints.Max.X = w - gtx.Dp(16)
+	gtx.Constraints.Max.X = w
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 7, Bottom: 7, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -686,10 +616,9 @@ func (a *App) dangerButton(gtx C, c *widget.Clickable, label string) D {
 			return a.text(gtx, label, cWhite, 13.5)
 		})
 		call := m.Stop()
-		bg := danger
-		if c.Hovered() {
-			bg = color.NRGBA{0xf0, 0x5a, 0x5f, 0xff}
-		}
+		hover, press, _ := a.motion(gtx, c, false)
+		defer pressed(gtx, dims.Size, press).Pop()
+		bg := blend(danger, color.NRGBA{0xf0, 0x5a, 0x5f, 0xff}, hover)
 		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
 		call.Add(gtx.Ops)
 		return dims

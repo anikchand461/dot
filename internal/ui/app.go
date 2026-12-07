@@ -47,8 +47,6 @@ import (
 	"dot/internal/stats"
 )
 
-const autosaveEvery = 20 * time.Second
-
 var debugKeys = os.Getenv("DOT_DEBUG") != ""
 
 var (
@@ -404,7 +402,10 @@ type App struct {
 	home                                                bool     // the Home page (all notebooks) is showing
 	homeUI                                              homeState
 	statsUI                                             statsState
-	boardUI                                             boardState         // the Leaderboard page
+	boardUI                                             boardState    // the Leaderboard page
+	settingsUI                                          settingsState // the Settings page
+	moves                                               map[*widget.Clickable]move
+	slides                                              map[any]slide
 	signCancel                                          context.CancelFunc // set while waiting for a Google sign-in
 	pops                                                []stats.Badge      // badges sliding in, oldest first
 	useTag                                              struct{}           // sees every click in the window (see watchUse)
@@ -453,8 +454,6 @@ type App struct {
 	stickerUI                              stickerState
 	templates                              []*template
 	presets                                []*template // in Page setup
-	tplAll                                 bool        // Home shows every template, not two rows
-	tplMore                                widget.Clickable
 	stickersBtn, selSticker                widget.Clickable
 	selExport, selExportBack               widget.Clickable
 	selCopyPNG, selPNG, selSVG             widget.Clickable
@@ -480,6 +479,7 @@ type App struct {
 	menuItems                                                        [15]widget.Clickable
 	saveFolderBtn, revealFolderBtn                                   widget.Clickable
 	themeBtn                                                         widget.Clickable // light/dark, in the menu
+	menuSettings                                                     widget.Clickable
 	checkUpdBtn, autoUpdBtn, getUpdBtn                               widget.Clickable // updates, in the menu
 	selCrop, cropDone, cropCancel                                    widget.Clickable
 	panelFont, fmtFont                                               fontDrop
@@ -634,6 +634,7 @@ func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input
 	a.customW.SetText("210")
 	a.customH.SetText("297")
 	a.applySettings()
+	motionOff, a.homeUI.byName = cfg.NoMotion, cfg.SortByName
 	a.opts, a.id = opts, windowSeq.Add(1)
 	in.SetWake(w.Invalidate) // trackpad gestures arrive outside Gio's event loop
 	a.cv.Wake = w.Invalidate // PDF pages finish rendering in the background
@@ -670,6 +671,7 @@ func (a *App) applySettings() {
 
 func (a *App) collectSettings() settings.Settings {
 	s, cv := a.cfg, a.cv
+	s.NoMotion = motionOff
 	s.Theme = themeName(lightTheme) // app-wide: another window may have changed it
 	arr := func(c color.NRGBA) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
 	s.PenColor, s.PenWidth, s.PenStyle = arr(cv.PenColor), cv.PenWidth, int(cv.PenStyle)
@@ -690,7 +692,7 @@ func (a *App) collectSettings() settings.Settings {
 }
 
 func (a *App) notify(msg string) {
-	a.toast, a.toastUntil = msg, time.Now().Add(2500*time.Millisecond)
+	a.toast, a.toastUntil = msg, time.Now().Add(toastFor)
 }
 
 func (a *App) setDocument(d *document.Document, path string) {
@@ -1396,44 +1398,30 @@ func (a *App) layout(gtx C) {
 
 	// Autosave: notebooks are never more than ~20 s behind.
 	if a.doc.Dirty {
-		if due := a.lastAutosave.Add(autosaveEvery); gtx.Now.After(due) {
+		if due := a.lastAutosave.Add(a.autosaveEvery()); gtx.Now.After(due) {
 			a.doSave(false, true)
 		} else {
 			gtx.Execute(op.InvalidateCmd{At: due})
 		}
 	}
 
-	// A badge earned slides in from the left, over everything (writing too).
+	// Notices come in over everything (writing too).
 	a.queueBadges(gtx.Now)
 	a.checkRecaps(gtx)
 	a.maybeCheckUpdate(gtx)
-	defer a.badgePopup(gtx)
+	defer a.notices(gtx)
 	defer a.watchUse(gtx)
-	if a.home && a.boardUI.on {
-		a.boardClicks(gtx)
-		a.handleClicks(gtx) // menu items, toasts
-		a.updateTitle()
-		a.boardView(gtx)
-		if gtx.Now.Before(a.toastUntil) {
-			at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
-			gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
-		}
-		return
-	}
-	if a.home && a.statsUI.on {
-		a.statsClicks(gtx)
-		a.handleClicks(gtx) // menu items, toasts
-		a.updateTitle()
-		a.statsView(gtx)
-		if gtx.Now.Before(a.toastUntil) {
-			at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
-			gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
-		}
-		return
-	}
 	if a.home {
+		switch { // the page beside the sidebar
+		case a.boardUI.on:
+			a.boardClicks(gtx)
+		case a.statsUI.on:
+			a.statsClicks(gtx)
+		case a.settingsUI.on:
+			a.settingsClicks(gtx)
+		}
 		a.homeClicks(gtx)
-		a.handleClicks(gtx) // menu items, toasts
+		a.handleClicks(gtx) // menu items
 		a.updateTitle()
 		a.homeView(gtx)
 		a.startHomeTour()
@@ -1443,10 +1431,6 @@ func (a *App) layout(gtx C) {
 			a.tour(gtx)
 		}
 		a.shortcutsSheet(gtx)
-		if gtx.Now.Before(a.toastUntil) {
-			at(gtx, layout.S, layout.Inset{Bottom: 18}, a.toastView)
-			gtx.Execute(op.InvalidateCmd{At: a.toastUntil})
-		}
 		return
 	}
 	if a.loading != "" {
@@ -1660,6 +1644,7 @@ func (a *App) handleKeys(gtx C) {
 		if a.home { // Home: only app-level shortcuts
 			switch {
 			case act == actFind:
+				a.leavePages()
 				a.homeUI.searchFocus = true
 			case act == actNewWindow:
 				a.newWindow("")
@@ -1669,7 +1654,9 @@ func (a *App) handleKeys(gtx C) {
 				a.doOpen()
 			case act == actHelp:
 				a.openShortcuts()
-			case e.Name == key.NameEscape && a.home && !a.statsUI.on && !a.boardUI.on && a.showAccountIntro():
+			case act == actSettings:
+				a.openSettings()
+			case e.Name == key.NameEscape && a.home && a.homePage() == "notebooks" && a.showAccountIntro():
 				a.doneAccountIntro()
 			case e.Name == key.NameEscape && a.homeUI.avatarMenu:
 				a.homeUI.avatarMenu = false
@@ -1677,6 +1664,8 @@ func (a *App) handleKeys(gtx C) {
 				a.boardUI.on = false
 			case e.Name == key.NameEscape && a.statsUI.on:
 				a.closeStatsLayer()
+			case e.Name == key.NameEscape && (a.settingsUI.on || a.homeUI.gallery):
+				a.leavePages()
 			case e.Name == key.NameEscape && a.homeUI.confirmDelete != nil:
 				a.homeUI.confirmDelete = nil
 			case e.Name == key.NameEscape && a.homeUI.renaming != nil:
@@ -1762,6 +1751,8 @@ func (a *App) runAction(gtx C, act action) {
 		return
 	}
 	switch act {
+	case actSettings:
+		a.openSettings()
 	case actHome:
 		a.goHome() // saves the notebook first
 	case actFind:
@@ -1881,7 +1872,10 @@ func (a *App) pageChanges() {
 	if !a.home && a.boardUI.on {
 		a.boardUI.on = false
 	}
-	a.onHome.Store(a.home && !a.statsUI.on && !a.boardUI.on) // the folder watch looks only then
+	if !a.home {
+		a.settingsUI.on = false
+	}
+	a.onHome.Store(a.home && a.homePage() == "notebooks") // the folder watch looks only then
 	if a.home != a.homeShown {
 		a.homeShown = a.home
 		if a.home && a.homeUI.notes == nil && a.homeUI.sig == 0 {
