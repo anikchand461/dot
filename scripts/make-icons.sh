@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 go run ./tools/icons
-mkdir -p docs/images && cp assets/icon-256.png docs/images/logo.png # README logo
+mkdir -p docs/public/images && cp assets/icon-256.png docs/public/images/logo.png # README logo
 if command -v iconutil >/dev/null 2>&1; then
 	set=$(mktemp -d)/AppIcon.iconset
 	mkdir -p "$set"

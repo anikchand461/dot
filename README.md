@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/logo.png" alt="dot! logo" width="128" height="128">
+  <img src="docs/public/images/logo.png" alt="dot! logo" width="128" height="128">
 </p>
 
 <h1 align="center">dot!</h1>
@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/editor.png" alt="dot!: rainbow handwriting, the main menu and page setup" width="860">
+  <img src="docs/public/images/editor.png" alt="dot!: rainbow handwriting, the main menu and page setup" width="860">
 </p>
 
 ---
@@ -66,19 +66,19 @@ It reads and writes Xournal++ files, so you can switch back and forth: nothing i
 | 🔒 **Offline & private** | No account, no cloud, no telemetry. One app file, notebooks saved where you choose, autosave every 20 s. |
 
 <p align="center">
-  <img src="docs/images/notes.png" alt="Handwritten notes in dot!: tables, highlights and working" width="425">
+  <img src="docs/public/images/notes.png" alt="Handwritten notes in dot!: tables, highlights and working" width="425">
   &nbsp;
-  <img src="docs/images/split.png" alt="Split view: notes on one side, the pen panel on the other" width="425">
+  <img src="docs/public/images/split.png" alt="Split view: notes on one side, the pen panel on the other" width="425">
 </p>
 
 <p align="center">
-  <img src="docs/images/home.png" alt="Home: all your notebooks, templates and the notebook folder" width="860">
+  <img src="docs/public/images/home.png" alt="Home: all your notebooks, templates and the notebook folder" width="860">
 </p>
 
 <p align="center">
-  <img src="docs/images/pens.png" alt="The pen panel: nine pen types with real nib previews, colours, line styles and feel" width="400">
+  <img src="docs/public/images/pens.png" alt="The pen panel: nine pen types with real nib previews, colours, line styles and feel" width="400">
   &nbsp;
-  <img src="docs/images/fonts.png" alt="Font dropdown with handwriting fonts" width="300">
+  <img src="docs/public/images/fonts.png" alt="Font dropdown with handwriting fonts" width="300">
 </p>
 
 ## dot! vs Xournal++
