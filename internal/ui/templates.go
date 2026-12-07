@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"strconv"
+	"sync/atomic"
 
 	"gioui.org/f32"
 	"gioui.org/layout"
@@ -14,6 +15,7 @@ import (
 
 	"dot/internal/canvas"
 	"dot/internal/document"
+	"dot/internal/export"
 	"dot/internal/ink"
 	"dot/internal/stats"
 )
@@ -26,6 +28,7 @@ type template struct {
 	name  string
 	build func() *document.Document
 	page  *document.Page // the first page, built once, for the preview
+	thumb *tplThumb
 	btn   widget.Clickable
 }
 
@@ -187,7 +190,7 @@ func whiteboard() *document.Document {
 }
 
 func newTemplates() []*template {
-	return []*template{
+	return append(newPresets(), []*template{
 		{name: "Blank", build: plainDoc(document.StylePlain)},
 		{name: "Lined", build: plainDoc(document.StyleLined)},
 		{name: "Grid", build: plainDoc(document.StyleGraph)},
@@ -198,7 +201,7 @@ func newTemplates() []*template {
 		{name: "To-do list", build: todoList},
 		{name: "Meeting notes", build: meetingNotes},
 		{name: "Whiteboard ∞", build: whiteboard},
-	}
+	}...)
 }
 
 // homeTemplates is the "Start from a template" row on Home.
@@ -210,21 +213,66 @@ func (a *App) homeTemplates(gtx C) D {
 	var cards []layout.Widget
 	for _, t := range a.templates {
 		cards = append(cards, func(gtx C) D {
-			return layout.Inset{Right: 14, Bottom: 12}.Layout(gtx, func(gtx C) D { return a.templateCard(gtx, t, cw) })
+			return layout.Inset{Right: 14, Bottom: 12}.Layout(gtx, func(gtx C) D { return a.templateCard(gtx, t, cw, false) })
 		})
+	}
+	// Two rows at first, so the notebooks below stay in reach.
+	more := ""
+	if two := 2 * max(1, gtx.Constraints.Max.X/(cw+gtx.Dp(14))); len(cards) > two {
+		more = "Show fewer"
+		if !a.tplAll {
+			more = "Show all " + strconv.Itoa(len(cards))
+			cards = cards[:two]
+		}
 	}
 	return layout.Inset{Bottom: 18}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D { return a.sectionTitle(gtx, "Start from a template", hueViolet, huePink) })
+				return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx C) D { return a.sectionTitle(gtx, "Start from a template", hueViolet, huePink) })
 			}),
+			layout.Rigid(func(gtx C) D { return a.title(gtx, "BUILT-IN") }),
 			layout.Rigid(func(gtx C) D { return flow(gtx, cards...) }),
+			layout.Rigid(func(gtx C) D {
+				if more == "" {
+					return D{}
+				}
+				return a.chip(gtx, &a.tplMore, more, false)
+			}),
 		)
 	})
 }
 
+// tplThumb is a template's preview as a picture, drawn once for its size:
+// the papers are hundreds of lines, too many to draw again each frame. It
+// lives with its template, so leaving Home or Page setup frees it.
+type tplThumb struct {
+	w, h   int
+	img    paint.ImageOp
+	failed bool
+	done   atomic.Bool // img and failed are set
+}
+
+// templateThumb is t's preview w × h px, made in the background.
+func (a *App) templateThumb(t *template, w, h int) *tplThumb {
+	if t.thumb != nil && t.thumb.w == w && t.thumb.h == h {
+		return t.thumb
+	}
+	th, page := &tplThumb{w: w, h: h}, t.page
+	t.thumb = th
+	go func() {
+		img, err := export.Thumbnail(page, w, h)
+		if err == nil {
+			th.img = paint.NewImageOp(img)
+		}
+		th.failed = err != nil
+		th.done.Store(true)
+		a.redraw()
+	}()
+	return th
+}
+
 // templateCard is a small preview of the template's first page and its name.
-func (a *App) templateCard(gtx C, t *template, w int) D {
+func (a *App) templateCard(gtx C, t *template, w int, active bool) D {
 	if t.page == nil {
 		t.page = t.build().Pages[0]
 		if t.page.Infinite { // preview the endless dot grid as a sheet of it
@@ -233,35 +281,52 @@ func (a *App) templateCard(gtx C, t *template, w int) D {
 	}
 	return t.btn.Layout(gtx, func(gtx C) D {
 		p := t.page
+		const edge = 2 // px, for the ring
+		full := w
+		w := w - 2*edge
 		ph := w * 4 / 3
+		defer op.Offset(image.Pt(edge, edge)).Push(gtx.Ops).Pop()
 		k := min(float32(w)/p.Width, float32(ph)/p.Height)
-		pw, phh := int(p.Width*k), int(p.Height*k)
+		pw, phh := int(p.Width*k+0.5), int(p.Height*k+0.5)
 		box := image.Rect((w-pw)/2, ph-phh, (w-pw)/2+pw, ph)
 		ring := cardLine
-		if t.btn.Hovered() {
+		if active || t.btn.Hovered() {
 			ring = cAccent
 		}
 		paint.FillShape(gtx.Ops, cShadow, clip.UniformRRect(box.Add(image.Pt(0, gtx.Dp(3))).Inset(-1), gtx.Dp(6)).Op(gtx.Ops))
 		paint.FillShape(gtx.Ops, ring, clip.UniformRRect(box.Inset(-2), gtx.Dp(6)).Op(gtx.Ops))
 		cl := clip.UniformRRect(box, gtx.Dp(4)).Push(gtx.Ops)
-		tr := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k)).Offset(f32.Pt(float32(box.Min.X), float32(box.Min.Y)))).Push(gtx.Ops)
-		canvas.DrawPage(gtx.Ops, p, nil)
-		tr.Pop()
+		switch th := a.templateThumb(t, w, ph); {
+		case !th.done.Load():
+			paint.Fill(gtx.Ops, p.Background.Color)
+		case th.failed: // no offscreen drawing here: draw it as it is
+			tr := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k)).Offset(f32.Pt(float32(box.Min.X), float32(box.Min.Y)))).Push(gtx.Ops)
+			canvas.DrawPage(gtx.Ops, p, nil)
+			tr.Pop()
+		default:
+			tr := op.Offset(box.Min).Push(gtx.Ops)
+			th.img.Add(gtx.Ops)
+			paint.PaintOp{}.Add(gtx.Ops)
+			tr.Pop()
+		}
 		cl.Pop()
 		tt := op.Offset(image.Pt(0, ph+gtx.Dp(6))).Push(gtx.Ops)
 		col := cMuted
-		if t.btn.Hovered() {
+		if active || t.btn.Hovered() {
 			col = cText
 		}
-		gtx.Constraints.Max.X = w
+		gtx.Constraints.Min.X, gtx.Constraints.Max.X = 0, w
 		d := a.text(gtx, t.name, col, 12)
 		tt.Pop()
-		return D{Size: image.Pt(w, ph+gtx.Dp(6)+d.Size.Y)}
+		return D{Size: image.Pt(full, 2*edge+ph+gtx.Dp(6)+d.Size.Y)}
 	})
 }
 
 // templateClicks starts a notebook from the clicked template.
 func (a *App) templateClicks(gtx C) {
+	if a.tplMore.Clicked(gtx) {
+		a.tplAll = !a.tplAll
+	}
 	for _, t := range a.templates {
 		if t.btn.Clicked(gtx) {
 			if a.doc.Dirty && !isEmpty(a.doc) {

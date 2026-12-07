@@ -36,6 +36,7 @@ type exportState struct {
 	ruling, blank widget.Bool // keep lines & grid; skip blank pages
 	qualities     [3]widget.Clickable
 	quality       export.Quality // kept between exports
+	print         widget.Bool    // print-friendly: no big fills or dark paper
 	numbers, date widget.Bool    // a small page number; today's date
 	header        widget.Editor  // text along the top of each page
 	cancel, save  widget.Clickable
@@ -126,6 +127,9 @@ func (a *App) exportDoc(pages []int) *document.Document {
 		if !a.exportUI.ruling.Value && p.Background.Type == "solid" {
 			p.Background.Style = document.StylePlain
 		}
+		if a.exportUI.print.Value {
+			p = export.PrintFriendly(p)
+		}
 		d.Pages = append(d.Pages, p)
 	}
 	s := &a.exportUI
@@ -196,7 +200,7 @@ func (a *App) updateExport(pages []int) {
 // exportKey identifies the choices a built PDF is for.
 func (a *App) exportKey(pages []int) string {
 	s := &a.exportUI
-	return fmt.Sprint(pages, s.ruling.Value, s.quality, s.numbers.Value, s.date.Value, s.header.Text(), a.doc.Edits)
+	return fmt.Sprint(pages, s.ruling.Value, s.print.Value, s.quality, s.numbers.Value, s.date.Value, s.header.Text(), a.doc.Edits)
 }
 
 func (a *App) saveExport() {
@@ -319,6 +323,7 @@ func (a *App) exportDialog(gtx C) {
 				}),
 				layout.Rigid(func(gtx C) D { return a.title(gtx, "OPTIONS") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.ruling, "Page lines, grid & dots") }),
+				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.print, "Print-friendly (no dark paper or big fills)") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.blank, "Skip blank pages") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.numbers, "Page numbers (small, at the bottom)") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.date, "Today's date (top right)") }),

@@ -11,7 +11,9 @@ func IsHighlight(it Item) bool {
 }
 
 // SplitHighlights returns the page's visible items, the highlighter ink
-// apart from the rest, each in document order. Items for which skip
+// apart from the rest, each in document order. A preset's locked drawing is
+// part of the paper: it goes below the highlighter too (or a filled card
+// would hide it). Items for which skip
 // reports true are left out.
 func (p *Page) SplitHighlights(skip func(Item) bool) (under, over []Item) {
 	for _, l := range p.Layers {
@@ -21,7 +23,7 @@ func (p *Page) SplitHighlights(skip func(Item) bool) (under, over []Item) {
 		for _, it := range l.Items {
 			switch {
 			case skip != nil && skip(it):
-			case IsHighlight(it):
+			case IsHighlight(it), l.IsPaper() && IsLocked(it):
 				under = append(under, it)
 			default:
 				over = append(over, it)

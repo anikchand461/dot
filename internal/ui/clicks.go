@@ -515,17 +515,10 @@ func (a *App) handleClicks(gtx C) {
 	// Page setup.
 	for i := range a.paperStyles {
 		if a.paperStyles[i].Clicked(gtx) {
-			s := document.Styles[i]
-			a.applyFormat(func(f *document.PageFormat) {
-				if f.Background.Type == "pixmap" { // a ruling replaces the picture
-					f.Background.Type = "solid"
-				}
-				if f.Background.Type == "solid" {
-					f.Background.Style = s
-				}
-			})
+			a.setPaperStyle(document.Styles[i])
 		}
 	}
+	a.presetClicks(gtx)
 	for i := range a.paperSizes {
 		if a.paperSizes[i].Clicked(gtx) {
 			s := document.PaperSizes[i]

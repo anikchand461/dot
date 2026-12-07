@@ -452,6 +452,9 @@ type App struct {
 	favRowW                                int // px, for the tour to find the colour button
 	stickerUI                              stickerState
 	templates                              []*template
+	presets                                []*template // in Page setup
+	tplAll                                 bool        // Home shows every template, not two rows
+	tplMore                                widget.Clickable
 	stickersBtn, selSticker                widget.Clickable
 	selExport, selExportBack               widget.Clickable
 	selCopyPNG, selPNG, selSVG             widget.Clickable
@@ -697,17 +700,20 @@ func (a *App) setDocument(d *document.Document, path string) {
 	a.cv.History = a.hist
 	a.cv.SetDocument(d)
 	// Match the ink to the paper, as on dark Xournal++ notebooks.
-	dark := document.IsDark(d.Pages[0].Background.Color)
-	if dark && document.IsDark(a.cv.PenColor) {
-		a.cv.PenColor = penPalette[1]
-	} else if !dark && !document.IsDark(a.cv.PenColor) {
-		a.cv.PenColor = penPalette[0]
-	}
+	a.matchInk(d.Pages[0])
 	if path != "" {
 		a.cfg.AddRecent(path)
 		settings.Save(a.collectSettings())
 	}
 	a.lastAutosave = time.Now()
+}
+
+// matchInk switches the pen to a light colour if p is dark to write on,
+// or a dark one if it's light.
+func (a *App) matchInk(p *document.Page) {
+	if dark := p.DarkGround(); dark == document.IsDark(a.cv.PenColor) {
+		a.cv.PenColor = penPalette[map[bool]int{true: 1, false: 0}[dark]]
+	}
 }
 
 func (a *App) openPath(path string) error {
@@ -1347,20 +1353,34 @@ func (a *App) newPageLikeCurrent() *document.Page {
 	if cur.Infinite { // a fresh unlimited canvas, not one as grown as this
 		p.Width, p.Height, p.Infinite = document.InfiniteSize, document.InfiniteSize, true
 	}
+	copyPreset(p, cur)
 	return p
+}
+
+// onDark reports whether the current page is dark to write on.
+func (a *App) onDark() bool {
+	return a.doc.Pages[min(a.cv.Current(), len(a.doc.Pages)-1)].DarkGround()
 }
 
 func (a *App) undo() {
 	a.cv.ClearSelection()
+	dark := a.onDark()
 	if !a.hist.Undo(a.doc) {
 		a.notify("Nothing to undo")
+	}
+	if a.onDark() != dark { // the paper changed: so does the pen
+		a.matchInk(a.doc.Pages[min(a.cv.Current(), len(a.doc.Pages)-1)])
 	}
 }
 
 func (a *App) redo() {
 	a.cv.ClearSelection()
+	dark := a.onDark()
 	if !a.hist.Redo(a.doc) {
 		a.notify("Nothing to redo")
+	}
+	if a.onDark() != dark { // the paper changed: so does the pen
+		a.matchInk(a.doc.Pages[min(a.cv.Current(), len(a.doc.Pages)-1)])
 	}
 }
 
@@ -1502,6 +1522,7 @@ func (a *App) addPageAtEnd() {
 	if last.Infinite {
 		p.Width, p.Height, p.Infinite = document.InfiniteSize, document.InfiniteSize, true
 	}
+	copyPreset(p, last)
 	if last.Background.Type == "pixmap" {
 		p.Background = last.Background
 	}
@@ -1868,6 +1889,10 @@ func (a *App) pageChanges() {
 		} else if !a.home {
 			a.dropHome() // into a notebook
 		}
+	}
+	if !a.showSetup && a.presets != nil { // closed Page setup
+		a.presets = nil
+		freeSoon()
 	}
 	if a.boardUI.on != a.boardShown {
 		a.boardShown = a.boardUI.on

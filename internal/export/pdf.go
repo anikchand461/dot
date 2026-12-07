@@ -354,15 +354,17 @@ func (pw *pdfWriter) textOps(b *bytes.Buffer, e *document.RawElement, rs *resour
 		alphaState(b, a, rs)
 	}
 	res := fmt.Sprintf("F%d", fontIndex(e.Attr("font")))
+	rise := size * 0.9 // from the top of a line to its baseline
 	if fam, bold, _ := canvas.ParseFont(e.Attr("font")); canvas.IsHandwriting(fam) {
 		if n, ok := pw.handFonts[handKey(fam, bold)]; ok {
 			res = n
+			rise = canvas.Baseline(e.Attr("font"), size)
 		}
 	}
 	fmt.Fprintf(b, "BT %s rg /%s %s Tf\n", rgb(e.Color()), res, f(size))
 	for i, ln := range textLines(e, size) {
 		// The text matrix flips y back so glyphs are upright.
-		fmt.Fprintf(b, "1 0 0 -1 %s %s Tm (%s) Tj\n", f(x+ln.dx), f(y+size*0.9+float32(i)*size*1.15), pdfString(ln.text))
+		fmt.Fprintf(b, "1 0 0 -1 %s %s Tm (%s) Tj\n", f(x+ln.dx), f(y+rise+float32(i)*size*1.15), pdfString(ln.text))
 	}
 	b.WriteString("ET\n")
 }

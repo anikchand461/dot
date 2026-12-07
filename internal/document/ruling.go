@@ -75,7 +75,10 @@ func (p *Page) RulingIn(view Rect) Ruling {
 	case StyleDotted:
 		r.DotColor = color.NRGBA{0x80, 0x80, 0x80, 0xff}
 		if dark {
-			r.DotColor = grey
+			// A light grey dot, faint on any dark paper.
+			mix := func(v uint8) uint8 { return uint8(int(v) + (0xff-int(v))*3/10) }
+			c := p.Background.Color
+			r.DotColor = color.NRGBA{mix(c.R), mix(c.G), mix(c.B), 0xff}
 		}
 		for y := first(GridSpacing, GridSpacing, y0); y < y1; y += GridSpacing {
 			for x := first(GridSpacing, GridSpacing, x0); x < x1; x += GridSpacing {

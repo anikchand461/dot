@@ -1012,6 +1012,7 @@ func (a *App) setupPanel(gtx C) D {
 			}
 			return flow(gtx, tiles...)
 		},
+		a.presetTiles,
 		title("BACKGROUND IMAGE"),
 		func(gtx C) D {
 			ws := []layout.Widget{func(gtx C) D { return a.chip(gtx, &a.bgImageBtn, "Choose image…", false) }}
@@ -1142,7 +1143,7 @@ func (a *App) paperTile(gtx C, c *widget.Clickable, s document.Style, cur *docum
 					tw, th := gtx.Dp(44), gtx.Dp(58)
 					r := image.Rectangle{Max: image.Pt(tw, th)}
 					ring := cBorder
-					if cur.Background.Style == s {
+					if cur.Background.Style == s && cur.Preset() == "" {
 						ring = cAccent
 					} else if c.Hovered() {
 						ring = cMuted
