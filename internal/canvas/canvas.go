@@ -541,17 +541,8 @@ func bgKey(p *document.Page) string {
 func (c *Canvas) recordChunk(items []document.Item, lod float32) *inkChunk {
 	ch := &inkChunk{items: append([]document.Item(nil), items...)}
 	m := op.Record(&ch.ops)
-	var run []*document.Stroke // a run of rainbow and glitter strokes, drawn together
+	drawItems(&ch.ops, ch.items, lod)
 	for k, it := range ch.items {
-		if isBatched(it) {
-			run = append(run, it.(*document.Stroke))
-		} else {
-			if len(run) > 0 {
-				drawBatched(&ch.ops, run, lod)
-				run = run[:0]
-			}
-			drawItem(&ch.ops, it, Shaper(), lod)
-		}
 		if b, ok := document.ItemBounds(it); ok {
 			if s, isStroke := it.(*document.Stroke); isStroke && s.Fill.A > 0 {
 				b = s.Bounds()
@@ -562,9 +553,6 @@ func (c *Canvas) recordChunk(items []document.Item, lod float32) *inkChunk {
 				ch.bounds = union(ch.bounds, b)
 			}
 		}
-	}
-	if len(run) > 0 {
-		drawBatched(&ch.ops, run, lod)
 	}
 	ch.call = m.Stop()
 	return ch
@@ -961,9 +949,7 @@ func (c *Canvas) drawOverlay(gtx layout.Context, p *document.Page) {
 	if c.sel != nil && c.sel.page == p && c.sel.lifted {
 		m, _ := c.sel.transform()
 		t := op.Affine(m).Push(gtx.Ops)
-		for _, si := range c.sel.items {
-			DrawItem(gtx.Ops, si.item)
-		}
+		c.sel.draw(gtx.Ops)
 		t.Pop()
 		for _, f := range c.sel.followers {
 			n := c.sel.followed(f)

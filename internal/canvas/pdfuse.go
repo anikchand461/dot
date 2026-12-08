@@ -3,6 +3,7 @@ package canvas
 import (
 	"sync"
 	"time"
+	"weak"
 
 	"dot/internal/pdf"
 )
@@ -125,4 +126,7 @@ func hlForget(inUse map[string]bool) {
 // recorded again when it is shown.
 func (c *Canvas) DropCaches() {
 	clear(c.caches)
+	pdfs.Lock()
+	delete(pdfs.shown, weak.Make(c))
+	pdfs.Unlock()
 }

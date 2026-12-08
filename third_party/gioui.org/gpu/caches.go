@@ -137,7 +137,12 @@ func (r *opCache) frame() {
 			v.data.release()
 			r.cache[i].data.data = nil
 		}
-		delete(r.index, v.key)
+		// Only if the key still leads here: a slot that's already free
+		// keeps its old key, and the path may have come back in another
+		// slot. Forgetting that one made it rebuild on every frame.
+		if r.index[v.key] == i+1 {
+			delete(r.index, v.key)
+		}
 		r.freelist = append(r.freelist, i)
 	}
 }

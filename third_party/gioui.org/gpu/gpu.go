@@ -75,6 +75,7 @@ type drawOps struct {
 	layers       []opacityLayer
 	opacityStack []int
 	vertCache    []byte
+	vertSpare    int // frames in a row that left most of vertCache unused
 	viewport     image.Point
 	clear        bool
 	clearColor   f32color.RGBA
@@ -899,6 +900,16 @@ func (d *drawOps) reset(viewport image.Point) {
 	d.imageOps = d.imageOps[:0]
 	d.pathOps = d.pathOps[:0]
 	d.pathOpCache = d.pathOpCache[:0]
+	// Zooming rebuilds every path, which can leave tens of MB of scratch
+	// space behind: let it go once frames need much less.
+	const keepVerts = 4 << 20
+	if cap(d.vertCache) > keepVerts && len(d.vertCache) < cap(d.vertCache)/8 {
+		if d.vertSpare++; d.vertSpare >= 10 {
+			d.vertCache, d.vertSpare = nil, 0
+		}
+	} else {
+		d.vertSpare = 0
+	}
 	d.vertCache = d.vertCache[:0]
 	d.transStack = d.transStack[:0]
 	d.layers = d.layers[:0]

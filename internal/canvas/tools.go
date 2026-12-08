@@ -486,6 +486,8 @@ type selection struct {
 	followers []follower
 	bounds    document.Rect // page pt, before the live transform
 	lifted    bool
+	drawing   *op.Ops // the lifted items, recorded once (see draw)
+	drawn     op.CallOp
 	move      f32.Point
 	scale     float32
 	anchor    f32.Point
@@ -496,6 +498,23 @@ type selection struct {
 	// sx, sy stretch the width and height on their own (about anchor);
 	// unlike scale they leave line thickness alone. 0 means 1.
 	sx, sy float32
+}
+
+// draw draws the lifted items. They don't change while they're dragged, so
+// they are recorded once: drawn anew each frame, moving a full page's ink
+// kept two cores busy.
+func (s *selection) draw(ops *op.Ops) {
+	if s.drawing == nil {
+		s.drawing = new(op.Ops)
+		m := op.Record(s.drawing)
+		items := make([]document.Item, len(s.items))
+		for i, si := range s.items {
+			items[i] = si.item
+		}
+		drawItems(s.drawing, items, 0)
+		s.drawn = m.Stop()
+	}
+	s.drawn.Add(ops)
 }
 
 // stretch is the selection's live width and height factors.
@@ -842,7 +861,7 @@ func (c *Canvas) bake() {
 		}
 	}
 	followers := s.followers
-	s.lifted, s.followers = false, nil
+	s.lifted, s.followers, s.drawing, s.drawn = false, nil, nil, op.CallOp{}
 	m, sc := s.transform()
 	if sx, sy := s.stretch(); s.move == (f32.Point{}) && sc == 1 && s.rot == 0 && sx == 1 && sy == 1 {
 		s.page.Touch()

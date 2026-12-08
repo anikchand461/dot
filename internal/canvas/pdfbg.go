@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"gioui.org/f32"
 	"gioui.org/op"
@@ -46,7 +47,12 @@ type pdfEntry struct {
 var pdfs = struct {
 	sync.Mutex
 	m map[pdfKey]*pdfEntry
-}{m: map[pdfKey]*pdfEntry{}}
+	// shown is the pages each canvas last drew. A window draws only when
+	// something in it changes, so its pages stay on screen long after they
+	// were last used; writing in another window must not push them out.
+	// (Weak, so a closed window's canvas can go.)
+	shown map[weak.Pointer[Canvas]]map[pdfKey]bool
+}{m: map[pdfKey]*pdfEntry{}, shown: map[weak.Pointer[Canvas]]map[pdfKey]bool{}}
 
 var dpiSteps = []int{72, 108, 144, 216, 288}
 
@@ -54,15 +60,15 @@ var dpiSteps = []int{72, 108, 144, 216, 288}
 // about 30 MB, so a page count alone let a zoomed-in notebook hold
 // hundreds of MB (plus a GPU copy of each). Pages on screen are always
 // kept; the least recently seen ones go first.
-var pdfBudget = 128 << 20 // a var so tests can shrink it
+var pdfBudget = 64 << 20 // a var so tests can shrink it
 
 // Pages pushed out of pdfBudget keep a copy at pdfLowDPI (about 2 MB for
 // an A4 page): soft, but there at once when you scroll back, while the
 // sharp render catches up. These stand-ins have their own budget, about
-// 30 pages: the ones you're likely to flip back to.
+// 15 pages: the ones you're likely to flip back to.
 const pdfLowDPI = 72
 
-var pdfLowBudget = 64 << 20 // a var so tests can shrink it
+var pdfLowBudget = 32 << 20 // a var so tests can shrink it
 
 // pdfStale is how many frames after leaving the screen a page counts as
 // scrolled past: its pending render is skipped, and it may be evicted.
@@ -157,15 +163,23 @@ func RenderPDFNow(path string, page, dpi int) {
 // syncPDFs runs each frame: it requests renders for visible PDF pages,
 // refreshes pages whose render finished, and evicts old ones.
 func (c *Canvas) syncPDFs(visible []*document.Page) {
+	shown := map[pdfKey]bool{}
 	for _, p := range visible {
 		if b := p.Background; b.Type == "pdf" && b.PDFPath != "" {
-			c.wantPDF(pdfKey{b.PDFPath, b.PDFPage}, c.scale)
+			key := pdfKey{b.PDFPath, b.PDFPage}
+			c.wantPDF(key, c.scale)
+			shown[key] = true
 		}
 	}
 	if c.pdfSeen == nil {
 		c.pdfSeen = map[pdfKey]int{}
 	}
 	pdfs.Lock()
+	if len(shown) > 0 {
+		pdfs.shown[weak.Make(c)] = shown
+	} else {
+		delete(pdfs.shown, weak.Make(c))
+	}
 	finished := map[pdfKey]bool{}
 	for k, e := range pdfs.m {
 		if e.gen != c.pdfSeen[k] {
@@ -235,8 +249,18 @@ type shrinkJob struct {
 // dropped. pdfs must be locked. dropped reports whether any memory went.
 func evictPDFs(now uint64) (jobs []shrinkJob, dropped bool) {
 	bytes := func(e *pdfEntry) int { sz := e.img.Size(); return sz.X * sz.Y * 4 }
-	stale := func(e *pdfEntry) bool {
-		return e.pending == 0 && !e.shrinking && framesSince(now, e.lastUsed) > pdfStale
+	onScreen := map[pdfKey]bool{}
+	for c, keys := range pdfs.shown {
+		if c.Value() == nil {
+			delete(pdfs.shown, c)
+			continue
+		}
+		for k := range keys {
+			onScreen[k] = true
+		}
+	}
+	stale := func(k pdfKey, e *pdfEntry) bool {
+		return !onScreen[k] && e.pending == 0 && !e.shrinking && framesSince(now, e.lastUsed) > pdfStale
 	}
 	// Sharp pages: shrink the oldest until they fit.
 	total := 0
@@ -249,7 +273,7 @@ func evictPDFs(now uint64) (jobs []shrinkJob, dropped bool) {
 		var old *pdfEntry
 		var oldK pdfKey
 		for k, e := range pdfs.m {
-			if !e.low && e.img.Size().X > 0 && stale(e) && (old == nil || e.lastUsed < old.lastUsed) {
+			if !e.low && e.img.Size().X > 0 && stale(k, e) && (old == nil || e.lastUsed < old.lastUsed) {
 				oldK, old = k, e
 			}
 		}
@@ -275,7 +299,7 @@ func evictPDFs(now uint64) (jobs []shrinkJob, dropped bool) {
 		var old *pdfEntry
 		var oldK pdfKey
 		for k, e := range pdfs.m {
-			if e.low && stale(e) && (old == nil || e.lastUsed < old.lastUsed) {
+			if e.low && stale(k, e) && (old == nil || e.lastUsed < old.lastUsed) {
 				oldK, old = k, e
 			}
 		}
@@ -289,7 +313,7 @@ func evictPDFs(now uint64) (jobs []shrinkJob, dropped bool) {
 	// Entries that never rendered (failed, or skipped as stale) hold no
 	// pixels; drop the old ones so the map doesn't grow with every page.
 	for k, e := range pdfs.m {
-		if e.img.Size().X == 0 && !e.failed && stale(e) {
+		if e.img.Size().X == 0 && !e.failed && stale(k, e) {
 			delete(pdfs.m, k)
 		}
 	}
@@ -331,21 +355,36 @@ func pdfEvicted(p *document.Page) bool {
 	return e == nil || e.img.Size().X == 0 || e.low
 }
 
-// releaseMemory hands freed page pictures back to the system soon, at
-// most every few seconds. Without it Go keeps the freed memory around,
-// and macOS counts it against dot!.
+// releaseMemory hands freed page pictures back to the system once they
+// stop coming (or every releaseMax, if they don't). Without it Go keeps the
+// freed memory around, and macOS counts it against dot!. It is a full
+// garbage collection, so not while scrolling through a PDF.
 func releaseMemory() {
+	lastFreed.Store(time.Now().UnixNano())
 	if !releasing.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		time.Sleep(2 * time.Second)
+		for start := time.Now(); time.Since(start) < releaseMax; {
+			time.Sleep(time.Second)
+			if time.Since(time.Unix(0, lastFreed.Load())) >= releaseAfter {
+				break
+			}
+		}
 		debug.FreeOSMemory()
 		releasing.Store(false)
 	}()
 }
 
-var releasing atomic.Bool
+const (
+	releaseAfter = 3 * time.Second
+	releaseMax   = 15 * time.Second
+)
+
+var (
+	releasing atomic.Bool
+	lastFreed atomic.Int64 // when memory was last let go of, Unix ns
+)
 
 // inkOnClear turns a rendered PDF page (opaque, on white) into its ink on
 // a clear background: each pixel keeps only how much darker than white it

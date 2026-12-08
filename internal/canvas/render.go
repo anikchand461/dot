@@ -260,6 +260,83 @@ func tracePieces(path Pather, s *document.Stroke, minSeg float32) {
 	}
 }
 
+// drawItems draws items in order, with as few fills as it can: each fill
+// costs a little every frame, and a full page has a thousand strokes.
+func drawItems(ops *op.Ops, items []document.Item, minSeg float32) {
+	for i := 0; i < len(items); {
+		j := i + 1
+		switch {
+		case isBatched(items[i]): // rainbow and glitter
+			for j < len(items) && isBatched(items[j]) {
+				j++
+			}
+			run := make([]*document.Stroke, 0, j-i)
+			for _, it := range items[i:j] {
+				run = append(run, it.(*document.Stroke))
+			}
+			drawBatched(ops, run, minSeg)
+		case joinable(items[i]):
+			var run strokeRun
+			run.add(items[i].(*document.Stroke))
+			for j < len(items) && joinable(items[j]) && run.takes(items[j].(*document.Stroke)) {
+				run.add(items[j].(*document.Stroke))
+				j++
+			}
+			var path clip.Path
+			path.Begin(ops)
+			for _, s := range run.strokes {
+				tracePieces(&path, s, minSeg)
+			}
+			paint.FillShape(ops, run.strokes[0].Color, clip.Outline{Path: path.End()}.Op())
+		default:
+			drawItem(ops, items[i], Shaper(), minSeg)
+		}
+		i = j
+	}
+}
+
+// joinable reports whether it is plain solid-colour ink, which looks the
+// same filled together with its neighbours. (See-through ink doesn't: it
+// is darker where two strokes cross.)
+func joinable(it document.Item) bool {
+	s, ok := it.(*document.Stroke)
+	return ok && s.Color.A == 0xff && s.Fill.A == 0 && !s.Rainbow && !s.Glitter && len(s.Points) > 0
+}
+
+// strokeRun is a run of strokes of one colour, close together: they are
+// filled as one shape, which takes GPU memory for the whole box around it.
+type strokeRun struct {
+	strokes []*document.Stroke
+	box     document.Rect
+	area    float32 // the strokes' own boxes, added up
+	points  int
+}
+
+func boxArea(r document.Rect) float32 { return (r.Max.X - r.Min.X) * (r.Max.Y - r.Min.Y) }
+
+func (r *strokeRun) add(s *document.Stroke) {
+	b := s.Bounds()
+	if len(r.strokes) == 0 {
+		r.box = b
+	} else {
+		r.box = union(r.box, b)
+	}
+	r.strokes = append(r.strokes, s)
+	r.area += boxArea(b)
+	r.points += len(s.Points)
+}
+
+// takes reports whether s may join the run.
+func (r *strokeRun) takes(s *document.Stroke) bool {
+	const (
+		maxPoints = 4000 // a path this long is slow to rebuild
+		spare     = 400  // pt²: lets dots and dashes join the letter beside them
+	)
+	b := s.Bounds()
+	return s.Color == r.strokes[0].Color && r.points+len(s.Points) <= maxPoints &&
+		boxArea(union(r.box, b)) <= 2*(r.area+boxArea(b))+spare
+}
+
 // rainbowBands is how many hues rainbow ink shows on screen: fine enough
 // that the steps don't show, and the most fills a run of rainbow strokes
 // costs per frame.

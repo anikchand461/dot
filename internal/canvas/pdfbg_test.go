@@ -3,6 +3,7 @@ package canvas
 import (
 	"image"
 	"testing"
+	"weak"
 
 	"gioui.org/op/paint"
 )
@@ -109,5 +110,31 @@ func TestShrinkLosesToNewerRender(t *testing.T) {
 	shrinkPDFs(jobs, nil)
 	if e.low || e.img.Size() != image.Pt(400, 400) {
 		t.Fatal("stale shrink replaced a newer sharp render")
+	}
+}
+
+// A page another window still has on screen stays sharp, however long ago
+// that window last drew.
+func TestEvictPDFsKeepsOtherWindowsPages(t *testing.T) {
+	const now = 1000
+	withPDFs(t, map[pdfKey]*pdfEntry{
+		{"a", 0}: rendered(400, 400, 288, 100),
+		{"a", 1}: rendered(400, 400, 288, 200),
+	})
+	other := &Canvas{}
+	pdfs.shown[weak.Make(other)] = map[pdfKey]bool{{"a", 0}: true}
+	pdfBudget = 1
+	pdfs.Lock()
+	jobs, _ := evictPDFs(now)
+	pdfs.Unlock()
+	if len(jobs) != 1 || jobs[0].key.page != 1 {
+		t.Fatalf("shrinking %v, want only page 1", jobs)
+	}
+	other.DropCaches() // it went Home
+	pdfs.Lock()
+	jobs, _ = evictPDFs(now)
+	pdfs.Unlock()
+	if len(jobs) != 1 || jobs[0].key.page != 0 {
+		t.Fatalf("shrinking %v, want page 0", jobs)
 	}
 }
