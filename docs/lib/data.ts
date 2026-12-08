@@ -23,12 +23,12 @@ export const DOWNLOADS: {
   size: string;
   href: string;
 }[] = [
-  { os: "mac", label: "macOS · Apple Silicon", sub: "M1 – M4 Macs", file: "dot-macos-apple-silicon.dmg", size: "14.8 MB", href: latest("dot-macos-apple-silicon.dmg") },
-  { os: "mac", label: "macOS · Intel", sub: "Intel Macs, macOS 12+", file: "dot-macos-intel.dmg", size: "15.7 MB", href: latest("dot-macos-intel.dmg") },
-  { os: "windows", label: "Windows · x64", sub: "Most PCs, Windows 10+", file: "dot.exe", size: "31.0 MB", href: latest("dot.exe") },
-  { os: "windows", label: "Windows · ARM64", sub: "Surface Pro X, Snapdragon", file: "dot-arm64.exe", size: "29.5 MB", href: latest("dot-arm64.exe") },
-  { os: "linux", label: "Linux · x86-64", sub: "v0.4.0 build · or build from source", file: "dot-linux-amd64.tar.gz", size: "tar.gz", href: `${REPO}/releases/download/v0.4.0/dot-linux-amd64.tar.gz` },
-  { os: "linux", label: "Linux · ARM64", sub: "v0.4.0 build", file: "dot-linux-arm64.tar.gz", size: "tar.gz", href: `${REPO}/releases/download/v0.4.0/dot-linux-arm64.tar.gz` },
+  { os: "mac", label: "macOS · Apple Silicon", sub: "M1 – M4 Macs", file: "dot-macos-apple-silicon.dmg", size: "15.2 MB", href: latest("dot-macos-apple-silicon.dmg") },
+  { os: "mac", label: "macOS · Intel", sub: "Intel Macs, macOS 12+", file: "dot-macos-intel.dmg", size: "16.2 MB", href: latest("dot-macos-intel.dmg") },
+  { os: "windows", label: "Windows · x64", sub: "Most PCs, Windows 10+", file: "dot.exe", size: "31.7 MB", href: latest("dot.exe") },
+  { os: "windows", label: "Windows · ARM64", sub: "Surface Pro X, Snapdragon", file: "dot-arm64.exe", size: "30.0 MB", href: latest("dot-arm64.exe") },
+  { os: "linux", label: "Linux · x86-64", sub: "Ubuntu 22.04, Debian 12+", file: "dot-linux-amd64.tar.gz", size: "13.4 MB", href: latest("dot-linux-amd64.tar.gz") },
+  { os: "linux", label: "Linux · ARM64", sub: "ARM PCs and boards", file: "dot-linux-arm64.tar.gz", size: "12.8 MB", href: latest("dot-linux-arm64.tar.gz") },
 ];
 
 export const PERF_HEADLINES = [

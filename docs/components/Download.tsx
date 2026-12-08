@@ -45,6 +45,7 @@ export default function Download() {
           <p style={{ color: "var(--muted)", fontSize: 13.5, marginTop: 26, maxWidth: 680, marginInline: "auto" }}>
             macOS: the app isn&apos;t notarized yet. If macOS says it can&apos;t be opened, run <code className="mono" style={{ background: "#202127", padding: "2px 6px", borderRadius: 6 }}>xattr -dr com.apple.quarantine /Applications/dot.app</code> once.
             Windows: if SmartScreen appears, click <i>More info → Run anyway</i>.
+            {" "}Linux: unpack the file and run <code className="mono" style={{ background: "#202127", padding: "2px 6px", borderRadius: 6 }}>./install.sh</code>.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12, marginTop: 20, flexWrap: "wrap" }}>
             <a className="btn btn-ghost" href={RELEASES} target="_blank" rel="noreferrer">All releases</a>

@@ -5,8 +5,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 arch=${ARCH:-amd64}
+# Git in the container may refuse the mounted folder, so look up the version here.
+VERSION=${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')}
 docker run --rm --platform "linux/$arch" \
 	-v "$PWD":/src -w /src \
+	-e VERSION="$VERSION" -e GOFLAGS=-buildvcs=false \
 	-v "$(go env GOMODCACHE)":/go/pkg/mod \
 	golang:1.26-bookworm sh -c '
 		apt-get update -qq &&

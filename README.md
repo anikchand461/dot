@@ -287,7 +287,6 @@ No maker publishes memory figures, so this is what users report. Reports come mo
 - ➡️ **Sync across devices:** built into Goodnotes, OneNote and Saber. With dot!, keep your notebook folder in iCloud Drive or Dropbox.
 - ➡️ **Handwriting search and conversion to text:** MyScript is the best at it; Goodnotes and Notability do it too.
 - ➡️ **Layers, LaTeX and audio recording:** in Xournal++, not in dot! yet.
-- ➡️ **Linux:** Xournal++, Rnote and Saber ship current Linux builds; dot!'s Linux build is still 0.4.
 - ➡️ **Real-time collaboration:** Excalidraw, Freeform and Goodnotes Pro.
 
 ## Install & run
@@ -302,14 +301,12 @@ Get the latest version from the **[website](https://dot-docs-brown.vercel.app/#d
 | macOS · Intel | [`dot-macos-intel.dmg`](https://github.com/anikchand461/dot/releases/latest/download/dot-macos-intel.dmg) |
 | Windows · x64 | [`dot.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot.exe) |
 | Windows · ARM64 | [`dot-arm64.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot-arm64.exe) |
-| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.4.0/dot-linux-amd64.tar.gz) (v0.4.0) |
-| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.4.0/dot-linux-arm64.tar.gz) (v0.4.0) |
-
-Linux builds of 0.5 are coming; until then the 0.4 version above works, or build it yourself (below).
+| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-amd64.tar.gz) |
+| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-arm64.tar.gz) |
 
 - **macOS:** open the `.dmg` and drag dot! to Applications. The app isn't notarized by Apple yet, so if macOS says it can't be opened, run `xattr -dr com.apple.quarantine /Applications/dot.app` once.
 - **Windows:** just run the `.exe`. If SmartScreen appears, click *More info → Run anyway*.
-- **Linux:** unpack the tarball and run `./install.sh`.
+- **Linux:** unpack the tarball and run `./install.sh`. Needs Ubuntu 22.04, Debian 12 or newer.
 
 ### Build it yourself
 
@@ -422,7 +419,6 @@ Run the tests with `go test ./...`. They cover ink, shape recognition, file roun
 ## Roadmap
 
 - Layers panel
-- Linux builds of 0.5
 - Opening a notebook by double-clicking it in Finder while dot! is running
 - Lower memory when opening big notebooks: decode photos only when first shown
 - Faster glitter ink (keep its sparkles instead of recomputing them)
