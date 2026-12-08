@@ -232,7 +232,7 @@ func (a *App) actionsPill(gtx C) D {
 
 func (a *App) canvasArea(gtx C) D {
 	size := gtx.Constraints.Max
-	a.cv.Layout(gtx)
+	a.cv.Layout(scaled(gtx, 100/float32(uiScale))) // the page keeps its own size
 
 	if a.showStyle {
 		a.backdrop.Layout(gtx, func(gtx C) D { return D{Size: gtx.Constraints.Max} })
@@ -253,9 +253,9 @@ func (a *App) canvasArea(gtx C) D {
 	}
 	// Corners show their controls only while the pointer is near them (or
 	// a panel they control is open), keeping the page uncluttered.
-	topRight := a.hoverNear(gtx, "tr", image.Rect(size.X-gtx.Dp(400), 0, size.X, gtx.Dp(actionsTop)+gtx.Dp(100))) ||
+	topRight := a.cfg.KeepButtons || a.hoverNear(gtx, "tr", image.Rect(size.X-gtx.Dp(400), 0, size.X, gtx.Dp(actionsTop)+gtx.Dp(100))) ||
 		a.showPages || a.showSetup || a.showHelp || a.tourUI.on || a.stickerUI.on
-	bottomLeft := a.hoverNear(gtx, "bl", image.Rect(0, size.Y-gtx.Dp(110), gtx.Dp(380), size.Y)) || a.showMenu
+	bottomLeft := a.cfg.KeepButtons || a.hoverNear(gtx, "bl", image.Rect(0, size.Y-gtx.Dp(110), gtx.Dp(380), size.Y)) || a.showMenu
 	if !a.focus {
 		if topRight {
 			a.tourUI.actions = atRect(gtx, layout.NE, layout.Inset{Top: actionsTop, Right: edge}, a.actionsPill)

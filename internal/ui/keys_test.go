@@ -22,15 +22,18 @@ import (
 )
 
 func TestDefaultKeysAreUniqueAndFree(t *testing.T) {
-	seen := map[binding]action{}
+	seen := map[binding][]action{}
 	for _, d := range actionDefs {
 		if r := reserved(d.def); r != "" {
 			t.Errorf("%s's default %s is reserved for %s", d.id, d.def.label(), r)
 		}
-		if o, ok := seen[d.def]; ok {
+		for _, o := range seen[d.def] {
+			if !scopeOf(o).overlaps(scopeOf(d.id)) {
+				continue
+			}
 			t.Errorf("%s and %s both default to %s", d.id, o, d.def.label())
 		}
-		seen[d.def] = d.id
+		seen[d.def] = append(seen[d.def], d.id)
 		if b, ok := parseBinding(d.def.String()); !ok || b != d.def {
 			t.Errorf("%s: %q doesn't read back (%v)", d.id, d.def.String(), b)
 		}

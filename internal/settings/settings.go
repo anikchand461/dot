@@ -58,6 +58,22 @@ type Settings struct {
 	AutosaveSecs int `json:",omitempty"`
 	// Theme is the app's look: "dark" (the default) or "light".
 	Theme string `json:",omitempty"`
+	// Accent is the app's main colour by name; "" is the theme's own.
+	Accent string `json:",omitempty"`
+	// UIScale is how big everything but the page is, in %; 0 is 100.
+	UIScale int `json:",omitempty"`
+	// NoPenArt: no drawing behind Home's pages.
+	NoPenArt bool `json:",omitempty"`
+	// CardSize is how big Home's notebooks are: -1 small, 0, 1 large.
+	CardSize int `json:",omitempty"`
+	// NoFileLabels: no "PDF" or "Xournal++" on them.
+	NoFileLabels bool `json:",omitempty"`
+	// OpenLast starts in the last notebook, not on Home.
+	OpenLast bool `json:",omitempty"`
+	// NoTrashAsk moves notebooks to the Trash without asking.
+	NoTrashAsk bool `json:",omitempty"`
+	// KeepButtons keeps the buttons in a notebook's corners in view.
+	KeepButtons bool `json:",omitempty"`
 	// TourDone is set once the first-run tour is finished or skipped.
 	TourDone bool
 	// HomeTourDone: the same for Home's tour (where notebooks are kept).

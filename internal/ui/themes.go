@@ -69,6 +69,35 @@ var buttonBG, buttonLine, trackBG, markBG = darkPalette.button, darkPalette.butt
 // lightTheme is true while the light theme is on.
 var lightTheme bool
 
+// accents are the main colours to choose from; the first is the theme's own.
+// White reads on all of them.
+var accents = []struct {
+	name string
+	c    color.NRGBA
+}{{"", color.NRGBA{}}, {"blue", rgb(0x2f7be8)}, {"green", rgb(0x2a9160)}, {"orange", rgb(0xd2691a)}, {"red", rgb(0xd9434a)}, {"pink", rgb(0xcf4296)}}
+
+// accentName is the accent chosen, and uiScale how big everything but the
+// page is, in %: the same in every window.
+var (
+	accentName string
+	uiScale    = 100
+)
+
+// setUIScale takes a saved size; anything odd is 100.
+func setUIScale(pct int) {
+	uiScale = 100
+	if pct >= 80 && pct <= 140 {
+		uiScale = pct
+	}
+}
+
+// scaled is gtx with everything drawn k times as big.
+func scaled(gtx C, k float32) C {
+	gtx.Metric.PxPerDp *= k
+	gtx.Metric.PxPerSp *= k
+	return gtx
+}
+
 // applyTheme switches every colour of the app to the light or dark theme.
 func applyTheme(light bool, th *material.Theme) {
 	p := darkPalette
@@ -76,6 +105,11 @@ func applyTheme(light bool, th *material.Theme) {
 		p = lightPalette
 	}
 	lightTheme = light
+	for _, c := range accents {
+		if c.name == accentName && c.name != "" {
+			p.accent = c.c
+		}
+	}
 	cSurface, cSurface2, cBorder, cText, cMuted, cShadow = p.surface, p.surface2, p.border, p.text, p.muted, p.shadow
 	homeBG, cardBG, cardHover, cardLine, cardLineHi, previewWell = p.homeBG, p.cardBG, p.cardHover, p.cardLine, p.cardLineHi, p.well
 	cAccent, buttonBG, buttonLine, trackBG, markBG = p.accent, p.button, p.buttonLine, p.track, p.mark

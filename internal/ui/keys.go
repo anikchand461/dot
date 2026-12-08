@@ -9,8 +9,9 @@ import (
 )
 
 // Keyboard shortcuts people can change. Each action has one key (or
-// none); a key belongs to at most one action. Keys that stay fixed
-// (copy/paste, zoom, Esc…) are reserved, so nothing can take them.
+// none); a key belongs to at most one action on Home, and one in a notebook.
+// Keys that stay fixed (copy/paste, zoom, Esc…) are reserved, so nothing can
+// take them.
 
 type action string
 
@@ -50,7 +51,79 @@ const (
 	actFocus       action = "focus"
 	actHelp        action = "shortcuts"
 	actSettings    action = "settings"
+	actAnnotate    action = "annotatePDF"
+	actTheme       action = "theme"
+
+	// On Home.
+	actNoteOpen    action = "noteOpen"
+	actNoteWindow  action = "noteWindow"
+	actNotePin     action = "notePin"
+	actNoteTags    action = "noteTags"
+	actNoteRename  action = "noteRename"
+	actNoteCopy    action = "noteDuplicate"
+	actNoteReveal  action = "noteReveal"
+	actNoteTrash   action = "noteTrash"
+	actSort        action = "sort"
+	actFolderUp    action = "folderUp"
+	actGoNotebooks action = "goNotebooks"
+	actGoTemplates action = "goTemplates"
+	actGoAnalytics action = "goAnalytics"
+	actGoBoard     action = "goLeaderboard"
+
+	// In a notebook.
+	actStyle      action = "stylePanel"
+	actNextPen    action = "nextPen"
+	actSaveFav    action = "saveFavourite"
+	actCrop       action = "crop"
+	actUnlockAll  action = "unlockAll"
+	actAddPage    action = "addPage"
+	actCopyPage   action = "duplicatePage"
+	actDelPage    action = "deletePage"
+	actPageUp     action = "movePageUp"
+	actPageDown   action = "movePageDown"
+	actFirstPage  action = "firstPage"
+	actLastPage   action = "lastPage"
+	actInsImage   action = "insertImage"
+	actInsPDF     action = "insertPDF"
+	actInsPicPage action = "insertPicturePage"
+	actExportPNG  action = "exportPNG"
+	actMenu       action = "menu"
+	actPages      action = "pagesPanel"
+	actSetup      action = "pageSetup"
+	actStickers   action = "stickers"
+	actSplit      action = "splitView"
 )
+
+// scope is where a shortcut works.
+type scope int
+
+const (
+	inBoth scope = iota
+	inHome
+	inNotebook
+)
+
+func (s scope) overlaps(t scope) bool { return s == inBoth || t == inBoth || s == t }
+
+// scopeOf is where id's shortcut works.
+func scopeOf(id action) scope {
+	switch id {
+	case actHome, actSave, actSaveAs, actExport, actZoomWin, actFocus:
+		return inNotebook
+	}
+	for _, d := range actionDefs {
+		if d.id == id {
+			switch d.group {
+			case "Notebooks", "View":
+				return inBoth
+			case "Home":
+				return inHome
+			}
+			return inNotebook
+		}
+	}
+	return inBoth
+}
 
 // binding is a key with its modifiers. The zero binding means no key.
 type binding struct {
@@ -84,6 +157,22 @@ var actionDefs = []actionDef{
 	{actSave, "Notebooks", "Save", kb(kSC, "S")},
 	{actSaveAs, "Notebooks", "Save as…", kb(kSC|kShift, "S")},
 	{actExport, "Notebooks", "Export PDF", kb(kSC, "E")},
+	{actAnnotate, "Notebooks", "Annotate a PDF…", kb(kSC|kShift, "O")},
+
+	{actNoteOpen, "Home", "Open the notebook", kb(0, "O")},
+	{actNoteWindow, "Home", "Open it in a new window", kb(kShift, "O")},
+	{actNotePin, "Home", "Pin · unpin", kb(0, "P")},
+	{actNoteTags, "Home", "Tags…", kb(0, "T")},
+	{actNoteRename, "Home", "Rename", kb(0, "R")},
+	{actNoteCopy, "Home", "Duplicate", kb(0, "D")},
+	{actNoteReveal, "Home", "Show the file in its folder", kb(0, "I")},
+	{actNoteTrash, "Home", "Move to Trash…", kb(kSC, key.NameDeleteBackward)},
+	{actSort, "Home", "Sort: recent · A–Z", kb(0, "S")},
+	{actFolderUp, "Home", "Up a folder", kb(key.ModAlt, key.NameUpArrow)},
+	{actGoNotebooks, "Home", "Notebooks page", kb(kSC, "1")},
+	{actGoTemplates, "Home", "Templates page", kb(kSC, "2")},
+	{actGoAnalytics, "Home", "Analytics page", kb(kSC, "3")},
+	{actGoBoard, "Home", "Leaderboard page", kb(kSC, "4")},
 
 	{actUndo, "Edit", "Undo", kb(kSC, "Z")},
 	{actRedo, "Edit", "Redo", kb(kSC|kShift, "Z")},
@@ -95,6 +184,8 @@ var actionDefs = []actionDef{
 	{actBack, "Edit", "Send to back", kb(kSC, "[")},
 	{actLock, "Edit", "Lock in place", kb(kSC|kShift, "L")},
 	{actLink, "Edit", "Link…", kb(kSC, "K")},
+	{actCrop, "Edit", "Crop the selected image", kb(kShift, "C")},
+	{actUnlockAll, "Edit", "Unlock all on the page", kb(kSC|kShift, "U")},
 
 	{actSelect, "Tools", "Select (lasso)", kb(0, "V")},
 	{actArrow, "Tools", "Select objects", kb(0, "A")},
@@ -109,11 +200,33 @@ var actionDefs = []actionDef{
 	{actEyedropper, "Tools", "Eyedropper", kb(0, "I")},
 	{actThinner, "Tools", "Thinner", kb(0, "[")},
 	{actThicker, "Tools", "Thicker", kb(0, "]")},
+	{actStyle, "Tools", "Colour & thickness", kb(0, "C")},
+	{actNextPen, "Tools", "Next pen type", kb(0, "N")},
+	{actSaveFav, "Tools", "Save pen as a favourite", kb(kShift, "F")},
+
+	{actAddPage, "Pages", "Add a page", kb(kShift, "N")},
+	{actCopyPage, "Pages", "Duplicate the page", kb(kShift, "D")},
+	{actDelPage, "Pages", "Delete the page", kb(kSC|kShift, key.NameDeleteBackward)},
+	{actPageUp, "Pages", "Move the page up", kb(key.ModAlt, key.NameUpArrow)},
+	{actPageDown, "Pages", "Move the page down", kb(key.ModAlt, key.NameDownArrow)},
+	{actFirstPage, "Pages", "First page", kb(0, key.NameHome)},
+	{actLastPage, "Pages", "Last page", kb(0, key.NameEnd)},
+	{actPages, "Pages", "Pages panel", kb(kShift, "P")},
+	{actSetup, "Pages", "Page setup", kb(kShift, "S")},
+
+	{actInsImage, "Insert & export", "Insert an image…", kb(kSC|kShift, "I")},
+	{actInsPDF, "Insert & export", "Insert PDF pages…", kb(kSC|kShift, "P")},
+	{actInsPicPage, "Insert & export", "Picture as a new page…", kb(kSC|kShift, "M")},
+	{actExportPNG, "Insert & export", "Export the page as PNG…", kb(kSC|kShift, "E")},
+	{actStickers, "Insert & export", "Stickers", kb(kShift, "K")},
+	{actMenu, "Insert & export", "Open the menu", kb(0, "M")},
+	{actSplit, "Insert & export", "Split view", kb(kSC, "\\")},
 
 	{actZoomWin, "View", "Zoom writing window", kb(0, "Z")},
 	{actFocus, "View", "Focus mode", kb(0, "F")},
 	{actHelp, "View", "Keyboard shortcuts", kb(kShift, "/")},
 	{actSettings, "View", "Settings", kb(kSC, ",")},
+	{actTheme, "View", "Light · dark theme", kb(kSC|kShift, "D")},
 }
 
 // fixedKey is a key that can't be changed, shown in the shortcuts sheet.
@@ -128,6 +241,7 @@ var fixedKeys = []fixedKey{
 	{[]binding{kb(kSC, "="), kb(kSC, "-"), kb(kSC, "0")}, "Zoom in · out · fit"},
 	{[]binding{kb(kSC, key.NameLeftArrow), kb(kSC, key.NameUpArrow), kb(kSC, key.NameRightArrow), kb(kSC, key.NameDownArrow)}, "Add a connected box next to the selected one"},
 	{[]binding{kb(0, "1"), kb(0, "8")}, "Favourite pens 1 … 8"},
+	{[]binding{kb(0, key.NameLeftArrow), kb(0, key.NameUpArrow), kb(0, key.NameRightArrow), kb(0, key.NameDownArrow), kb(0, key.NameReturn)}, "Pick a notebook on Home · open it"},
 	{[]binding{kb(0, key.NamePageUp), kb(0, key.NamePageDown)}, "Previous / next page"},
 	{[]binding{kb(0, key.NameDeleteBackward)}, "Delete the selection"},
 	{[]binding{kb(0, key.NameSpace)}, "Hold to pan with any tool"},
@@ -147,6 +261,8 @@ func reserved(b binding) string {
 		return "Zoom"
 	case m == kSC && (n == key.NameLeftArrow || n == key.NameRightArrow || n == key.NameUpArrow || n == key.NameDownArrow):
 		return "Add a connected box"
+	case m == 0 && (n == key.NameLeftArrow || n == key.NameRightArrow || n == key.NameUpArrow || n == key.NameDownArrow):
+		return "Picking a notebook"
 	case m == 0 && len(n) == 1 && n[0] >= '1' && n[0] <= '8':
 		return "Favourite pen " + string(n)
 	case m == 0 && (n == key.NamePageUp || n == key.NamePageDown):
@@ -280,23 +396,31 @@ func buildKeymap(saved map[string]string) map[action]binding {
 			}
 		}
 	}
-	owner := map[binding]action{}
+	owner := map[binding][]action{}
+	taken := func(b binding, id action) bool {
+		for _, o := range owner[b] {
+			if scopeOf(o).overlaps(scopeOf(id)) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, d := range actionDefs { // custom keys first: they win
 		if b := m[d.id]; custom[d.id] && b.Name != "" {
-			if _, taken := owner[b]; taken {
+			if taken(b, d.id) {
 				m[d.id] = binding{}
 				continue
 			}
-			owner[b] = d.id
+			owner[b] = append(owner[b], d.id)
 		}
 	}
 	for _, d := range actionDefs {
 		if b := m[d.id]; !custom[d.id] && b.Name != "" {
-			if _, taken := owner[b]; taken {
+			if taken(b, d.id) {
 				m[d.id] = binding{}
 				continue
 			}
-			owner[b] = d.id
+			owner[b] = append(owner[b], d.id)
 		}
 	}
 	return m
@@ -337,8 +461,18 @@ func tip(text string, id action) string {
 	return text
 }
 
-// actionFor finds the action a key press is for.
-func actionFor(b binding) (action, bool) {
+// actionFor finds the action a key press is for,
+// on Home or in a notebook.
+func actionFor(b binding, home bool) (action, bool) {
+	where := inNotebook
+	if home {
+		where = inHome
+	}
+	return findKey(b, func(id action) bool { return scopeOf(id).overlaps(where) })
+}
+
+// findKey is the first action with key b that ok agrees to.
+func findKey(b binding, agree func(action) bool) (action, bool) {
 	if b.Name == "" {
 		return "", false
 	}
@@ -349,17 +483,17 @@ func actionFor(b binding) (action, bool) {
 		if keymap.m == nil {
 			bb, ok = d.def, true
 		}
-		if ok && bb == b {
+		if ok && bb == b && agree(d.id) {
 			return d.id, true
 		}
 	}
 	return "", false
 }
 
-// keyOwner is the action other than id that uses b, if any.
+// keyOwner is the action other than id that uses b where id works, if any.
 func keyOwner(b binding, id action) (action, bool) {
-	a, ok := actionFor(b)
-	return a, ok && a != id
+	where := scopeOf(id)
+	return findKey(b, func(o action) bool { return o != id && scopeOf(o).overlaps(where) })
 }
 
 func setKey(id action, b binding) {
@@ -407,8 +541,19 @@ func actionLabel(id action) string {
 	return string(id)
 }
 
-// keyFilters asks for every key a shortcut uses.
-func keyFilters() []key.Filter {
+// editingKey: a key that text fields edit with, whatever it's held with.
+func editingKey(n key.Name) bool {
+	switch n {
+	case key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd,
+		key.NameDeleteBackward, key.NameDeleteForward, key.NameReturn, key.NameEnter:
+		return true
+	}
+	return false
+}
+
+// keyFilters asks for every key a shortcut uses; while typing, not for those
+// the text field needs.
+func keyFilters(typing bool) []key.Filter {
 	keymap.RLock()
 	defer keymap.RUnlock()
 	var out []key.Filter
@@ -417,7 +562,7 @@ func keyFilters() []key.Filter {
 		if keymap.m != nil {
 			b = keymap.m[d.id]
 		}
-		if b.Name != "" {
+		if b.Name != "" && !(typing && editingKey(b.Name)) {
 			out = append(out, key.Filter{Required: b.Mods, Name: b.Name})
 		}
 	}

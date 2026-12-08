@@ -143,6 +143,7 @@ func TestHomeLayout(t *testing.T) {
 						r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(float32(x), float32(y))})
 						r.Source()
 						gtx := layout.Context{Source: r.Source()}
+						a.noteMenuClicks(gtx) // reads the moves, as each frame does
 						for k, c := range want {
 							c.Update(gtx)
 							if c.Hovered() {

@@ -21,7 +21,7 @@ import (
 // with care.
 
 func (a *App) showAccountIntro() bool {
-	return !a.cfg.AccountIntroDone && account.Available() && !a.tourUI.on && !a.isPane && a.homeUI.confirmDelete == nil
+	return !a.cfg.AccountIntroDone && account.Available() && !a.tourUI.on && !a.isPane && a.homeUI.confirmDelete == nil && a.homeUI.tagEdit.path == ""
 }
 
 // doneAccountIntro closes the card for good (saved at once, so it isn't

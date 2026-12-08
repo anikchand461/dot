@@ -5,13 +5,14 @@ import (
 	"image"
 	"image/color"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"gioui.org/f32"
 	"gioui.org/font"
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -22,6 +23,7 @@ import (
 	"gioui.org/widget/material"
 
 	"dot/internal/document"
+	"dot/internal/marks"
 )
 
 // A calm, flat palette for Home.
@@ -46,18 +48,8 @@ func (a *App) homeView(gtx C) D {
 
 	// The open folder's files; while searching, matches from every folder.
 	query := strings.ToLower(strings.TrimSpace(h.search.Text()))
-	shown := h.notes
-	if query != "" {
-		shown = nil
-		for _, n := range h.all {
-			if strings.Contains(strings.ToLower(n.name), query) {
-				shown = append(shown, n)
-			}
-		}
-	}
-	if h.byName {
-		sort.SliceStable(shown, func(i, j int) bool { return strings.ToLower(shown[i].name) < strings.ToLower(shown[j].name) })
-	}
+	var shown []*noteInfo
+	shown, h.pinned = a.notesToShow(query)
 
 	// The sidebar; then, beside it, a bar that stays and the rest scrolling.
 	rail := gtx.Constraints.Max.X < gtx.Dp(820)
@@ -80,7 +72,17 @@ func (a *App) homeView(gtx C) D {
 	a.homeSidebar(sg, rail)
 	if h.confirmDelete != nil {
 		a.deleteDialog(gtx)
+	} else if h.tagEdit.path != "" {
+		a.tagDialog(gtx)
+	} else if h.noteMenu.path != "" && a.homePage() == "notebooks" {
+		a.noteMenuView(gtx)
 	}
+	// A pass-through layer sees where the pointer is pressed, for the menu.
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	area := clip.Rect{Max: size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &h.pressAt)
+	area.Pop()
+	pass.Pop()
 	if a.homePage() == "notebooks" && a.showAccountIntro() {
 		a.accountIntro(gtx)
 	}
@@ -92,6 +94,10 @@ func (a *App) homeShow(gtx C, shown []*noteInfo, query string, rail bool) {
 	h := &a.homeUI
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	page := a.homePage()
+	switch page {
+	case "notebooks", "templates", "settings":
+		backdrop(gtx, !a.cfg.NoPenArt) // stays put while pages change
+	}
 	if key := page + a.homeDir(); key != h.page {
 		if h.page != "" {
 			h.pageAt = gtx.Now
@@ -138,7 +144,8 @@ func (a *App) homeMain(gtx C, shown []*noteInfo, query string, rail bool) {
 		h.list.Position = layout.Position{} // the tour points at the top part
 	}
 	parts := []layout.Widget{}
-	if rail { // what doesn't fit on the rail
+	browse := -1 // the part with the notebooks
+	if rail {    // what doesn't fit on the rail
 		parts = append(parts, func(gtx C) D {
 			return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx C) D { return flowGap(gtx, 6, append(a.homeChips(), a.formatSwitch)...) })
 		})
@@ -146,6 +153,10 @@ func (a *App) homeMain(gtx C, shown []*noteInfo, query string, rail bool) {
 	if gallery {
 		parts = append(parts, a.homeGallery)
 	} else {
+		if tags := a.libraryTags(); len(tags) > 0 {
+			parts = append(parts, func(gtx C) D { return a.tagRow(gtx, tags, query) })
+		}
+		browse = len(parts)
 		parts = append(parts, func(gtx C) D { return a.homeBrowse(gtx, shown, query, rail) })
 	}
 	parts = append(parts, func(gtx C) D { return D{Size: image.Pt(0, gtx.Dp(24))} })
@@ -154,6 +165,10 @@ func (a *App) homeMain(gtx C, shown []*noteInfo, query string, rail bool) {
 	a.scroll(&h.list).Layout(gtx, len(parts), func(gtx C, i int) D {
 		return layout.Inset{Left: padDp, Right: padDp}.Layout(gtx, parts[i])
 	})
+	if browse >= 0 && h.sel.show {
+		a.showSel(gtx, browse, gtx.Constraints.Max.Y)
+		gtx.Execute(op.InvalidateCmd{})
+	}
 }
 
 // homeBar: where you are on the left, search and sorting on the right; on
@@ -270,7 +285,7 @@ func (a *App) formatSwitch(gtx C) D {
 func (a *App) homeEmpty(gtx C, query string) D {
 	msg, sub := "No notebooks yet", "Click New notebook, or pick one of the Templates, to start writing."
 	if query != "" {
-		msg, sub = "Nothing matches “"+query+"”", "Try a different name."
+		msg, sub = "Nothing matches “"+query+"”", "Try a different name or #tag."
 	}
 	return layout.Inset{Top: 20}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -332,7 +347,7 @@ func (a *App) searchBox(gtx C) D {
 			}),
 			layout.Flexed(1, func(gtx C) D {
 				return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-					ed := material.Editor(a.th, &a.homeUI.search, "Search notebooks")
+					ed := material.Editor(a.th, &a.homeUI.search, "Search names or #tags")
 					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
 					return ed.Layout(gtx)
 				})
@@ -404,8 +419,17 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 	h := &a.homeUI
 	th := thumbHeight(w)
 	total := th + gtx.Dp(50)
+	mark := marks.Of(n.path)
+	// The whole card, with the buttons over it, for right clicks.
+	edge := gtx.Dp(4)
+	reach := total
+	if len(mark.Tags) > 0 {
+		reach += tagLineH(gtx)
+	}
+	defer clip.Rect{Min: image.Pt(-edge, -edge), Max: image.Pt(w+edge, reach+edge)}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &n.area)
 	renaming := h.renaming == n
-	hover := n.click.Hovered() || n.renameBtn.Hovered() || n.deleteBtn.Hovered()
+	hover := n.hovered()
 
 	body := func(gtx C) D {
 		r := image.Rect(0, 0, w, total)
@@ -439,7 +463,7 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 			line, lw = cAccent, float32(gtx.Dp(2))
 		}
 		paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(pic, rad).Path(gtx.Ops), Width: lw}.Op())
-		if kind := noteKind(n); kind != "" { // a small tag: what isn't dot!'s own
+		if kind := noteKind(n); kind != "" && !a.cfg.NoFileLabels { // a small tag: what isn't dot!'s own
 			lg := gtx
 			lg.Constraints = layout.Constraints{Max: image.Pt(w, th)}
 			m := recordWidget(lg, func(gtx C) D {
@@ -485,16 +509,37 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 	} else {
 		dims = n.click.Layout(gtx, body)
 	}
-	// Rename / delete appear on hover, laid out as siblings above the card
+	if !renaming && len(mark.Tags) > 0 {
+		t := offset(gtx, gtx.Dp(2), total-gtx.Dp(4))
+		a.cardTags(gtx, n, mark.Tags, w-gtx.Dp(4))
+		t.Pop()
+	}
+	if h.sel.keys && h.sel.path == n.path {
+		selRing(gtx, w, th)
+	}
+	if mark.Pinned && !hover {
+		pinBadge(gtx)
+	}
+	// Pin, tags, rename and delete appear on hover, laid out as siblings above the card
 	// so their clicks don't open the notebook.
 	if hover && !renaming {
-		x := w - gtx.Dp(8) - 2*gtx.Dp(30) - gtx.Dp(6)
-		t := op.Offset(image.Pt(x, gtx.Dp(8))).Push(gtx.Ops)
-		a.cardAction(gtx, &n.renameBtn, gRename, "Rename", false)
-		t.Pop()
-		t = op.Offset(image.Pt(x+gtx.Dp(36), gtx.Dp(8))).Push(gtx.Ops)
-		a.cardAction(gtx, &n.deleteBtn, gDelete, "Move to Trash", true)
-		t.Pop()
+		pin := "Pin to the top"
+		if mark.Pinned {
+			pin = "Unpin"
+		}
+		acts := []struct {
+			c   *widget.Clickable
+			g   glyph
+			tip string
+		}{{&n.pinBtn, gPin, tip(pin, actNotePin)}, {&n.tagBtn, gTag, tip("Tags", actNoteTags)}, {&n.renameBtn, gRename, tip("Rename", actNoteRename)}, {&n.deleteBtn, gDelete, tip("Move to Trash", actNoteTrash)}}
+		sz, edge := gtx.Dp(30), gtx.Dp(6)
+		gap := max(0, min(gtx.Dp(6), (w-2*edge-len(acts)*sz)/(len(acts)-1)))
+		x := w - edge - len(acts)*sz - (len(acts)-1)*gap
+		for i, act := range acts {
+			t := offset(gtx, x+i*(sz+gap), edge)
+			a.cardAction(gtx, act.c, act.g, act.tip, act.c == &n.deleteBtn)
+			t.Pop()
+		}
 	}
 	return dims
 }

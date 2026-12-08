@@ -535,6 +535,7 @@ func Run(w *app.Window, path string, opts Options) error {
 	th.Palette = material.Palette{Fg: cText, Bg: cSurface, ContrastBg: cAccent, ContrastFg: cWhite}
 	a := newApp(w, th, explorer.NewExplorer(w), input.NewProvider(), opts)
 	in := a.in
+	menu := newMenuWindow(w.Invalidate)
 	// Once per run; the backup goes in the notebook folder. A signed-in
 	// account has stats of its own.
 	signedIn, _ := account.Current()
@@ -557,6 +558,8 @@ func Run(w *app.Window, path string, opts Options) error {
 		} else {
 			a.openAsync(path, nil)
 		}
+	} else if last := a.lastNotebook(); a.id == 1 && a.cfg.OpenLast && last != "" {
+		a.openAsync(last, nil) // the first window
 	} else {
 		a.home = true // start on Home: all your notebooks
 		a.scanNotes()
@@ -576,7 +579,10 @@ func Run(w *app.Window, path string, opts Options) error {
 		ev := w.Event()
 		a.exp.ListenEvents(ev)
 		switch e := ev.(type) {
+		case app.ConfigEvent:
+			menu.focused(e.Config.Focused)
 		case app.DestroyEvent:
+			menu.closed()
 			canvas.UsePDFs(a.w, nil) // its PDFs' memory can go
 			settings.Save(a.collectSettings())
 			stats.Flush()
@@ -600,7 +606,9 @@ func Run(w *app.Window, path string, opts Options) error {
 			if a.pane != nil {
 				a.pane.drainResults()
 			}
-			a.layoutWindow(gtx)
+			menu.run(gtx, a)
+			menu.layout(scaled(gtx, float32(uiScale)/100), a, menuBarShown(a))
+			menu.note(gtx, a)
 			t1 := time.Now()
 			e.Frame(gtx.Ops)
 			if os.Getenv("DOT_DEBUG") != "" {
@@ -608,6 +616,16 @@ func Run(w *app.Window, path string, opts Options) error {
 			}
 		}
 	}
+}
+
+// lastNotebook is the last one open that's still there.
+func (a *App) lastNotebook() string {
+	for _, p := range a.cfg.Recent {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
 
 // newApp sets up a window's app: its notebook, canvas and settings. A
@@ -635,6 +653,8 @@ func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input
 	a.customH.SetText("297")
 	a.applySettings()
 	motionOff, a.homeUI.byName = cfg.NoMotion, cfg.SortByName
+	accentName = cfg.Accent
+	setUIScale(cfg.UIScale)
 	a.opts, a.id = opts, windowSeq.Add(1)
 	in.SetWake(w.Invalidate) // trackpad gestures arrive outside Gio's event loop
 	a.cv.Wake = w.Invalidate // PDF pages finish rendering in the background
@@ -671,7 +691,10 @@ func (a *App) applySettings() {
 
 func (a *App) collectSettings() settings.Settings {
 	s, cv := a.cfg, a.cv
-	s.NoMotion = motionOff
+	s.NoMotion, s.Accent, s.UIScale = motionOff, accentName, uiScale
+	if uiScale == 100 {
+		s.UIScale = 0
+	}
 	s.Theme = themeName(lightTheme) // app-wide: another window may have changed it
 	arr := func(c color.NRGBA) [4]uint8 { return [4]uint8{c.R, c.G, c.B, c.A} }
 	s.PenColor, s.PenWidth, s.PenStyle = arr(cv.PenColor), cv.PenWidth, int(cv.PenStyle)
@@ -1441,6 +1464,9 @@ func (a *App) layout(gtx C) {
 		return
 	}
 	a.startTour()
+	if a.settingsUI.over {
+		a.settingsClicks(gtx)
+	}
 	// The page gets the whole window; every control floats on top.
 	drainBlocker(gtx)
 	a.trackPointer(gtx)
@@ -1456,6 +1482,7 @@ func (a *App) layout(gtx C) {
 	if a.showMenu {
 		a.menu(gtx)
 	}
+	a.settingsOver(gtx)
 	a.shortcutsSheet(gtx)
 	if a.tourUI.on && !a.tourUI.home {
 		a.tour(gtx)
@@ -1523,7 +1550,7 @@ func (a *App) typing(gtx C) bool {
 	return a.cv.Editing() || a.boxUI.typing(gtx) || gtx.Source.Focused(&a.customW) || gtx.Source.Focused(&a.customH) ||
 		gtx.Source.Focused(&a.penPicker.hex) || gtx.Source.Focused(&a.paperPicker.hex) ||
 		gtx.Source.Focused(&a.fillPicker.hex) || gtx.Source.Focused(&a.homeUI.search) ||
-		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.exportUI.from) ||
+		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.homeUI.tagEdit.ed) || gtx.Source.Focused(&a.exportUI.from) ||
 		gtx.Source.Focused(&a.exportUI.to) || gtx.Source.Focused(&a.linkUI.field) ||
 		gtx.Source.Focused(&a.exportUI.header) ||
 		a.findUI.on && gtx.Source.Focused(&a.findUI.field)
@@ -1538,7 +1565,8 @@ func (a *App) handleKeys(gtx C) {
 	}
 	sc := key.ModShortcut
 	var filters []event.Filter
-	for _, f := range keyFilters() { // the shortcuts people can change
+	typing := a.typing(gtx)
+	for _, f := range keyFilters(typing) { // the shortcuts people can change
 		filters = append(filters, f)
 	}
 	// Fixed keys (see fixedKeys).
@@ -1558,7 +1586,12 @@ func (a *App) handleKeys(gtx C) {
 	}
 	// Key events go to whoever asks first, and this runs before the text
 	// fields lay out: leave editing keys to a focused field.
-	if !a.typing(gtx) {
+	if !typing {
+		if a.home {
+			for _, n := range []key.Name{key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow} {
+				filters = append(filters, key.Filter{Name: n})
+			}
+		}
 		filters = append(filters,
 			key.Filter{Required: sc, Name: "A"},
 			key.Filter{Required: sc, Name: "C"},
@@ -1596,7 +1629,7 @@ func (a *App) handleKeys(gtx C) {
 		}
 		cmd := e.Modifiers.Contain(sc)
 		shift := e.Modifiers.Contain(key.ModShift)
-		act, _ := actionFor(binding{e.Modifiers & keyMods, e.Name})
+		act, _ := actionFor(binding{e.Modifiers & keyMods, e.Name}, a.home)
 		// The export dialog is modal: Return exports, Esc closes.
 		if a.exportUI.on && !a.home {
 			switch e.Name {
@@ -1610,6 +1643,16 @@ func (a *App) handleKeys(gtx C) {
 		// The shortcuts sheet: Esc closes it (on Home too).
 		if a.showHelp && e.Name == key.NameEscape {
 			a.closeShortcuts()
+			continue
+		}
+		// Settings over the notebook: the notebook's keys wait.
+		if a.settingsUI.over && !a.home {
+			switch {
+			case e.Name == key.NameEscape, act == actSettings:
+				a.settingsUI.over = false
+			case act == actTheme, act == actHelp, act == actSave:
+				a.runAction(gtx, act)
+			}
 			continue
 		}
 		// The tour: Return for next, Esc to skip; other keys still work.
@@ -1643,21 +1686,13 @@ func (a *App) handleKeys(gtx C) {
 		}
 		if a.home { // Home: only app-level shortcuts
 			switch {
-			case act == actFind:
-				a.leavePages()
-				a.homeUI.searchFocus = true
-			case act == actNewWindow:
-				a.newWindow("")
-			case act == actNew:
-				a.homeUI.newBtn.Click()
-			case act == actOpen:
-				a.doOpen()
-			case act == actHelp:
-				a.openShortcuts()
-			case act == actSettings:
-				a.openSettings()
+			case a.homeApp(act), a.homeKey(e):
 			case e.Name == key.NameEscape && a.home && a.homePage() == "notebooks" && a.showAccountIntro():
 				a.doneAccountIntro()
+			case e.Name == key.NameEscape && a.homeUI.noteMenu.path != "":
+				a.homeUI.noteMenu.path = ""
+			case e.Name == key.NameEscape && a.homeUI.tagEdit.path != "":
+				a.homeUI.tagEdit = tagEdit{}
 			case e.Name == key.NameEscape && a.homeUI.avatarMenu:
 				a.homeUI.avatarMenu = false
 			case e.Name == key.NameEscape && a.boardUI.on:
@@ -1670,6 +1705,9 @@ func (a *App) handleKeys(gtx C) {
 				a.homeUI.confirmDelete = nil
 			case e.Name == key.NameEscape && a.homeUI.renaming != nil:
 				a.homeUI.renaming = nil
+			case e.Name == key.NameEscape && (a.homeUI.search.Text() != "" || gtx.Focused(&a.homeUI.search)):
+				a.homeUI.search.SetText("")
+				gtx.Execute(key.FocusCmd{})
 			case e.Name == key.NameEscape && !(a.path == "" && isEmpty(a.doc)):
 				a.leaveHome()
 			}
@@ -1817,6 +1855,37 @@ func (a *App) runAction(gtx C, act action) {
 		a.scaleWidth(1.25)
 	case actArrow:
 		a.pickArrow()
+	case actAnnotate:
+		a.choosePDF()
+	case actTheme:
+		a.toggleTheme()
+	case actNextPen:
+		a.cv.SetTool(canvas.Pen)
+		a.cv.PenStyle = (a.cv.PenStyle + 1) % ink.Style(len(ink.StyleNames))
+		a.notify(styleTitle[a.cv.PenStyle])
+	case actFirstPage:
+		a.cv.ScrollToPage(0)
+	case actLastPage:
+		a.cv.ScrollToPage(len(a.doc.Pages) - 1)
+	case actInsImage:
+		a.insertImageFile()
+	case actInsPDF:
+		a.insertPDFPages()
+	case actInsPicPage:
+		a.insertImagePage()
+	case actExportPNG:
+		a.exportPNG()
+	case actSplit:
+		if !a.isPane { // the right side has no such button
+			a.splitBtn.Click()
+		}
+	}
+	// What a button on the page does.
+	if c, ok := map[action]*widget.Clickable{actStyle: &a.styleBtn, actSaveFav: &a.favAdd, actCrop: &a.selCrop,
+		actUnlockAll: &a.unlockAll, actAddPage: &a.addPage, actCopyPage: &a.pageDup, actDelPage: &a.pageDel,
+		actPageUp: &a.pageUp, actPageDown: &a.pageDown, actMenu: &a.menuBtn, actPages: &a.pagesBtn,
+		actSetup: &a.setupBtn, actStickers: &a.stickersBtn}[act]; ok {
+		c.Click()
 	}
 }
 
@@ -1874,6 +1943,8 @@ func (a *App) pageChanges() {
 	}
 	if !a.home {
 		a.settingsUI.on = false
+	} else {
+		a.settingsUI.over = false
 	}
 	a.onHome.Store(a.home && a.homePage() == "notebooks") // the folder watch looks only then
 	if a.home != a.homeShown {

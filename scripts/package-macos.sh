@@ -7,7 +7,7 @@
 # of a universal app. Build just one with: ./scripts/package-macos.sh arm64
 set -eu
 cd "$(dirname "$0")/.."
-VERSION=${VERSION:-0.11.0}
+VERSION=${VERSION:-0.12.0}
 targets=${1:-"arm64 amd64"}
 
 for arch in $targets; do

@@ -349,6 +349,9 @@ func (c *Canvas) SetDocument(d *document.Document) {
 // suppresses single-key shortcuts then).
 func (c *Canvas) Editing() bool { return c.editing != nil }
 
+// Editor is the field text on the page is typed in.
+func (c *Canvas) Editor() *widget.Editor { return &c.editor }
+
 // Current is the index of the page nearest the middle of the view.
 func (c *Canvas) Current() int { return max(0, min(c.current, len(c.Doc.Pages)-1)) }
 

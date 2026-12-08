@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"slices"
 	"time"
 
 	"gioui.org/font"
@@ -17,18 +18,23 @@ import (
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"dot/internal/account"
+	"dot/internal/canvas"
 	"dot/internal/settings"
 	"dot/internal/update"
 )
 
-// The Settings page, beside Home's sidebar. Everything takes effect at
+// The Settings page, beside Home's sidebar (or in a panel over the notebook
+// it was opened from, see settingsOver). Everything takes effect at
 // once and is kept.
 
 var gSettings = iconGlyph(icons.ActionSettings)
 
 type settingsState struct {
-	on   bool
+	on   bool // the page on Home
+	over bool // the panel over a notebook
 	list widget.List
+
+	dimmer, close widget.Clickable // the panel's
 
 	dark, light, recent, byName, dott, xopp widget.Clickable
 	saves                                   [len(autosaves)]widget.Clickable
@@ -36,6 +42,14 @@ type settingsState struct {
 	folder, reveal, page                    widget.Clickable
 	account, picture                        widget.Clickable
 	keys, tour, check, github, reset        widget.Clickable
+	accents                                 []widget.Clickable
+	sizes, cards                            [3]widget.Clickable
+	startHome, startLast                    widget.Clickable
+	eraseWhole, erasePrecise                widget.Clickable
+	art, labels, askTrash, keepButtons      widget.Bool
+	backup, clearRecent                     widget.Clickable
+	backing                                 bool      // a backup is being made
+	library                                 string    // "15 files, 120 MB. "
 	resetBy                                 time.Time // until then, a second click resets
 	saved                                   penPrefs  // what's on disk
 }
@@ -44,10 +58,12 @@ type settingsState struct {
 type penPrefs struct {
 	sens, smooth        float32
 	taper, snap, hlSnap bool
+	sketch              bool
+	erase               canvas.EraserMode
 }
 
 func (a *App) penPrefs() penPrefs {
-	return penPrefs{a.cv.Ink.Sensitivity, a.cv.Ink.Smoothing, a.cv.Ink.Taper, a.cv.SnapShapes, a.cv.HighlightSnap}
+	return penPrefs{a.cv.Ink.Sensitivity, a.cv.Ink.Smoothing, a.cv.Ink.Taper, a.cv.SnapShapes, a.cv.HighlightSnap, a.cv.Sketch, a.cv.EraserMode}
 }
 
 // autosaves are the choices of how often a notebook is saved, in seconds.
@@ -62,18 +78,30 @@ func (a *App) autosaveEvery() time.Duration {
 }
 
 func (a *App) openSettings() {
-	if !a.home {
-		a.goHome() // saves the notebook; Back to it is in the sidebar
-	}
-	a.leavePages()
 	s := &a.settingsUI
-	s.on, s.resetBy, s.saved = true, time.Time{}, a.penPrefs()
+	if a.home {
+		a.leavePages()
+		s.on = true
+	} else { // the notebook stays; nothing under the panel keeps the keyboard
+		a.cv.FinishText()
+		a.dropFind()
+		a.showMenu, a.showStyle, a.showHelp = false, false, false
+		s.over = true
+	}
+	s.resetBy, s.saved = time.Time{}, a.penPrefs()
 	s.list.Position = layout.Position{}
+	a.measureLibrary()
 }
+
+// uiSizes are the sizes the interface can be, in %.
+var uiSizes = [3]int{90, 100, 115}
 
 func (a *App) settingsClicks(gtx C) {
 	s := &a.settingsUI
 	keep := func() { settings.Save(a.collectSettings()) }
+	if s.close.Clicked(gtx) || s.dimmer.Clicked(gtx) {
+		s.over = false
+	}
 	if s.dark.Clicked(gtx) && lightTheme || s.light.Clicked(gtx) && !lightTheme {
 		a.toggleTheme()
 	}
@@ -97,11 +125,57 @@ func (a *App) settingsClicks(gtx C) {
 			keep()
 		}
 	}
+	for i := range s.accents {
+		if s.accents[i].Clicked(gtx) {
+			accentName = accents[i].name
+			applyTheme(lightTheme, a.th)
+			keep()
+		}
+	}
+	for i := range s.sizes {
+		if s.sizes[i].Clicked(gtx) {
+			setUIScale(uiSizes[i])
+			keep()
+		}
+		if s.cards[i].Clicked(gtx) {
+			a.cfg.CardSize = i - 1
+			keep()
+		}
+	}
+	if s.startHome.Clicked(gtx) {
+		a.cfg.OpenLast = false
+		keep()
+	}
+	if s.startLast.Clicked(gtx) {
+		a.cfg.OpenLast = true
+		keep()
+	}
+	if s.eraseWhole.Clicked(gtx) {
+		a.cv.EraserMode = canvas.EraseStroke
+	}
+	if s.erasePrecise.Clicked(gtx) {
+		a.cv.EraserMode = canvas.ErasePartial
+	}
+	if s.keepButtons.Update(gtx) {
+		a.cfg.KeepButtons = s.keepButtons.Value
+		keep()
+	} else {
+		s.keepButtons.Value = a.cfg.KeepButtons
+	}
+	if s.backup.Clicked(gtx) {
+		a.backUp()
+	}
+	if s.clearRecent.Clicked(gtx) {
+		a.cfg.Recent = nil
+		keep()
+		a.notify("Recent list cleared")
+	}
 	// A switch that's on means the setting isn't turned off.
 	for _, b := range []struct {
 		w   *widget.Bool
 		off *bool
-	}{{&s.motion, &motionOff}, {&s.badges, &a.cfg.NoBadgePops}, {&s.hint, &a.cfg.NoFocusHint}, {&s.updates, &a.cfg.NoUpdateCheck}} {
+	}{{&s.motion, &motionOff}, {&s.badges, &a.cfg.NoBadgePops}, {&s.hint, &a.cfg.NoFocusHint}, {&s.updates, &a.cfg.NoUpdateCheck},
+		{&s.art, &a.cfg.NoPenArt}, {&s.labels, &a.cfg.NoFileLabels}, {&s.askTrash, &a.cfg.NoTrashAsk}} {
 		if b.w.Update(gtx) {
 			*b.off = !b.w.Value
 			keep()
@@ -141,6 +215,9 @@ func (a *App) settingsClicks(gtx C) {
 		a.openShortcuts()
 	}
 	if s.tour.Clicked(gtx) {
+		if !a.home {
+			a.goHome()
+		}
 		a.leavePages()
 		a.tourUI = tourState{on: true, home: true, steps: homeTour}
 	}
@@ -175,6 +252,8 @@ func (a *App) resetSettings() {
 	a.applySettings()
 	a.matchInk(a.doc.Pages[0])
 	a.homeUI.byName, motionOff = false, false
+	accentName = ""
+	setUIScale(0)
 	applyTheme(false, a.th)
 	settings.Save(a.collectSettings())
 	a.settingsUI.saved = a.penPrefs()
@@ -195,7 +274,6 @@ type setting struct {
 
 func (a *App) settingsView(gtx C) D {
 	s := &a.settingsUI
-	paint.Fill(gtx.Ops, homeBG)
 	s.list.Axis = layout.Vertical
 	on := func(b *widget.Bool, label string) layout.Widget {
 		return func(gtx C) D { return a.onOff(gtx, b, label) }
@@ -253,9 +331,41 @@ func (a *App) settingsView(gtx C) D {
 		page = button(&s.page, gUndo, "Reset")
 	}
 
+	size := func(c *[3]widget.Clickable, now int) layout.Widget {
+		return pick(segment{&c[0], "Small", now == 0}, segment{&c[1], "Normal", now == 1}, segment{&c[2], "Large", now == 2})
+	}
+	uiSize := max(0, slices.Index(uiSizes[:], uiScale))
+	if len(s.accents) == 0 {
+		s.accents = make([]widget.Clickable, len(accents))
+	}
+	colours := func(gtx C) D {
+		var ws []layout.Widget
+		for i, c := range accents {
+			col := c.c
+			if c.name == "" { // the theme's own
+				col = darkPalette.accent
+				if lightTheme {
+					col = lightPalette.accent
+				}
+			}
+			ws = append(ws, func(gtx C) D { return a.swatch(gtx, &s.accents[i], col, c.name == accentName) })
+		}
+		return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return flow(gtx, ws...) }) // a swatch leaves room below
+	}
+	backup, recents := "Back up…", func(gtx C) D { return D{} }
+	if s.backing {
+		backup = "Backing up…"
+	}
+	if len(a.cfg.Recent) > 0 {
+		recents = button(&s.clearRecent, gClose, "Clear")
+	}
+
 	appearance := group{iconGlyph(icons.ImagePalette), "Appearance", []setting{
 		{"Theme", "", pick(segment{&s.dark, "Dark", !lightTheme}, segment{&s.light, "Light", lightTheme})},
+		{"Accent colour", "For buttons and what's chosen.", colours},
+		{"Interface size", "Your pages stay the size they are.", size(&s.sizes, uiSize)},
 		{"Animations", "Smooth buttons, pages and notifications.", on(&s.motion, "Animations")},
+		{"Background drawing", "The pen behind Home's pages.", on(&s.art, "Background drawing")},
 	}}
 	notebooks := group{gSetup, "Notebooks", []setting{
 		{"Notebook folder", shortPath(a.cfg.Dir()), func(gtx C) D {
@@ -267,7 +377,17 @@ func (a *App) settingsView(gtx C) D {
 		{"New notebooks are", ".dott keeps everything in one file; .xopp also opens in Xournal++.", pick(segment{&s.dott, ".dott", !xopp}, segment{&s.xopp, ".xopp", xopp})},
 		{"First page", a.defaultSummary() + ". Change it in a notebook, in Page setup.", page},
 		{"Save every", "An open notebook saves itself while you write.", pick(saves...)},
+		{"Ask before the Trash", "When you delete a notebook.", on(&s.askTrash, "Ask before the Trash")},
+	}}
+	home := group{gHome, "Home", []setting{
+		{"Start with", "When dot! opens.", pick(segment{&s.startHome, "Home", !a.cfg.OpenLast}, segment{&s.startLast, "Last notebook", a.cfg.OpenLast})},
+		{"Notebook size", "", size(&s.cards, a.cfg.CardSize+1)},
 		{"Sort by", "", pick(segment{&s.recent, "Recent", !a.homeUI.byName}, segment{&s.byName, "A–Z", a.homeUI.byName})},
+		{"File type labels", "PDF and Xournal++, on the notebooks.", on(&s.labels, "File type labels")},
+	}}
+	data := group{iconGlyph(iconsSave), "Your data", []setting{
+		{"Back up notebooks", s.library + "Saves them all in one .zip file.", button(&s.backup, gExport, backup)},
+		{"Recent list", "In a notebook's menu. The notebooks stay.", recents},
 	}}
 	writing := group{gPen, "Writing", []setting{
 		{"Pressure sensitivity", "How much pressing harder thickens the ink.", slider(&a.sensF, sensLabel(a.cv.Ink.Sensitivity))},
@@ -275,6 +395,9 @@ func (a *App) settingsView(gtx C) D {
 		{"Tapered ends", "Strokes start and finish thin.", on(&a.taperB, "Tapered ends")},
 		{"Draw and hold for shapes", "Hold the pen still and a rough shape becomes a clean one.", on(&a.snapB, "Draw and hold for shapes")},
 		{"Straight highlights", "The highlighter follows the line of words.", on(&a.hlSnapB, "Straight highlights")},
+		{"Hand-drawn shapes", "New shapes look sketched.", on(&a.sketchB, "Hand-drawn shapes")},
+		{"Eraser removes", "", pick(segment{&s.eraseWhole, "Whole strokes", a.cv.EraserMode == canvas.EraseStroke}, segment{&s.erasePrecise, "Only what it touches", a.cv.EraserMode == canvas.ErasePartial})},
+		{"Keep buttons in view", "Undo, pages and the rest don't hide in the corners.", on(&s.keepButtons, "Keep buttons in view")},
 	}}
 	notify := group{iconGlyph(icons.SocialNotifications), "Notifications", []setting{
 		{"Badges and levels", "A card when you earn one. Focus mode always hides them.", on(&s.badges, "Badges and levels")},
@@ -306,13 +429,26 @@ func (a *App) settingsView(gtx C) D {
 	all := func(gtx C) D {
 		w, gap := gtx.Constraints.Max.X, gtx.Dp(24)
 		if w < gtx.Dp(860) {
-			return column(appearance, notebooks, writing, notify, you, about)(gtx)
+			return column(appearance, home, notebooks, writing, notify, data, you, about)(gtx)
 		}
 		gtx.Constraints.Min.X, gtx.Constraints.Max.X = 0, (w-gap)/2
-		left := column(appearance, notebooks, notify, you)(gtx)
+		left := column(appearance, home, notebooks, you)(gtx)
 		defer offset(gtx, (w+gap)/2, 0).Pop()
-		right := column(writing, about)(gtx)
+		right := column(writing, notify, data, about)(gtx)
 		return D{Size: image.Pt(w, max(left.Size.Y, right.Size.Y))}
+	}
+	if s.over && !a.home { // the title stays, with the ✕
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				gtx.Constraints.Min.Y = 0
+				return layout.Inset{Left: pagePad(gtx), Right: 16}.Layout(gtx, func(gtx C) D {
+					return a.pageTitle(gtx, "Settings", "Changes are saved as you make them", func(gtx C) D {
+						return a.iconBtn(gtx, &s.close, gClose, false, "Close  Esc")
+					})
+				})
+			}),
+			layout.Flexed(1, func(gtx C) D { return a.pageList(gtx, &s.list, []layout.Widget{all}) }),
+		)
 	}
 	return a.pageList(gtx, &s.list, []layout.Widget{
 		func(gtx C) D { return a.pageTitle(gtx, "Settings", "Changes are saved as you make them", nil) },

@@ -7,18 +7,23 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"gioui.org/f32"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"dot/internal/account"
 	"dot/internal/document"
+	"dot/internal/marks"
 	"dot/internal/settings"
 	"dot/internal/stats"
 	"dot/internal/trash"
@@ -37,6 +42,10 @@ type noteInfo struct {
 	click      widget.Clickable
 
 	renameBtn, deleteBtn widget.Clickable
+	pinBtn, tagBtn       widget.Clickable
+	area                 bool                            // a tag: presses anywhere on its card
+	tagBtns              [marks.MaxTags]widget.Clickable // its tags
+	asked                bool                            // its preview is being made
 }
 
 type homeState struct {
@@ -90,6 +99,12 @@ type homeState struct {
 	gallery                                     bool // the Templates page is showing
 	sideList                                    widget.List
 	byName                                      bool
+	tagBtns                                     map[string]*widget.Clickable // the tags above the notebooks
+	tagEdit                                     tagEdit
+	sel                                         homeSel
+	noteMenu                                    noteMenu  // a notebook's right-click menu
+	pressAt                                     f32.Point // where the window was last pressed (and its tag)
+	pinned                                      int       // how many of the notebooks showing come first
 }
 
 // goHome shows the Home page (saving the open note first).
@@ -134,6 +149,7 @@ func (a *App) scanNotes() {
 			path string
 			mod  time.Time
 		}
+		marks.Load() // another window may have pinned or tagged something
 		var files []found
 		// Every notebook and PDF under the notebook folder (a few levels
 		// down), for search and for counting what each folder holds.
@@ -194,10 +210,12 @@ func (a *App) scanNotes() {
 						name: strings.TrimSuffix(filepath.Base(f.path), filepath.Ext(f.path))}
 					h.cache[f.path] = n
 				}
+				n.asked = false // whoever was making it has stopped
 				all = append(all, n)
 				if filepath.Dir(f.path) == open {
 					notes = append(notes, n)
 					if !n.loaded {
+						n.asked = true
 						todo = append(todo, n)
 					}
 				}
@@ -262,6 +280,8 @@ func (a *App) homeClicks(gtx C) {
 		a.openSettings()
 	}
 	a.folderClicks(gtx)
+	a.noteMenuClicks(gtx)
+	a.tagClicks(gtx)
 	if h.statsBtn.Clicked(gtx) || h.chipNews.Clicked(gtx) || h.chipToday.Clicked(gtx) || h.chipStreak.Clicked(gtx) || h.chipBadges.Clicked(gtx) {
 		a.openStats()
 	}
@@ -356,11 +376,19 @@ func (a *App) homeClicks(gtx C) {
 			h.renameEd.SetCaret(0, len([]rune(n.name))) // select all: just type
 		}
 		if n.deleteBtn.Clicked(gtx) {
+			if a.cfg.NoTrashAsk {
+				a.trashNote(n)
+				continue
+			}
 			h.confirmDelete = n
 		}
 	}
 	for _, n := range h.all {
-		if n.click.Clicked(gtx) {
+		if c, ok := n.click.Update(gtx); ok {
+			if runtime.GOOS == "darwin" && c.Modifiers.Contain(key.ModCtrl) { // a right click there
+				a.openNoteMenu(n)
+				continue
+			}
 			if h.renaming != nil {
 				h.renaming = nil // clicking elsewhere cancels a rename
 				continue
@@ -417,6 +445,7 @@ func (a *App) renameNote(n *noteInfo, name string) {
 		os.Rename(n.path+".bg.pdf", dst+".bg.pdf")
 	}
 	old := n.path
+	a.marked(marks.Rename(old, dst))
 	delete(a.homeUI.cache, old)
 	n.path, n.name = dst, name
 	a.homeUI.cache[dst] = n
@@ -449,6 +478,7 @@ func (a *App) trashNote(n *noteInfo) {
 			break
 		}
 	}
+	h.all = slices.DeleteFunc(slices.Clone(h.all), func(m *noteInfo) bool { return m == n })
 	if a.path == n.path { // it was open: don't let autosave bring it back
 		a.setDocument(newFromDefaults(a.cfg), "")
 	}
@@ -584,6 +614,7 @@ func (a *App) dropHome() {
 	h.gen.Add(1) // previews still loading are dropped too
 	h.notes, h.all, h.folders, h.cache, h.sig = nil, nil, nil, nil, 0
 	h.renaming, h.confirmDelete, h.avatarMenu = nil, nil, false
+	h.tagBtns, h.tagEdit, h.noteMenu = nil, tagEdit{}, noteMenu{}
 	thumbs.Lock()
 	thumbs.m = map[string]*thumbSlot{}
 	thumbs.Unlock()

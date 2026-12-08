@@ -81,6 +81,18 @@ func (a *App) tryShortcut(id action, b binding) {
 	a.setShortcut(id, b)
 }
 
+// anotherOwner asks about the next action that has the key, if any: one on
+// Home and one in a notebook can both have it.
+func (a *App) anotherOwner() bool {
+	s := &a.keysUI
+	other, ok := keyOwner(s.pending, s.conflictFor)
+	if ok {
+		s.conflictWith = other
+		settings.Save(a.collectSettings())
+	}
+	return ok
+}
+
 // recordKey takes the key pressed while recording.
 func (a *App) recordKey(e key.Event) {
 	s := &a.keysUI
@@ -144,13 +156,23 @@ func (a *App) shortcutClicks(gtx C) {
 	}
 	if s.swap.Clicked(gtx) && s.conflictFor != "" {
 		old := keyOf(s.conflictFor)
+		setKey(s.conflictFor, binding{})
+		if _, ok := keyOwner(old, s.conflictWith); ok { // used where that one works
+			old = binding{}
+		}
 		setKey(s.conflictWith, old)
+		if a.anotherOwner() {
+			return
+		}
 		a.setShortcut(s.conflictFor, s.pending)
 		a.notify(fmt.Sprintf("Swapped · %s %s · %s %s", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith), old.label()))
 		s.conflictFor = ""
 	}
 	if s.take.Clicked(gtx) && s.conflictFor != "" {
 		setKey(s.conflictWith, binding{})
+		if a.anotherOwner() {
+			return
+		}
 		a.setShortcut(s.conflictFor, s.pending)
 		a.notify(fmt.Sprintf("%s · %s  (%s has no shortcut now)", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith)))
 		s.conflictFor = ""

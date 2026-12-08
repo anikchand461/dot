@@ -5,6 +5,7 @@ import (
 	"image"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"golang.org/x/exp/shiny/materialdesign/icons"
+
+	"dot/internal/marks"
 )
 
 // Home's notebooks and PDFs, as cards, and the folders they're in (in the
@@ -67,46 +70,88 @@ func (a *App) folderClicks(gtx C) {
 // wide enough for them.
 func (a *App) homeBrowse(gtx C, shown []*noteInfo, query string, rail bool) D {
 	if !rail || len(a.homeUI.folders) == 0 {
-		return a.homeFiles(gtx, shown, query)
+		return a.homeFiles(gtx, shown, query, 0)
 	}
+	above := 0
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Bottom: 16}.Layout(gtx, func(gtx C) D { return a.homeFolders(gtx) })
+			d := layout.Inset{Bottom: 16}.Layout(gtx, func(gtx C) D { return a.homeFolders(gtx) })
+			above = d.Size.Y
+			return d
 		}),
-		layout.Rigid(func(gtx C) D { return a.homeFiles(gtx, shown, query) }),
+		layout.Rigid(func(gtx C) D { return a.homeFiles(gtx, shown, query, above) }),
 	)
 }
 
 // homeFiles is the notebooks and PDFs as tiles: under Today,
-// Previous 7 days and Earlier, or in one run when sorted by name.
-func (a *App) homeFiles(gtx C, shown []*noteInfo, query string) D {
+// Previous 7 days and Earlier (after the pinned ones), or in one run when sorted by name.
+func (a *App) homeFiles(gtx C, shown []*noteInfo, query string, above int) D {
 	if len(shown) == 0 {
+		a.homeUI.sel.grid = nil
 		return a.homeEmpty(gtx, query)
 	}
-	minW, gap := gtx.Dp(140), gtx.Dp(18)
+	small, big := unit.Dp(140), unit.Dp(180)
+	switch a.cfg.CardSize {
+	case -1:
+		small, big = 128, 142
+	case 1:
+		small, big = 200, 250
+	}
+	minW, gap := gtx.Dp(small), gtx.Dp(18)
 	avail := gtx.Constraints.Max.X
 	cols := max(1, (avail+gap)/(minW+gap))
-	w := min((avail-(cols-1)*gap)/cols, gtx.Dp(180))
+	w := min((avail-(cols-1)*gap)/cols, gtx.Dp(big))
 	now := time.Now()
+	sel := &a.homeUI.sel
+	sel.grid = sel.grid[:0]
+	at := above // how far down the next row is
+	title := func(s string) layout.FlexChild {
+		return layout.Rigid(func(gtx C) D {
+			d := a.groupTitle(gtx, s)
+			at += d.Size.Y
+			return d
+		})
+	}
 	var rows []layout.FlexChild
 	for i := 0; i < len(shown); {
 		end := len(shown)
-		if !a.homeUI.byName {
+		if pinned := a.homeUI.pinned; i < pinned {
+			end = min(pinned, len(shown))
+			rows = append(rows, title("Pinned"))
+		} else if a.homeUI.byName {
+			if pinned > 0 {
+				rows = append(rows, title("Notebooks"))
+			}
+		} else {
 			when := noteGroup(shown[i].mod, now)
 			for end = i + 1; end < len(shown) && noteGroup(shown[end].mod, now) == when; {
 				end++
 			}
-			rows = append(rows, layout.Rigid(func(gtx C) D { return a.groupTitle(gtx, when) }))
+			rows = append(rows, title(when))
 		}
 		for ; i < end; i += cols {
 			row := shown[i:min(i+cols, end)]
+			var paths []string
+			for _, n := range row {
+				paths = append(paths, n.path)
+			}
+			sel.grid = append(sel.grid, paths)
+			tagged := slices.ContainsFunc(row, func(n *noteInfo) bool { return len(marks.Of(n.path).Tags) > 0 })
 			rows = append(rows, layout.Rigid(func(gtx C) D {
 				for k, n := range row {
 					t := offset(gtx, k*(w+gap), 0)
 					a.noteCard(gtx, n, w)
 					t.Pop()
 				}
-				return D{Size: image.Pt(avail, thumbHeight(w)+gtx.Dp(50)+gtx.Dp(14))}
+				y := thumbHeight(w) + gtx.Dp(50) + gtx.Dp(14)
+				if tagged {
+					y += tagLineH(gtx)
+				}
+				if slices.Contains(paths, sel.path) {
+					sel.top, sel.bottom = at-gtx.Dp(34), at+y
+				}
+				at += y
+				return D{Size: image.Pt(avail, y)}
 			}))
 		}
 		i = end
