@@ -165,6 +165,7 @@ var paletteSettings = []paletteSetting{
 	{"Writing", "Straight highlights", "", "highlighter snap"},
 	{"Writing", "Hand-drawn shapes", "", "sketch rough"},
 	{"Writing", "Eraser removes", "", "eraser whole strokes partial"},
+	{"Writing", "Pen pointer", "", "cursor dot crosshair system mouse"},
 	{"Writing", "Keep buttons in view", "", "hide corners always show"},
 	{"Notifications", "Badges and levels", "", "achievements pop-ups popups"},
 	{"Notifications", "Focus mode reminder", "", "hint"},

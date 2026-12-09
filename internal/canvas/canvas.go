@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -164,6 +164,13 @@ type Canvas struct {
 	SnapShapes bool
 	// SpacePan is set while the space bar is held: drag pans.
 	SpacePan bool
+	// PenCrosshair shows the system's crosshair (+) for the pen and
+	// highlighter instead of the pen dot.
+	PenCrosshair bool
+
+	// SetPointerImage, when set, makes the system's crosshair cursor an
+	// image (app.SetCrosshairImage), reporting false where it can't.
+	SetPointerImage func(img *image.NRGBA, scale float32) bool
 
 	// Wake schedules a frame from another goroutine (window.Invalidate).
 	Wake func()
@@ -772,6 +779,7 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 		circle(&path, c.hover, c.EraserRadius*c.scale)
 		paint.FillShape(gtx.Ops, Accent, clip.Stroke{Path: path.End(), Width: 1.5}.Op())
 	}
+	c.syncPointer(gtx)
 	c.drawPenDot(gtx)
 
 	// Register for input over the whole canvas.
@@ -807,8 +815,8 @@ func (c *Canvas) cursor() pointer.Cursor {
 	case c.Tool == Eraser: // drawn by the canvas
 		return pointer.CursorNone
 	case c.Tool == Pen, c.Tool == Highlighter:
-		if nativePenCursor {
-			return pointer.CursorCrosshair
+		if c.PenCrosshair || c.systemDrawsDot() {
+			return pointer.CursorCrosshair // plain, or the pen dot drawn by the system
 		}
 		return pointer.CursorNone // the pen dot, drawn by the canvas
 	case c.Tool == Text:
@@ -864,36 +872,94 @@ func (c *Canvas) cursor() pointer.Cursor {
 	return pointer.CursorCrosshair
 }
 
-// penDot is the pen and highlighter pointer: a dot in the ink's colour,
-// as wide as the ink on screen within limits, ringed so it shows on any
-// paper. r is 0 for the other tools.
+// penDot is the pen and highlighter pointer: a small dot in the ink's
+// colour, ringed so it shows on any paper. It doesn't grow with the pen
+// (unlike the eraser's circle), so the ink trailing it by a frame stays
+// hidden under it. r is 0 for the other tools and with PenCrosshair.
 type penDot struct {
 	r         float32 // px
 	col, ring color.NRGBA
 }
 
 func (c *Canvas) penDot(gtx layout.Context) penDot {
-	if c.Tool != Pen && c.Tool != Highlighter {
+	if c.PenCrosshair || c.Tool != Pen && c.Tool != Highlighter {
 		return penDot{}
 	}
-	col, w := c.PenColor, c.PenWidth
+	col := c.PenColor
 	if c.Tool == Highlighter {
-		col, w = c.HighlighterColor, c.HighlighterWidth
+		col = c.HighlighterColor
 	}
-	r := max(float32(gtx.Dp(1.5)), min(float32(gtx.Dp(9)), w*c.scale/2))
+	col.A = 0xff // a see-through highlighter dot would be hard to find
 	ring := color.NRGBA{0xff, 0xff, 0xff, 0xd0}
 	if lum := 0.299*float32(col.R) + 0.587*float32(col.G) + 0.114*float32(col.B); lum > 150 {
 		ring = color.NRGBA{0x17, 0x18, 0x1c, 0xc0}
 	}
-	return penDot{r, col, ring}
+	return penDot{float32(gtx.Dp(1.5)), col, ring}
 }
 
-// nativePenCursor: on macOS and Windows the pen and highlighter use the
-// system's own crosshair (+), which follows the pen with no lag. Elsewhere
-// the canvas draws the pen dot.
-const nativePenCursor = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+// image draws d in physical pixels, centred, for the system cursor.
+func (d penDot) image() *image.NRGBA {
+	n := int(math.Ceil(float64(d.r)+1.5))*2 + 1
+	img := image.NewNRGBA(image.Rect(0, 0, n, n))
+	mid := float32(n) / 2
+	cov := func(r, dist float32) float32 { return max(0, min(1, r-dist+0.5)) }
+	for y := range n {
+		for x := range n {
+			dist := float32(math.Hypot(float64(float32(x)+0.5-mid), float64(float32(y)+0.5-mid)))
+			fill := cov(d.r, dist)
+			af := fill * float32(d.col.A) / 255
+			ar := (cov(d.r+1, dist) - fill) * float32(d.ring.A) / 255
+			a := af + ar
+			if a <= 0 {
+				continue
+			}
+			mix := func(f, r uint8) uint8 { return uint8((float32(f)*af + float32(r)*ar) / a) }
+			img.SetNRGBA(x, y, color.NRGBA{mix(d.col.R, d.ring.R), mix(d.col.G, d.ring.G), mix(d.col.B, d.ring.B), uint8(min(255, a*255+0.5))})
+		}
+	}
+	return img
+}
 
-// drawPenDot draws the pen dot where the system crosshair isn't used.
+// systemDot is the dot last handed to the system as its crosshair. It is
+// shared because a split view's two canvases share one pointer.
+var systemDot struct {
+	sync.Mutex
+	dot      penDot
+	sent, ok bool // ok: the system draws it (macOS, Windows)
+}
+
+// syncPointer gives the pen dot to the system, which draws it with no
+// lag; it only changes with the ink's colour, so this is nearly always a
+// comparison. Only the canvas under the pointer does it, as split view's
+// sides may hold different pens. Other tools get the plain crosshair back.
+func (c *Canvas) syncPointer(gtx layout.Context) {
+	if c.SetPointerImage == nil || !c.hovering {
+		return
+	}
+	d := c.penDot(gtx)
+	systemDot.Lock()
+	defer systemDot.Unlock()
+	if systemDot.sent && systemDot.dot == d {
+		return
+	}
+	var img *image.NRGBA
+	if d.r > 0 {
+		img = d.image()
+	}
+	systemDot.dot, systemDot.sent, systemDot.ok = d, true, c.SetPointerImage(img, gtx.Metric.PxPerDp)
+}
+
+// systemDrawsDot reports whether the pen dot is the system's crosshair.
+func (c *Canvas) systemDrawsDot() bool {
+	if c.SetPointerImage == nil {
+		return false
+	}
+	systemDot.Lock()
+	defer systemDot.Unlock()
+	return systemDot.ok
+}
+
+// drawPenDot draws the pen dot where the system can't (Linux).
 func (c *Canvas) drawPenDot(gtx layout.Context) {
 	if !c.hovering || c.cursor() != pointer.CursorNone || c.Tool != Pen && c.Tool != Highlighter {
 		return

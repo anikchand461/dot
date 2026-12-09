@@ -7,6 +7,7 @@
 #include "_cgo_export.h"
 
 __attribute__ ((visibility ("hidden"))) CALayer *gio_layerFactory(BOOL presentWithTrans);
+static void gio_reapplyCursor(BOOL force); // dot patch
 
 @interface GioAppDelegate : NSObject<NSApplicationDelegate>
 @end
@@ -56,6 +57,10 @@ __attribute__ ((visibility ("hidden"))) CALayer *gio_layerFactory(BOOL presentWi
 	if ([window firstResponder] == view) {
 		gio_onFocus(view.handle, 1);
 	}
+	// dot patch: now, and again once AppKit has finished bringing the
+	// app to the front (it puts the arrow back as it does).
+	gio_reapplyCursor(YES);
+	dispatch_async(dispatch_get_main_queue(), ^{ gio_reapplyCursor(YES); });
 }
 - (void)windowDidResignKey:(NSNotification *)notification {
 	NSWindow *window = (NSWindow *)[notification object];
@@ -123,7 +128,19 @@ static void handleMouse(GioView *view, NSEvent *event, int typ, CGFloat dx, CGFl
 		[self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
 			options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
 			owner:self userInfo:nil]];
+		// cursorUpdate: isn't sent for an always-active area.
+		[self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+			options:NSTrackingCursorUpdate | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+			owner:self userInfo:nil]];
 	}
+}
+// dot patch: macOS puts the arrow back when the app comes to the front
+// again or the pointer comes in from another window; show Gio's cursor.
+- (void)cursorUpdate:(NSEvent *)event {
+	gio_reapplyCursor(YES);
+}
+- (void)mouseEntered:(NSEvent *)event {
+	gio_reapplyCursor(YES);
 }
 // dot patch
 - (void)mouseExited:(NSEvent *)event {
@@ -150,6 +167,15 @@ static void handleMouse(GioView *view, NSEvent *event, int typ, CGFloat dx, CGFl
 	handleMouse(self, event, MOUSE_UP, 0, 0);
 }
 - (void)mouseMoved:(NSEvent *)event {
+	// dot patch: whatever reset it, the next move fixes it. macOS can show
+	// the arrow while still reporting our cursor as current, so the cursor
+	// is set outright, but at most four times a second.
+	static NSTimeInterval lastSet;
+	BOOL force = event.timestamp - lastSet > 0.25;
+	if (force) {
+		lastSet = event.timestamp;
+	}
+	gio_reapplyCursor(force);
 	handleMouse(self, event, MOUSE_MOVE, 0, 0);
 }
 - (void)mouseDragged:(NSEvent *)event {
@@ -298,6 +324,7 @@ void gio_setDisplayLinkDisplay(CFTypeRef dl, uint64_t did) {
 // gio_cursorID is the cursor Gio set last; both are main-thread only.
 static NSCursor *gio_crosshair;
 static NSUInteger gio_cursorID;
+static NSCursor *gio_shown; // dot patch: what gio_setCursor set, for gio_reapplyCursor
 
 void gio_setCrosshairImage(const uint8_t *rgba, int w, int h, CGFloat scale) {
 	NSData *data = rgba != NULL ? [NSData dataWithBytes:rgba length:(NSUInteger)w*h*4] : nil;
@@ -318,6 +345,7 @@ void gio_setCrosshairImage(const uint8_t *rgba, int w, int h, CGFloat scale) {
 			}
 			if (gio_cursorID == 5) {
 				[(gio_crosshair != nil ? gio_crosshair : NSCursor.crosshairCursor) set];
+				gio_shown = NSCursor.currentCursor;
 			}
 		}
 	});
@@ -347,6 +375,16 @@ static void trySetPrivateCursor(SEL cursorName, NSCursor* fallback) {
 		}
 	}
 	[fallback set];
+}
+
+// dot patch: set the cursor Gio set last again (see cursorUpdate:). A
+// hidden one stays hidden: hide and unhide must pair up.
+// Unless forced, it's cheap enough for every mouse move: nothing is done
+// while it's showing.
+static void gio_reapplyCursor(BOOL force) {
+	if (gio_cursorID != 1 && gio_shown != nil && (force || NSCursor.currentCursor != gio_shown)) {
+		[gio_shown set];
+	}
 }
 
 void gio_setCursor(NSUInteger curID) {
@@ -435,6 +473,7 @@ void gio_setCursor(NSUInteger curID) {
 				[NSCursor.arrowCursor set];
 				break;
 		}
+		gio_shown = NSCursor.currentCursor; // dot patch
 	}
 }
 

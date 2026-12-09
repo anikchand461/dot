@@ -72,6 +72,9 @@ type Settings struct {
 	OpenLast bool `json:",omitempty"`
 	// NoTrashAsk moves notebooks to the Trash without asking.
 	NoTrashAsk bool `json:",omitempty"`
+	// PenCrosshair: the pen and highlighter show the system's crosshair
+	// (+), not a dot.
+	PenCrosshair bool `json:",omitempty"`
 	// KeepButtons keeps the buttons in a notebook's corners in view.
 	KeepButtons bool `json:",omitempty"`
 	// TourDone is set once the first-run tour is finished or skipped.

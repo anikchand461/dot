@@ -659,6 +659,7 @@ func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input
 	a.opts, a.id = opts, windowSeq.Add(1)
 	in.SetWake(w.Invalidate) // trackpad gestures arrive outside Gio's event loop
 	a.cv.Wake = w.Invalidate // PDF pages finish rendering in the background
+	a.cv.SetPointerImage = app.SetCrosshairImage
 	a.cv.OnScrollPastEnd, a.cv.OnAddPage = a.addPageAtEnd, a.addPageAtEnd
 	a.cv.OnOpenLink = a.openWebLink
 	return a
@@ -672,7 +673,7 @@ func (a *App) applySettings() {
 		cv.PenStyle = ink.Fountain
 	}
 	cv.Ink = ink.Config{Sensitivity: s.Sensitivity, Smoothing: s.Smoothing, Taper: s.Taper}
-	cv.SnapShapes = s.SnapShapes
+	cv.SnapShapes, cv.PenCrosshair = s.SnapShapes, s.PenCrosshair
 	cv.HighlighterColor, cv.HighlighterWidth = nrgba(s.HighlighterColor), s.HighlighterWidth
 	cv.HighlightSnap = s.HighlightSnap
 	cv.EraserRadius, cv.EraserMode = s.EraserRadius, canvas.EraserMode(s.EraserMode)
@@ -701,7 +702,7 @@ func (a *App) collectSettings() settings.Settings {
 	s.PenColor, s.PenWidth, s.PenStyle = arr(cv.PenColor), cv.PenWidth, int(cv.PenStyle)
 	s.Sensitivity, s.Smoothing, s.Taper, s.SnapShapes = cv.Ink.Sensitivity, cv.Ink.Smoothing, cv.Ink.Taper, cv.SnapShapes
 	s.HighlighterColor, s.HighlighterWidth = arr(cv.HighlighterColor), cv.HighlighterWidth
-	s.HighlightSnap = cv.HighlightSnap
+	s.HighlightSnap, s.PenCrosshair = cv.HighlightSnap, cv.PenCrosshair
 	s.EraserRadius, s.EraserMode = cv.EraserRadius, int(cv.EraserMode)
 	s.ShapeKind, s.TextSize, s.ShowPages = int(cv.ShapeKind), cv.TextSize, a.showPages
 	s.TextFont, s.TextBold, s.TextItalic = cv.TextFont, cv.TextBold, cv.TextItalic

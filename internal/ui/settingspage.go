@@ -46,6 +46,7 @@ type settingsState struct {
 	sizes, cards                            [3]widget.Clickable
 	startHome, startLast                    widget.Clickable
 	eraseWhole, erasePrecise                widget.Clickable
+	penDot, penCross                        widget.Clickable
 	art, labels, askTrash, keepButtons      widget.Bool
 	backup, clearRecent                     widget.Clickable
 	backing                                 bool      // a backup is being made
@@ -164,6 +165,14 @@ func (a *App) settingsClicks(gtx C) {
 	}
 	if s.erasePrecise.Clicked(gtx) {
 		a.cv.EraserMode = canvas.ErasePartial
+	}
+	if s.penDot.Clicked(gtx) {
+		a.cv.PenCrosshair = false
+		keep()
+	}
+	if s.penCross.Clicked(gtx) {
+		a.cv.PenCrosshair = true
+		keep()
 	}
 	if s.keepButtons.Update(gtx) {
 		a.cfg.KeepButtons = s.keepButtons.Value
@@ -407,6 +416,7 @@ func (a *App) settingsView(gtx C) D {
 		{"Straight highlights", "The highlighter follows the line of words.", on(&a.hlSnapB, "Straight highlights")},
 		{"Hand-drawn shapes", "New shapes look sketched.", on(&a.sketchB, "Hand-drawn shapes")},
 		{"Eraser removes", "", pick(segment{&s.eraseWhole, "Whole strokes", a.cv.EraserMode == canvas.EraseStroke}, segment{&s.erasePrecise, "Only what it touches", a.cv.EraserMode == canvas.ErasePartial})},
+		{"Pen pointer", "What the pen and highlighter show.", pick(segment{&s.penDot, "Dot", !a.cv.PenCrosshair}, segment{&s.penCross, "System cursor", a.cv.PenCrosshair})},
 		{"Keep buttons in view", "Undo, pages and the rest don't hide in the corners.", on(&s.keepButtons, "Keep buttons in view")},
 	}}
 	notify := group{iconGlyph(icons.SocialNotifications), "Notifications", []setting{

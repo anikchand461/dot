@@ -9,9 +9,16 @@ Changes, all marked "dot patch":
   for the crosshair image below.
 - app/dot_cursor*.go, app/os_macos.m, app/os_windows.go:
   app.SetCrosshairImage lets pointer.CursorCrosshair be an image drawn by
-  the system (macOS and Windows; elsewhere it reports false). dot no
-  longer uses it (the pen shows the plain system crosshair), so it can be
-  dropped on the next Gio upgrade.
+  the system (macOS and Windows; elsewhere it reports false). dot uses it
+  for the pen dot (a small fixed dot, so the ink trailing it stays hidden),
+  which then follows the pen with no lag.
+- app/os_macos.m (gio_reapplyCursor): macOS puts the arrow back when the
+  app comes to the front again or the pointer comes in from another
+  window, and Gio never set its cursor again (re-setting the same cursor
+  is skipped). The view remembers the NSCursor it set and sets it again
+  on cursorUpdate:, mouseEntered: and windowDidBecomeKey:, and on mouse
+  moves (when it isn't current, and outright at most 4 times a second, as
+  macOS can show the arrow while reporting ours as current).
 - gpu/gpu.go (boundsForTransformedRect): a rectangle under a transform
   that only scales it (no rotation, shear or mirroring) stays a
   rectangle. Upstream, every rectangle clip and every paint under a zoom
