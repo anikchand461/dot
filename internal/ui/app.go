@@ -446,6 +446,7 @@ type App struct {
 	zoomBtn                                widget.Clickable
 	linkUI                                 linkState
 	findUI                                 findState
+	paletteUI                              paletteState // search everything (⌘P)
 	keysUI                                 keysState
 	selLink                                widget.Clickable
 	favBtns, favDel                        [maxFavs]widget.Clickable
@@ -1454,6 +1455,7 @@ func (a *App) layout(gtx C) {
 			a.tour(gtx)
 		}
 		a.shortcutsSheet(gtx)
+		a.palette(gtx)
 		return
 	}
 	if a.loading != "" {
@@ -1489,6 +1491,7 @@ func (a *App) layout(gtx C) {
 	}
 	a.exportDialog(gtx)
 	a.linkDialog(gtx)
+	a.palette(gtx)
 }
 
 func (a *App) trackPointer(gtx C) {
@@ -1553,7 +1556,7 @@ func (a *App) typing(gtx C) bool {
 		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.homeUI.tagEdit.ed) || gtx.Source.Focused(&a.exportUI.from) ||
 		gtx.Source.Focused(&a.exportUI.to) || gtx.Source.Focused(&a.linkUI.field) ||
 		gtx.Source.Focused(&a.exportUI.header) ||
-		a.findUI.on && gtx.Source.Focused(&a.findUI.field)
+		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || a.searchingShortcuts(gtx)
 }
 
 func (a *App) handleKeys(gtx C) {
@@ -1583,6 +1586,9 @@ func (a *App) handleKeys(gtx C) {
 	)
 	for n := '1'; n <= '8'; n++ {
 		filters = append(filters, key.Filter{Name: key.Name(string(n))})
+	}
+	if a.paletteUI.on { // ↑ ↓ pick a result while its box has the keyboard
+		filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
 	}
 	// Key events go to whoever asks first, and this runs before the text
 	// fields lay out: leave editing keys to a focused field.
@@ -1630,6 +1636,11 @@ func (a *App) handleKeys(gtx C) {
 		cmd := e.Modifiers.Contain(sc)
 		shift := e.Modifiers.Contain(key.ModShift)
 		act, _ := actionFor(binding{e.Modifiers & keyMods, e.Name}, a.home)
+		// The search palette is modal: it takes every key.
+		if a.paletteUI.on {
+			a.paletteKey(gtx, e, act)
+			continue
+		}
 		// The export dialog is modal: Return exports, Esc closes.
 		if a.exportUI.on && !a.home {
 			switch e.Name {
@@ -1642,7 +1653,11 @@ func (a *App) handleKeys(gtx C) {
 		}
 		// The shortcuts sheet: Esc closes it (on Home too).
 		if a.showHelp && e.Name == key.NameEscape {
-			a.closeShortcuts()
+			if s := &a.keysUI.search; s.Text() != "" && a.keysUI.recording == "" {
+				s.SetText("") // first Esc clears the search
+			} else {
+				a.closeShortcuts()
+			}
 			continue
 		}
 		// Settings over the notebook: the notebook's keys wait.
@@ -1650,7 +1665,7 @@ func (a *App) handleKeys(gtx C) {
 			switch {
 			case e.Name == key.NameEscape, act == actSettings:
 				a.settingsUI.over = false
-			case act == actTheme, act == actHelp, act == actSave:
+			case act == actTheme, act == actHelp, act == actSave, act == actPalette:
 				a.runAction(gtx, act)
 			}
 			continue
@@ -1689,6 +1704,8 @@ func (a *App) handleKeys(gtx C) {
 			case a.homeApp(act), a.homeKey(e):
 			case e.Name == key.NameEscape && a.home && a.homePage() == "notebooks" && a.showAccountIntro():
 				a.doneAccountIntro()
+			case e.Name == key.NameEscape && a.homePage() == "notebooks" && a.showSearchIntro():
+				a.doneSearchIntro()
 			case e.Name == key.NameEscape && a.homeUI.noteMenu.path != "":
 				a.homeUI.noteMenu.path = ""
 			case e.Name == key.NameEscape && a.homeUI.tagEdit.path != "":
@@ -1789,6 +1806,8 @@ func (a *App) runAction(gtx C, act action) {
 		return
 	}
 	switch act {
+	case actPalette:
+		a.openPalette()
 	case actSettings:
 		a.openSettings()
 	case actHome:

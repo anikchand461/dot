@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"runtime"
+	"strings"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -36,12 +37,26 @@ type keysState struct {
 	pending                   binding
 
 	swap, take, cancel, resetAll, close widget.Clickable
+
+	search      widget.Editor // narrows the sheet to what matches
+	focusSearch bool          // focus it on the next frame
 }
 
 type keyRow struct{ edit, reset widget.Clickable }
 
 func (a *App) openShortcuts() {
+	if !a.showHelp { // a fresh sheet: empty search, ready to type in
+		s := &a.keysUI
+		s.search.SingleLine = true
+		s.search.SetText("")
+		s.focusSearch = true
+	}
 	a.showHelp, a.showMenu, a.showStyle = true, false, false
+}
+
+// searchingShortcuts: the sheet's search box has the keyboard.
+func (a *App) searchingShortcuts(gtx C) bool {
+	return a.showHelp && gtx.Source.Focused(&a.keysUI.search)
 }
 
 func (a *App) closeShortcuts() {
@@ -128,6 +143,9 @@ func (a *App) shortcutClicks(gtx C) {
 		}
 	}
 	if !a.showHelp {
+		if gtx.Source.Focused(&s.search) { // closed: let go of the keyboard
+			gtx.Execute(key.FocusCmd{})
+		}
 		if s.recording != "" || s.conflictFor != "" {
 			a.closeShortcuts() // closed by clicking outside
 		}
@@ -190,6 +208,10 @@ func (a *App) shortcutClicks(gtx C) {
 	if s.close.Clicked(gtx) {
 		a.closeShortcuts()
 	}
+	if s.focusSearch {
+		s.focusSearch = false
+		gtx.Execute(key.FocusCmd{Tag: &s.search})
+	}
 }
 
 // sheetRow is one line of the sheet.
@@ -236,6 +258,62 @@ func sheetRows() []sheetRow {
 		rows = append(rows, sheetRow{info: g})
 	}
 	return rows
+}
+
+// sheetText is what a row can be found by: its name, its key, its
+// section, and other words for it.
+func sheetText(r sheetRow, section string) string {
+	var t string
+	switch {
+	case r.id != "":
+		t = actionLabel(r.id) + " " + keyOf(r.id).label() + " " + paletteWords[r.id]
+	case r.fixed != nil:
+		t = r.fixed.label
+		for _, b := range r.fixed.keys {
+			t += " " + b.label()
+		}
+	default:
+		t = r.info[0] + " " + r.info[1]
+	}
+	return strings.ToLower(t + " " + section)
+}
+
+// filterSheet keeps the rows that have every word of q, under their
+// headings; headings with nothing left go.
+func filterSheet(rows []sheetRow, q string) []sheetRow {
+	words := strings.Fields(strings.ToLower(q))
+	if len(words) == 0 {
+		return rows
+	}
+	var out []sheetRow
+	head := -1 // the heading of the rows being looked at, in rows
+	shown := false
+	for i, r := range rows {
+		if r.head != "" {
+			head, shown = i, false
+			continue
+		}
+		section := ""
+		if head >= 0 {
+			section = rows[head].head
+		}
+		text := sheetText(r, section)
+		match := true
+		for _, w := range words {
+			if !strings.Contains(text, w) {
+				match = false
+				break
+			}
+		}
+		if !match {
+			continue
+		}
+		if !shown && head >= 0 {
+			out, shown = append(out, rows[head]), true
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // keyCap draws a key as a small rounded cap.
@@ -297,7 +375,13 @@ func (a *App) shortcutsSheet(gtx C) {
 					// The sections side by side, in as many columns as fit, so
 					// the whole list shows at once (it scrolls only if the
 					// window is too short even so).
-					cols := sheetColumns(sheetRows(), max(1, min(3, gtx.Constraints.Max.X/gtx.Dp(380))))
+					rows := filterSheet(sheetRows(), s.search.Text())
+					if len(rows) == 0 {
+						return layout.Inset{Top: 24}.Layout(gtx, func(gtx C) D {
+							return a.text(gtx, "No shortcuts match “"+strings.TrimSpace(s.search.Text())+"”", cMuted, 14)
+						})
+					}
+					cols := sheetColumns(rows, max(1, min(3, gtx.Constraints.Max.X/gtx.Dp(380))))
 					gap := gtx.Dp(28)
 					w := (gtx.Constraints.Max.X - (len(cols)-1)*gap - gtx.Dp(10)) / len(cols)
 					return material.List(a.th, &s.list).Layout(gtx, 1, func(gtx C, _ int) D {
@@ -338,6 +422,9 @@ func (a *App) sheetHeader(gtx C) D {
 						return l.Layout(gtx)
 					}),
 					layout.Rigid(func(gtx C) D {
+						return layout.Inset{Right: 10}.Layout(gtx, a.sheetSearch)
+					}),
+					layout.Rigid(func(gtx C) D {
 						return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &s.resetAll, "Reset all", false) })
 					}),
 					layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &s.close, gClose, false, "Close  Esc") }),
@@ -348,6 +435,35 @@ func (a *App) sheetHeader(gtx C) D {
 			}),
 		)
 	})
+}
+
+// sheetSearch is the search box in the sheet's header.
+func (a *App) sheetSearch(gtx C) D {
+	s := &a.keysUI
+	w := min(gtx.Dp(300), gtx.Constraints.Max.X/3)
+	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
+	m := recordWidget(gtx, func(gtx C) D {
+		return layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 12}.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					sz := gtx.Dp(17)
+					gSearch(gtx, sz, cMuted)
+					return D{Size: image.Pt(sz, sz)}
+				}),
+				layout.Rigid(layout.Spacer{Width: 8}.Layout),
+				layout.Flexed(1, func(gtx C) D {
+					gtx.Constraints.Min.X = gtx.Constraints.Max.X
+					ed := material.Editor(a.th, &s.search, "Search shortcuts")
+					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13.5)
+					return ed.Layout(gtx)
+				}),
+			)
+		})
+	})
+	r := image.Rectangle{Max: image.Pt(w, m.dims.Size.Y)}
+	paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+	m.call.Add(gtx.Ops)
+	return D{Size: r.Max}
 }
 
 func (a *App) sheetRow(gtx C, r sheetRow) D {

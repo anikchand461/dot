@@ -46,7 +46,8 @@ func (a *App) followPointer() {
 func (a *App) homeBusy() bool {
 	h := &a.homeUI
 	return a.homePage() != "notebooks" || a.showHelp || h.noteMenu.path != "" || h.tagEdit.path != "" ||
-		h.confirmDelete != nil || h.renaming != nil || h.avatarMenu || a.showAccountIntro()
+		h.confirmDelete != nil || h.renaming != nil || h.avatarMenu || a.showAccountIntro() ||
+		a.homePage() == "notebooks" && a.showSearchIntro()
 }
 
 // homeApp does what a shortcut (or the menus) is for on Home; false if it
@@ -66,6 +67,8 @@ func (a *App) homeApp(act action) bool {
 		a.openShortcuts()
 	case actSettings:
 		a.openSettings()
+	case actPalette:
+		a.openPalette()
 	default:
 		return a.homeAction(act)
 	}

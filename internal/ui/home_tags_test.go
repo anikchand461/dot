@@ -37,6 +37,7 @@ func TestPinsAndTags(t *testing.T) {
 	defer marks.Load()
 	cfg := settings.Default()
 	cfg.TourDone, cfg.HomeTourDone, cfg.AccountIntroDone = true, true, true
+	cfg.SearchIntroDone = true
 	settings.Save(cfg)
 	th := material.NewTheme()
 	th.Shaper = canvas.Shaper()

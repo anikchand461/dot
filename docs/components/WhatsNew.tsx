@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion, useInView } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Cloud, CloudOff, FileX, Plus, UserRound } from "lucide-react";
+import { AppWindow, Cloud, CloudOff, FileX, Plus, Search as SearchIcon, Settings, Sun, UserRound } from "lucide-react";
 import { Avatar, Logo, Reveal, useGlow } from "./ui";
 
 function Tile({ children, span = 1, minH = 0 }: { children: React.ReactNode; span?: number; minH?: number }) {
@@ -21,6 +21,73 @@ function Head({ tag, title, body }: { tag: string; title: string; body: string }
       <h3 style={{ fontSize: 23, letterSpacing: "-0.02em", margin: "12px 0 6px", lineHeight: 1.15 }}>{title}</h3>
       <p style={{ color: "var(--muted)", margin: 0, fontSize: 15 }}>{body}</p>
     </>
+  );
+}
+
+// ⌘P: two halves slide together into the search bar, then it finds things.
+const SEARCH_ROWS = [
+  { icon: Sun, label: "Light · dark theme", where: "View", key: "⇧⌘D" },
+  { icon: Settings, label: "Theme", where: "Settings · Appearance", key: "" },
+];
+function Search() {
+  const ref = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref);
+  const [round, setRound] = useState(0); // restarts the whole thing
+  const [typed, setTyped] = useState(0);
+  const word = "dark";
+  useEffect(() => {
+    if (!inView) return;
+    setTyped(0);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    for (let i = 1; i <= word.length; i++) timers.push(setTimeout(() => setTyped(i), 700 + i * 140));
+    timers.push(setTimeout(() => setRound((r) => r + 1), 5200));
+    return () => timers.forEach(clearTimeout);
+  }, [inView, round]);
+  const bar = (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", background: "#222329", borderRadius: 14, boxShadow: "0 0 0 1px rgba(255,255,255,.08), 0 18px 50px rgba(0,0,0,.45)" }}>
+      <SearchIcon size={18} color="#9b9aab" />
+      <span style={{ flex: 1, fontSize: 16, color: typed ? "#ececf1" : "#6c6b7b", whiteSpace: "nowrap", overflow: "hidden" }}>
+        {typed ? word.slice(0, typed) : "Search notebooks, pages, settings, actions…"}
+        <span className="caret" />
+      </span>
+      <span className="cap">esc</span>
+    </div>
+  );
+  const halves = [{ clip: "inset(-40px 50% -40px -40px)", from: -90 }, { clip: "inset(-40px -40px -40px 50%)", from: 90 }];
+  return (
+    <Tile span={3} minH={300}>
+      <div className="acc-grid">
+        <div>
+          <Head tag="0.13 · SEARCH" title="Find anything with ⌘P." body="One box for the whole app: any notebook by name, a page like Analytics or the Leaderboard, any setting, or anything a shortcut does. Ctrl+P on Windows and Linux." />
+          <p style={{ color: "var(--faint)", margin: "14px 0 0", fontSize: 14 }}>Try “dark mode”, “autosave” or a notebook&apos;s name. The Keyboard shortcuts page has a search box too.</p>
+        </div>
+        <div ref={ref} style={{ position: "relative", minHeight: 210 }}>
+          <div style={{ position: "relative", height: 54 }}>
+            {halves.map((h, i) => (
+              <motion.div key={`${round}-${i}`} initial={{ x: h.from }} animate={{ x: inView ? 0 : h.from }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                style={{ position: "absolute", inset: 0, clipPath: h.clip }}>{bar}</motion.div>
+            ))}
+          </div>
+          <AnimatePresence>
+            {typed === word.length && (
+              <motion.div key={round} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}
+                style={{ overflow: "hidden", marginTop: 8, borderRadius: 14, background: "#222329", boxShadow: "0 0 0 1px rgba(255,255,255,.08)" }}>
+                <div style={{ padding: 6 }}>
+                  {SEARCH_ROWS.map((r, i) => (
+                    <div key={r.label} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 12px", borderRadius: 9, background: i === 0 ? "rgba(139,92,246,.16)" : "transparent", fontSize: 14.5 }}>
+                      <r.icon size={16} color={i === 0 ? "#ececf1" : "#9b9aab"} />
+                      <span>{r.label.split("dark").flatMap((part, j) => (j ? [<b key={j}>dark</b>, part] : [part]))}</span>
+                      <span style={{ color: "var(--muted)", fontSize: 12 }}>{r.where}</span>
+                      {r.key && <span className="cap" style={{ marginLeft: "auto" }}>{r.key}</span>}
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </Tile>
   );
 }
 
@@ -187,11 +254,12 @@ export default function WhatsNew() {
     <section id="new" className="section">
       <div className="wrap">
         <Reveal>
-          <span className="eyebrow">New in 0.9</span>
+          <span className="eyebrow">What&apos;s new</span>
           <h2 className="h2">Made for long study sessions.</h2>
-          <p className="lead">Separate accounts per window, a focus mode that keeps pop-ups away, syncing that stays out of the way, and memory that comes back when you're done with a PDF.</p>
+          <p className="lead">Search everything with ⌘P, separate accounts per window, a focus mode that keeps pop-ups away, syncing that stays out of the way, and memory that comes back when you&apos;re done with a PDF.</p>
         </Reveal>
         <div className="new-grid" style={{ marginTop: 48 }}>
+          <Search />
           <Accounts />
           <Focus />
           <Sync />
@@ -203,6 +271,10 @@ export default function WhatsNew() {
         .acc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 26px; align-items: center; }
         @media (max-width: 1000px) { .new-grid { grid-template-columns: minmax(0,1fr); } .new-tile { grid-column: span 1 !important; } }
         @media (max-width: 640px) { .acc-grid { grid-template-columns: minmax(0,1fr); } }
+        .cap { font-size: 11.5px; color: #9b9aab; background: #2e2f38; border-radius: 5px; padding: 2px 7px; }
+        .caret { display: inline-block; width: 1.5px; height: 1.05em; margin-left: 1px; vertical-align: -2px; background: #ececf1; animation: blink 1s steps(1) infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+        @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
       `}</style>
     </section>
   );

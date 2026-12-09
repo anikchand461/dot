@@ -52,7 +52,16 @@ type settingsState struct {
 	library                                 string    // "15 files, 120 MB. "
 	resetBy                                 time.Time // until then, a second click resets
 	saved                                   penPrefs  // what's on disk
+
+	// A row the search palette asked for: scrolled to and lit up for a moment.
+	find   string
+	findAt time.Time
+	findY  int  // where the row is in the page, from the last frame
+	jump   bool // scroll to it once it has been measured
 }
+
+// findGlow is how long a row found with the palette stays lit.
+const findGlow = 2500 * time.Millisecond
 
 // penPrefs are the writing settings, which the pen panel changes too.
 type penPrefs struct {
@@ -248,6 +257,7 @@ func (a *App) resetSettings() {
 	old, d := a.cfg, settings.Default()
 	d.SaveDir, d.Recent, d.RecentColors, d.PenFavs, d.Keys = old.SaveDir, old.Recent, old.RecentColors, old.PenFavs, old.Keys
 	d.TourDone, d.HomeTourDone, d.AccountIntroDone = old.TourDone, old.HomeTourDone, old.AccountIntroDone
+	d.SearchIntroDone = old.SearchIntroDone
 	a.cfg = d
 	a.applySettings()
 	a.matchInk(a.doc.Pages[0])
@@ -420,8 +430,13 @@ func (a *App) settingsView(gtx C) D {
 	column := func(groups ...group) layout.Widget {
 		return func(gtx C) D {
 			var ch []layout.FlexChild
+			y := 0 // how far down the column each group starts
 			for _, g := range groups {
-				ch = append(ch, layout.Rigid(func(gtx C) D { return a.settingsGroup(gtx, g) }))
+				ch = append(ch, layout.Rigid(func(gtx C) D {
+					d := a.settingsGroup(gtx, g, y)
+					y += d.Size.Y
+					return d
+				}))
 			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
 		}
@@ -436,6 +451,17 @@ func (a *App) settingsView(gtx C) D {
 		defer offset(gtx, (w+gap)/2, 0).Pop()
 		right := column(writing, notify, data, about)(gtx)
 		return D{Size: image.Pt(w, max(left.Size.Y, right.Size.Y))}
+	}
+	if s.jump { // after this frame has measured where the row is
+		first := 1 // under the title
+		if s.over && !a.home {
+			first = 0
+		}
+		defer func() {
+			s.jump = false
+			s.list.Position = layout.Position{First: first, Offset: max(0, s.findY-gtx.Dp(60))}
+			gtx.Execute(op.InvalidateCmd{})
+		}()
 	}
 	if s.over && !a.home { // the title stays, with the ✕
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -463,10 +489,17 @@ type group struct {
 	rows []setting
 }
 
-func (a *App) settingsGroup(gtx C, g group) D {
+// top is how far down its column the group starts, to find a row by.
+func (a *App) settingsGroup(gtx C, g group, top int) D {
 	w := gtx.Constraints.Max.X
+	ss := &a.settingsUI
+	glow := ss.find != "" && gtx.Now.Before(ss.findAt.Add(findGlow))
+	if glow {
+		gtx.Execute(op.InvalidateCmd{At: ss.findAt.Add(findGlow)})
+	}
+	y := top // the rows' top, once the heading is laid out
 	ch := []layout.FlexChild{layout.Rigid(func(gtx C) D {
-		return layout.Inset{Left: 2, Bottom: 10}.Layout(gtx, func(gtx C) D {
+		d := layout.Inset{Left: 2, Bottom: 10}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
 					sz := gtx.Dp(16)
@@ -481,20 +514,39 @@ func (a *App) settingsGroup(gtx C, g group) D {
 				}),
 			)
 		})
+		y += d.Size.Y
+		return d
 	})}
 	ch = append(ch, layout.Rigid(func(gtx C) D {
 		m := recordWidget(gtx, func(gtx C) D {
 			gtx.Constraints.Min.X = w
 			var list []layout.FlexChild
+			ry := 0 // how far down the card
 			for i, r := range g.rows {
 				if i > 0 {
 					list = append(list, layout.Rigid(func(gtx C) D {
 						in := gtx.Dp(16)
 						paint.FillShape(gtx.Ops, cardLine, clip.Rect{Min: image.Pt(in, 0), Max: image.Pt(w-in, max(1, gtx.Dp(1)))}.Op())
+						ry += max(1, gtx.Dp(1))
 						return D{Size: image.Pt(w, max(1, gtx.Dp(1)))}
 					}))
 				}
-				list = append(list, layout.Rigid(func(gtx C) D { return a.settingRow(gtx, r, w) }))
+				list = append(list, layout.Rigid(func(gtx C) D {
+					if r.name != ss.find {
+						d := a.settingRow(gtx, r, w)
+						ry += d.Size.Y
+						return d
+					}
+					ss.findY = y + ry
+					row := recordWidget(gtx, func(gtx C) D { return a.settingRow(gtx, r, w) })
+					if glow { // the row the palette found
+						rr := image.Rectangle{Min: image.Pt(gtx.Dp(4), gtx.Dp(3)), Max: image.Pt(w-gtx.Dp(4), row.dims.Size.Y-gtx.Dp(3))}
+						paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x2c), clip.UniformRRect(rr, gtx.Dp(9)).Op(gtx.Ops))
+					}
+					row.call.Add(gtx.Ops)
+					ry += row.dims.Size.Y
+					return row.dims
+				}))
 			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, list...)
 		})

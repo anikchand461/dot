@@ -81,6 +81,9 @@ type Settings struct {
 	// AccountIntroDone: the card explaining how Google sign-in and your
 	// progress work has been read.
 	AccountIntroDone bool `json:",omitempty"`
+	// SearchIntroDone: the card on Home saying ⌘P (Ctrl+P) searches
+	// everything has been seen.
+	SearchIntroDone bool `json:",omitempty"`
 	// PenFavs are saved pen setups, one tap (or key 1–8) away.
 	PenFavs []PenFav
 	// Keys are the keyboard shortcuts changed from the defaults: action
@@ -173,6 +176,9 @@ func Save(s Settings) error {
 	}
 	if !s.AccountIntroDone { // likewise, once read in any window
 		s.AccountIntroDone = Load().AccountIntroDone
+	}
+	if !s.SearchIntroDone {
+		s.SearchIntroDone = Load().SearchIntroDone
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err

@@ -62,6 +62,7 @@ It reads and writes Xournal++ files, so you can switch back and forth: nothing i
 | 📄 **Annotate any PDF** | Write on lecture slides or papers. **Find text in the PDF** with ⌘F: every match is highlighted, ↵ / ⌘G step through them. The export keeps the original pages untouched, so text stays selectable, with your ink drawn on top. |
 | 🖼️ **Paste & crop** | ⌘V a screenshot or image, then resize and crop it on the page. Use any picture as a page background. |
 | 🏠 **Home** | All your notebooks as cards with live previews, plus search (⌘F), rename in place, and move to Trash. **⌘H** saves and brings you back from any notebook. **Keyboard shortcuts** lists every key, and you can change any of them (clashes are caught, with a one-click swap). Home shows which **folder** you're in; click it to switch to another. |
+| 🔎 **Search everything (⌘P)** | One box for the whole app, on Home or in a notebook: any notebook by name, a page like Analytics or the Leaderboard, any setting (it scrolls to it and lights it up), or anything a shortcut does. Typos are fine, and other words work too: “dark mode” finds Theme. Ctrl+P on Windows and Linux. The Keyboard shortcuts page has its own search box. |
 | 🪟 **Many windows** | Each window has its own notebook, undo history and tools (Shift ⌘N). |
 | 🔒 **Offline & private** | No account, no cloud, no telemetry. One app file, notebooks saved where you choose, autosave every 20 s. |
 
@@ -301,8 +302,10 @@ Get the latest version from the **[website](https://dot-docs-brown.vercel.app/#d
 | macOS · Intel | [`dot-macos-intel.dmg`](https://github.com/anikchand461/dot/releases/latest/download/dot-macos-intel.dmg) |
 | Windows · x64 | [`dot.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot.exe) |
 | Windows · ARM64 | [`dot-arm64.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot-arm64.exe) |
-| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-amd64.tar.gz) |
-| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-arm64.tar.gz) |
+| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.12.1/dot-linux-amd64.tar.gz) (v0.12.1) |
+| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.12.1/dot-linux-arm64.tar.gz) (v0.12.1) |
+
+Linux builds of 0.13 are coming; until then the 0.12.1 version above works, or build it yourself (below).
 
 - **macOS:** open the `.dmg` and drag dot! to Applications. The app isn't notarized by Apple yet, so if macOS says it can't be opened, run `xattr -dr com.apple.quarantine /Applications/dot.app` once.
 - **Windows:** just run the `.exe`. If SmartScreen appears, click *More info → Run anyway*.

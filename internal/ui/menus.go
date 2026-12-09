@@ -250,7 +250,7 @@ func menus(st menuState, native bool) []menubar.Menu {
 	tools = append(tools, sep, act("Colour and Thickness", actStyle), act("Next Pen Type", actNextPen), act("Eyedropper", actEyedropper),
 		act("Thinner", actThinner), act("Thicker", actThicker), act("Save Pen as a Favourite", actSaveFav))
 
-	help := []menubar.Item{act("Keyboard Shortcuts", actHelp), fixed("tour", "Take the Tour", binding{}, false), sep, fixed("github", "dot! on GitHub", binding{}, false)}
+	help := []menubar.Item{act("Search Everything…", actPalette), act("Keyboard Shortcuts", actHelp), fixed("tour", "Take the Tour", binding{}, false), sep, fixed("github", "dot! on GitHub", binding{}, false)}
 	if !native {
 		help = append(help, sep, check)
 	}
@@ -308,6 +308,9 @@ func (a *App) runMenu(gtx C, id string, was *widget.Editor) {
 		return
 	}
 	act, isAct := strings.CutPrefix(id, "act:")
+	if a.paletteUI.on {
+		a.closePalette(gtx)
+	}
 	if action(act) != actHelp { // don't leave these in the way
 		a.closeShortcuts()
 	}

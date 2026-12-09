@@ -87,6 +87,7 @@ type homeState struct {
 	boardBtn                                    widget.Clickable // Leaderboard
 	profiles                                    profileBtns      // windows for other accounts
 	introOK, introSignIn, introDim              widget.Clickable // the account intro card
+	searchOK, searchTry, searchDim              widget.Clickable // the search intro card
 	sum                                         stats.Summary    // for the greeting, read every few seconds
 	news                                        stats.News       // new in Analytics since it was last opened
 	chipNews                                    widget.Clickable
@@ -314,6 +315,7 @@ func (a *App) homeClicks(gtx C) {
 	a.accountClicks(gtx)
 	a.profileClicks(gtx)
 	a.accountIntroClicks(gtx)
+	a.searchIntroClicks(gtx)
 	if h.newBtn.Clicked(gtx) {
 		a.setDocument(newFromDefaults(a.cfg), "")
 		stats.Count("notebook.new")

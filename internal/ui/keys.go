@@ -53,6 +53,7 @@ const (
 	actSettings    action = "settings"
 	actAnnotate    action = "annotatePDF"
 	actTheme       action = "theme"
+	actPalette     action = "search"
 
 	// On Home.
 	actNoteOpen    action = "noteOpen"
@@ -224,6 +225,7 @@ var actionDefs = []actionDef{
 
 	{actZoomWin, "View", "Zoom writing window", kb(0, "Z")},
 	{actFocus, "View", "Focus mode", kb(0, "F")},
+	{actPalette, "View", "Search everything", kb(kSC, "P")},
 	{actHelp, "View", "Keyboard shortcuts", kb(kShift, "/")},
 	{actSettings, "View", "Settings", kb(kSC, ",")},
 	{actTheme, "View", "Light · dark theme", kb(kSC|kShift, "D")},

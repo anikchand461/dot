@@ -91,6 +91,7 @@ func newKeyApp(t *testing.T, doc *document.Document) *keyApp {
 	cfg := settings.Default()
 	cfg.TourDone = true
 	cfg.AccountIntroDone = true // its card would cover Home
+	cfg.SearchIntroDone = true  // so would this one
 	a := &App{th: th, doc: doc, hist: hist, in: in, cv: canvas.New(doc, hist, in, th),
 		cfg: cfg, penPicker: newColorPicker(), paperPicker: newColorPicker(), fillPicker: newColorPicker()}
 	k := &keyApp{App: a}
