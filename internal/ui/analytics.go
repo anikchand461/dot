@@ -412,15 +412,15 @@ func colorPanel(gtx C, w int, c1 color.NRGBA, content layout.Widget) D {
 	return dims
 }
 
-// The graph's colour is a smooth grey scale by time: a day with a little writing
-// is a dark grey (never pitch black, so it still shows), and it gets whiter as
-// the day's time goes up, reaching pure white at heatFull. On the light theme
-// it runs the other way, from a light grey to black.
-const heatFull = 12 * 60 * 60 // seconds: 12 hours or more is the whitest
+// The graph's colour is a smooth green scale by time, like GitHub's: a day
+// with a little writing is a deep green (still clear of an empty day), and it
+// gets brighter as the day's time goes up, reaching full green at heatFull.
+// On the light theme it runs from a pale green to a deep one.
+const heatFull = 12 * 60 * 60 // seconds: 12 hours or more is the brightest
 
 var (
-	heatDarkLo, heatDarkHi   = rgb(0x3a3a3c), rgb(0xffffff)
-	heatLightLo, heatLightHi = rgb(0xd4d4d6), rgb(0x000000)
+	heatDarkLo, heatDarkHi   = rgb(0x0e4429), rgb(0x39d353)
+	heatLightLo, heatLightHi = rgb(0x9be9a8), rgb(0x216e39)
 )
 
 // heatShade is the colour from lo (any writing) to hi (heatFull or more).
