@@ -862,7 +862,9 @@ func (a *App) zoomPill(gtx C) D {
 				})
 			}),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.zoomIn, gZoomIn, false, "Zoom in  "+kb(kSC, "+").label()) }),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.fit, gFit, false, "Fit width  "+kb(kSC, "0").label()) }),
+			layout.Rigid(func(gtx C) D {
+				return a.iconBtn(gtx, &a.fit, gFit, false, tip("Fit width", actFitWidth)+" · "+kb(kSC, "0").label())
+			}),
 		)
 	})
 }

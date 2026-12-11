@@ -194,6 +194,7 @@ var paletteWords = map[action]string{
 	actSplit:      "side by side two notebooks",
 	actExport:     "pdf",
 	actZoomWin:    "magnify",
+	actFitWidth:   "fit fill page full width zoom",
 	actEyedropper: "colour picker color pick",
 	actLaser:      "pointer presentation",
 	actHand:       "move scroll hand",

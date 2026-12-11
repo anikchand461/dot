@@ -46,6 +46,7 @@ const (
 	actHand        action = "toolHand"
 	actEyedropper  action = "eyedropper"
 	actZoomWin     action = "zoomWindow"
+	actFitWidth    action = "fitWidth"
 	actThinner     action = "thinner"
 	actThicker     action = "thicker"
 	actFocus       action = "focus"
@@ -109,7 +110,7 @@ func (s scope) overlaps(t scope) bool { return s == inBoth || t == inBoth || s =
 // scopeOf is where id's shortcut works.
 func scopeOf(id action) scope {
 	switch id {
-	case actHome, actSave, actSaveAs, actExport, actZoomWin, actFocus:
+	case actHome, actSave, actSaveAs, actExport, actZoomWin, actFitWidth, actFocus:
 		return inNotebook
 	}
 	for _, d := range actionDefs {
@@ -224,6 +225,7 @@ var actionDefs = []actionDef{
 	{actSplit, "Insert & export", "Split view", kb(kSC, "\\")},
 
 	{actZoomWin, "View", "Zoom writing window", kb(0, "Z")},
+	{actFitWidth, "View", "Fit the page to the width", kb(0, "W")},
 	{actFocus, "View", "Focus mode", kb(0, "F")},
 	{actPalette, "View", "Search everything", kb(kSC, "P")},
 	{actHelp, "View", "Keyboard shortcuts", kb(kShift, "/")},

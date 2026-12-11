@@ -1857,6 +1857,8 @@ func (a *App) runAction(gtx C, act action) {
 		a.cv.Arrange(false)
 	case actZoomWin:
 		a.cv.ToggleZoomWindow()
+	case actFitWidth:
+		a.cv.FitWidth()
 	case actEyedropper:
 		a.startEyedropper()
 	case actFocus:
