@@ -302,10 +302,10 @@ Get the latest version from the **[website](https://dot-docs-brown.vercel.app/#d
 | macOS · Intel | [`dot-macos-intel.dmg`](https://github.com/anikchand461/dot/releases/latest/download/dot-macos-intel.dmg) |
 | Windows · x64 | [`dot.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot.exe) |
 | Windows · ARM64 | [`dot-arm64.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot-arm64.exe) |
-| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.12.1/dot-linux-amd64.tar.gz) (v0.12.1) |
-| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/download/v0.12.1/dot-linux-arm64.tar.gz) (v0.12.1) |
+| Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-amd64.tar.gz) |
+| Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-arm64.tar.gz) |
 
-Linux builds of 0.13 are coming; until then the 0.12.1 version above works, or build it yourself (below).
+Once installed, dot! updates itself: click **Update** when a new version is out.
 
 - **macOS:** open the `.dmg` and drag dot! to Applications. The app isn't notarized by Apple yet, so if macOS says it can't be opened, run `xattr -dr com.apple.quarantine /Applications/dot.app` once.
 - **Windows:** just run the `.exe`. If SmartScreen appears, click *More info → Run anyway*.
