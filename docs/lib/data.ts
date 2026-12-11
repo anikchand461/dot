@@ -2,7 +2,7 @@
 // ones measured for the README (Apple M1, 8 GB); sample people on the
 // Leaderboard and Analytics replicas are made up.
 
-export const VERSION = "0.15.1";
+export const VERSION = "0.15.2";
 export const REPO = "https://github.com/anikchand461/dot";
 export const RELEASES = `${REPO}/releases`;
 const PH_POST = "https://www.producthunt.com/posts/dot-22d0e82e-f6ef-4a08-a2f2-3d18724cb9c3";
@@ -23,9 +23,9 @@ export const DOWNLOADS: {
   size: string;
   href: string;
 }[] = [
-  { os: "mac", label: "macOS · Apple Silicon", sub: "M1 – M4 Macs", file: "dot-macos-apple-silicon.dmg", size: "15.2 MB", href: latest("dot-macos-apple-silicon.dmg") },
-  { os: "mac", label: "macOS · Intel", sub: "Intel Macs, macOS 12+", file: "dot-macos-intel.dmg", size: "16.2 MB", href: latest("dot-macos-intel.dmg") },
-  { os: "windows", label: "Windows · x64", sub: "Most PCs, Windows 10+", file: "dot.exe", size: "31.9 MB", href: latest("dot.exe") },
+  { os: "mac", label: "macOS · Apple Silicon", sub: "M1 – M4 Macs", file: "dot-macos-apple-silicon.dmg", size: "15.3 MB", href: latest("dot-macos-apple-silicon.dmg") },
+  { os: "mac", label: "macOS · Intel", sub: "Intel Macs, macOS 12+", file: "dot-macos-intel.dmg", size: "16.3 MB", href: latest("dot-macos-intel.dmg") },
+  { os: "windows", label: "Windows · x64", sub: "Most PCs, Windows 10+", file: "dot.exe", size: "32.0 MB", href: latest("dot.exe") },
   { os: "windows", label: "Windows · ARM64", sub: "Surface Pro X, Snapdragon", file: "dot-arm64.exe", size: "30.3 MB", href: latest("dot-arm64.exe") },
   { os: "linux", label: "Linux · x86-64", sub: "Ubuntu 22.04, Debian 12+", file: "dot-linux-amd64.tar.gz", size: "13.5 MB", href: latest("dot-linux-amd64.tar.gz") },
   { os: "linux", label: "Linux · ARM64", sub: "ARM PCs and boards", file: "dot-linux-arm64.tar.gz", size: "12.8 MB", href: latest("dot-linux-arm64.tar.gz") },
