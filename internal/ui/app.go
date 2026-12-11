@@ -148,7 +148,7 @@ func (a *App) insertPDFPages() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("pdf")
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		defer rc.Close()
 		path := ""
@@ -183,7 +183,7 @@ func (a *App) insertImagePage() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		defer rc.Close()
 		data, err := io.ReadAll(rc)
@@ -229,7 +229,7 @@ func (a *App) insertImageFile() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		defer rc.Close()
 		data, err := io.ReadAll(rc)
@@ -886,7 +886,7 @@ func (a *App) doOpen() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("dott", "ink", "xopp", "xoj", "pdf")
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		defer rc.Close()
 		if f, ok := rc.(interface{ Name() string }); ok {
@@ -932,7 +932,7 @@ func (a *App) chooseBackgroundImage() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		defer rc.Close()
 		data, err := io.ReadAll(rc)
@@ -1048,7 +1048,7 @@ func (a *App) choosePDF() {
 	a.async(func() func() {
 		rc, err := a.exp.ChooseFile("pdf")
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		defer rc.Close()
 		path := ""
@@ -1213,7 +1213,7 @@ func (a *App) doSave(as bool, quiet bool) {
 	a.async(func() func() {
 		wc, err := a.exp.CreateFile(a.baseName() + ext)
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		data := xoppData
 		if f, ok := wc.(interface{ Name() string }); ok && document.IsDott(f.Name()) || !ok && ext == ".dott" {
@@ -1271,7 +1271,7 @@ func (a *App) exportBytes(name string, data []byte, msg string) {
 	a.async(func() func() {
 		wc, err := a.exp.CreateFile(name)
 		if err != nil {
-			return nil
+			return a.pickFailed(err)
 		}
 		_, err = wc.Write(data)
 		if cerr := wc.Close(); err == nil {

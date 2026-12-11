@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"image"
 
@@ -9,6 +10,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"gioui.org/x/explorer"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"dot/internal/canvas"
@@ -126,4 +128,16 @@ type quickState struct {
 	quickMore widget.Clickable
 	quickList widget.List
 	styleFull bool // More was tapped: the full panel shows
+
+	goHomeBtn widget.Clickable // Home, beside undo and redo (tablets and phones)
+}
+
+// pickFailed is what to do when the system's file picker fails: nothing if
+// the user cancelled it, or on a desktop (as always); on a tablet or phone,
+// say why, so a file that won't open or save doesn't just do nothing.
+func (a *App) pickFailed(err error) func() {
+	if !touchUI || err == nil || errors.Is(err, explorer.ErrUserDecline) {
+		return nil
+	}
+	return func() { a.notify("Couldn't open the file picker: " + err.Error()) }
 }

@@ -216,7 +216,16 @@ func (a *App) actionsPill(gtx C) D {
 func (a *App) undoButtons(gtx C) D { return a.undoButtonsOn(gtx, layout.Horizontal) }
 
 func (a *App) undoButtonsOn(gtx C, axis layout.Axis) D {
+	if a.goHomeBtn.Clicked(gtx) {
+		a.goHome()
+	}
 	return layout.Flex{Axis: axis, Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { // a tablet's way home (a desktop has the menu and a key)
+			if !touchUI {
+				return D{}
+			}
+			return a.iconBtn(gtx, &a.goHomeBtn, gHome, false, "Home · all notebooks")
+		}),
 		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.undoBtn, gUndo, false, tip("Undo", actUndo)) }),
 		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.redoBtn, gRedo, false, tip("Redo", actRedo)) }),
 	)

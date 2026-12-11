@@ -101,6 +101,21 @@ func TestTabletSnapshot(t *testing.T) {
 		shot("notebook")
 		a.cfg.KeepButtons = true // the eye button tapped
 		shot("notebook-buttons")
+		// Home, beside undo and redo, goes home.
+		if a.home {
+			t.Fatal("not in a notebook")
+		}
+		a.goHomeBtn.Click()
+		frame()
+		frame()
+		if !a.home {
+			t.Error("the Home button beside undo didn't go home")
+		}
+		a.openAsync(filepath.Join(dir, "Physics lecture 4.dott"), nil)
+		for i := 0; i < 100 && a.home; i++ {
+			frame()
+			time.Sleep(10 * time.Millisecond)
+		}
 		a.cfg.KeepButtons = false
 		// The quick bars: the pen's, the shapes', then More's full panel.
 		a.cv.Tool, a.showStyle = canvas.Pen, true

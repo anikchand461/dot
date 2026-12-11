@@ -365,6 +365,13 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		getParent().requestSendAccessibilityEvent(this, event);
 	}
 
+	// dot!: the pen erases with its eraser end, or (a Samsung S Pen, which
+	// has none) while its side button is held.
+	private static boolean isEraser(MotionEvent event, int i) {
+		return event.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER
+				|| (event.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0;
+	}
+
 	private static boolean isPen(int tool) {
 		return tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER;
 	}
@@ -380,7 +387,7 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 					onStylus(event.getHistoricalPressure(i, j),
 							event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, j),
 							event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, i, j), time,
-							event.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER);
+							isEraser(event, i));
 				}
 				onTouchEvent(
 						nhandle,
@@ -405,7 +412,7 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 			if (isPen(event.getToolType(i))) {
 				onStylus(event.getPressure(i), event.getAxisValue(MotionEvent.AXIS_TILT, i),
 						event.getAxisValue(MotionEvent.AXIS_ORIENTATION, i), event.getEventTime(),
-						event.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER);
+						isEraser(event, i));
 			}
 			onTouchEvent(
 					nhandle,
