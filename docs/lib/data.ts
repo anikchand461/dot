@@ -2,7 +2,7 @@
 // ones measured for the README (Apple M1, 8 GB); sample people on the
 // Leaderboard and Analytics replicas are made up.
 
-export const VERSION = "0.14.2";
+export const VERSION = "0.15.0";
 export const REPO = "https://github.com/anikchand461/dot";
 export const RELEASES = `${REPO}/releases`;
 const PH_POST = "https://www.producthunt.com/posts/dot-22d0e82e-f6ef-4a08-a2f2-3d18724cb9c3";
@@ -25,8 +25,8 @@ export const DOWNLOADS: {
 }[] = [
   { os: "mac", label: "macOS · Apple Silicon", sub: "M1 – M4 Macs", file: "dot-macos-apple-silicon.dmg", size: "15.2 MB", href: latest("dot-macos-apple-silicon.dmg") },
   { os: "mac", label: "macOS · Intel", sub: "Intel Macs, macOS 12+", file: "dot-macos-intel.dmg", size: "16.2 MB", href: latest("dot-macos-intel.dmg") },
-  { os: "windows", label: "Windows · x64", sub: "Most PCs, Windows 10+", file: "dot.exe", size: "31.8 MB", href: latest("dot.exe") },
-  { os: "windows", label: "Windows · ARM64", sub: "Surface Pro X, Snapdragon", file: "dot-arm64.exe", size: "30.2 MB", href: latest("dot-arm64.exe") },
+  { os: "windows", label: "Windows · x64", sub: "Most PCs, Windows 10+", file: "dot.exe", size: "31.9 MB", href: latest("dot.exe") },
+  { os: "windows", label: "Windows · ARM64", sub: "Surface Pro X, Snapdragon", file: "dot-arm64.exe", size: "30.3 MB", href: latest("dot-arm64.exe") },
   // Linux builds of 0.13 and 0.14 aren't out yet: the 0.12.1 ones.
   { os: "linux", label: "Linux · x86-64", sub: "v0.12.1 · Ubuntu 22.04, Debian 12+", file: "dot-linux-amd64.tar.gz", size: "13.4 MB", href: `${REPO}/releases/download/v0.12.1/dot-linux-amd64.tar.gz` },
   { os: "linux", label: "Linux · ARM64", sub: "v0.12.1 · ARM PCs and boards", file: "dot-linux-arm64.tar.gz", size: "12.8 MB", href: `${REPO}/releases/download/v0.12.1/dot-linux-arm64.tar.gz` },
