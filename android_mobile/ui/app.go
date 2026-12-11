@@ -481,6 +481,7 @@ type App struct {
 	menuList                                                         widget.List      // the ☰ menu, when it scrolls (tablets)
 	cornersBtn                                                       widget.Clickable // a tablet's show / hide for the corner buttons
 	phone                                                            phoneUI          // a phone's own layout (phone.go)
+	quickState                                                                        // the floating pen / shape bar (quickbar.go)
 	saveFolderBtn, revealFolderBtn                                   widget.Clickable
 	themeBtn                                                         widget.Clickable // light/dark, in the menu
 	menuSettings                                                     widget.Clickable

@@ -61,7 +61,7 @@ func (a *App) phoneCanvasArea(gtx C) D {
 	p := &a.phone
 	const edge = 8
 	e := gtx.Dp(edge)
-	if a.showStyle {
+	if a.showStyle && !a.quickFor() { // the quick bar leaves the page to write on
 		a.backdrop.Layout(gtx, func(gtx C) D { return D{Size: gtx.Constraints.Max} })
 	}
 
@@ -130,7 +130,9 @@ func (a *App) phoneCanvasArea(gtx C) D {
 			at(gtx, layout.E, layout.Inset{Right: right, Top: top, Bottom: above + 56}, a.stickerPanel)
 		}
 	}
-	if a.showStyle { // colour and thickness: over the tools that opened it
+	if a.showStyle && a.quickFor() { // the floating bar, just above the tools that opened it
+		at(gtx, layout.S, layout.Inset{Bottom: above}, a.quickBar)
+	} else if a.showStyle { // the full panel (More)
 		at(gtx, layout.S, layout.Inset{Bottom: above}, a.stylePanel)
 	}
 	a.findClicks(gtx)

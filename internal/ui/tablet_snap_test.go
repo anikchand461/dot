@@ -102,6 +102,14 @@ func TestTabletSnapshot(t *testing.T) {
 		a.cfg.KeepButtons = true // the eye button tapped
 		shot("notebook-buttons")
 		a.cfg.KeepButtons = false
+		// The quick bars: the pen's, the shapes', then More's full panel.
+		a.cv.Tool, a.showStyle = canvas.Pen, true
+		shot("pen-bar")
+		a.cv.Tool = canvas.Shape
+		shot("shape-bar")
+		a.styleFull = true
+		shot("shape-more")
+		a.showStyle, a.styleFull, a.cv.Tool = false, false, canvas.Pen
 		a.showMenu = true
 		shot("menu")
 		a.showMenu = false

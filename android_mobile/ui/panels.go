@@ -287,12 +287,15 @@ func (a *App) tabletTopBar(gtx C, edge unit.Dp) (dock, actions image.Rectangle, 
 func (a *App) canvasArea(gtx C) D {
 	size := gtx.Constraints.Max
 	a.cv.Layout(scaled(gtx, 100/float32(uiScale))) // the page keeps its own size
-	if compactWidth(gtx) {                         // a phone: its own layout (phone.go)
+	if touchUI && !a.showStyle {
+		a.styleFull = false // closed: next time the quick bar again
+	}
+	if compactWidth(gtx) { // a phone: its own layout (phone.go)
 		a.focusHintView(gtx)
 		return a.phoneCanvasArea(gtx)
 	}
 
-	if a.showStyle {
+	if a.showStyle && !a.quickFor() { // the quick bar leaves the page to write on
 		a.backdrop.Layout(gtx, func(gtx C) D { return D{Size: gtx.Constraints.Max} })
 	}
 	const edge = 10
@@ -351,7 +354,9 @@ func (a *App) canvasArea(gtx C) D {
 	sx := dock.Max.X - gtx.Dp(6) - a.favRowW
 	a.tourUI.style = image.Rect(sx-gtx.Dp(36), dock.Min.Y+gtx.Dp(4), sx, dock.Max.Y-gtx.Dp(4))
 	a.tourUI.favs = image.Rect(sx, dock.Min.Y+gtx.Dp(4), max(sx+gtx.Dp(40), dock.Max.X-gtx.Dp(6)), dock.Max.Y-gtx.Dp(4))
-	if a.showStyle {
+	if a.showStyle && a.quickFor() {
+		at(gtx, layout.N, layout.Inset{Top: top}, a.quickBar)
+	} else if a.showStyle {
 		at(gtx, layout.N, layout.Inset{Top: top}, a.stylePanel)
 	}
 	a.findClicks(gtx)

@@ -182,6 +182,11 @@ func (a *App) tour(gtx C) {
 	}
 	t.last = now
 	full := gtx.Constraints.Max
+	// A tablet keeps its notebooks inside the app, and Android can't pick a
+	// folder: the folder step is passed over.
+	for touchUI && t.steps[t.step].folder && t.step+1 < len(t.steps) {
+		t.step++
+	}
 	st := t.steps[t.step]
 	since := now.Sub(t.stepAt)
 	secs := float32(now.Sub(t.start).Seconds())

@@ -53,6 +53,7 @@ func instance() (pdfium.Pdfium, error) {
 	}
 	pool, err := webassembly.Init(webassembly.Config{
 		Context: context.Background(), MinIdle: 1, MaxIdle: 1, MaxTotal: 1, RuntimeConfig: rc,
+		FSConfig: engineFS(), // none on Android (engine_fs_android.go)
 	})
 	if err != nil {
 		eng.err = fmt.Errorf("start PDF engine: %w", err)
