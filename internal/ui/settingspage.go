@@ -338,7 +338,7 @@ func (a *App) settingsView(gtx C) D {
 	}
 	check, checkGlyph := "Check now", gExport
 	if rel, ok := newerRelease(); ok {
-		check, checkGlyph = updateLabel(rel, "Get "+rel.Version), updateGlyph(rel)
+		check, checkGlyph = updateLabel(rel, "Get "+rel.Version+updateSize(rel)), updateGlyph(rel)
 	}
 	reset := "Reset"
 	if gtx.Now.Before(s.resetBy) {

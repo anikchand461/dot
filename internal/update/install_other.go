@@ -24,3 +24,5 @@ func ApplyStaged() bool { return false }
 func Relaunch() {}
 
 func skipClean() string { return "" }
+
+func DownloadSize(rel Release) int64 { return 0 }

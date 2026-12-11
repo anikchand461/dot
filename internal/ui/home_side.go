@@ -233,7 +233,11 @@ func (a *App) sideBottom(rail bool) []sidePart {
 		parts = append(parts, sidePart{w: func(gtx C) D { return a.sideRow(gtx, c, g, label, rail, look) }})
 	}
 	if rel, ok := newerRelease(); ok {
-		row(&h.updateBtn, updateGlyph(rel), updateLabel(rel, "Update to "+rel.Version), sideLook{c1: updateGreen, c2: updateGreen, tip: updateTip(rel)})
+		parts = append(parts, sidePart{w: func(gtx C) D {
+			look := sideLook{c1: updateGreen, c2: updateGreen, tip: updateTip(rel)}
+			look.fill, look.bar = updateProgress(gtx)
+			return a.sideRow(gtx, &h.updateBtn, updateGlyph(rel), updateLabel(rel, "Update to "+rel.Version+updateSize(rel)), rail, look)
+		}})
 	}
 	c, g, who := a.accountAction()
 	if _, in := account.Current(); in && a.signCancel == nil {
@@ -378,6 +382,8 @@ type sideLook struct {
 	count  string      // a quiet number at the end
 	news   int         // a bright one
 	on     bool        // the page that's showing
+	fill   float32     // with c1: a progress bar, filled this far (0 to 1) from the left; -1 for none
+	bar    bool        // fill is used
 }
 
 // sideRow is an icon and a label; on a rail, just the icon.
@@ -391,7 +397,17 @@ func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bo
 		hover, press, on := a.motion(gtx, c, look.on)
 		defer pressed(gtx, size, press*0.6).Pop()
 		iconCol, textCol := blend(blend(cMuted, cText, hover), cAccent, on), cText
-		if filled {
+		if look.bar {
+			// An empty box in the colour's shade, filled from the left.
+			paint.FillShape(gtx.Ops, withAlpha(look.c1, 0x30), shape)
+			paint.FillShape(gtx.Ops, withAlpha(look.c1, 0x90), clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
+			if w := int(float32(size.X)*min(max(look.fill, 0), 1) + 0.5); w > 0 {
+				cl := clip.Rect{Max: image.Pt(w, size.Y)}.Push(gtx.Ops)
+				paint.FillShape(gtx.Ops, look.c1, shape)
+				cl.Pop()
+			}
+			iconCol, textCol = cWhite, cWhite
+		} else if filled {
 			gradient(gtx, r, blend(look.c1, lighten(look.c1), hover), blend(look.c2, lighten(look.c2), hover), shape)
 			iconCol, textCol = cWhite, cWhite
 		} else if hover > 0 || on > 0 {

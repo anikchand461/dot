@@ -241,3 +241,9 @@ func Relaunch() {}
 // skipClean is a file CleanInstallers must leave: none on a Mac, where
 // the app isn't a disk image.
 func skipClean() string { return "" }
+
+// DownloadSize is how big rel's download for this Mac is, or 0.
+func DownloadSize(rel Release) int64 {
+	a, _ := assetFor(rel)
+	return a.Size
+}

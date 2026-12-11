@@ -249,3 +249,13 @@ func skipClean() string {
 	exe, _ := program()
 	return exe
 }
+
+// DownloadSize is how big rel's download for this computer is, or 0.
+func DownloadSize(rel Release) int64 {
+	for _, a := range rel.Assets {
+		if a.Name == assetName() {
+			return a.Size
+		}
+	}
+	return 0
+}

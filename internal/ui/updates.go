@@ -38,7 +38,12 @@ var updates = struct {
 	getting  bool    // downloading the new version
 	got      string  // the version downloaded, ready for a restart
 	progress float32 // how far the download is, 0 to 1
+	shown    float32 // how far the button's bar shows: it eases after progress
 }{started: time.Now()}
+
+// canInstall: whether Update installs in place here (found once; finding
+// out writes a test file beside the app).
+var canInstall = sync.OnceValue(update.CanInstall)
 
 const (
 	updateFirst = 5 * time.Second
@@ -140,12 +145,12 @@ func (a *App) getUpdate(rel update.Release) {
 		}
 		quitAll()
 		return
-	case !update.CanInstall():
+	case !canInstall():
 		openExternal(rel.URL)
 		return
 	}
 	updates.Lock()
-	updates.getting, updates.progress = true, 0
+	updates.getting, updates.progress, updates.shown = true, 0, 0
 	updates.Unlock()
 	a.notify("Downloading dot! " + rel.Version + "…")
 	a.async(func() func() {
@@ -238,6 +243,34 @@ func updateLabel(rel update.Release, idle string) string {
 	return idle
 }
 
+// updateSize is " (15.2 MB)", the download's size, for the button before
+// it's clicked; empty where the button only opens the release page.
+func updateSize(rel update.Release) string {
+	n := update.DownloadSize(rel)
+	if n <= 0 || !canInstall() {
+		return ""
+	}
+	return fmt.Sprintf(" (%.1f MB)", float64(n)/1e6)
+}
+
+// updateProgress is how far the Update button's bar is filled, and whether
+// it is a bar at all (only while downloading). The bar eases towards the
+// download's progress, so it slides rather than jumps.
+func updateProgress(gtx C) (float32, bool) {
+	updates.Lock()
+	defer updates.Unlock()
+	if !updates.getting {
+		return 0, false
+	}
+	if d := updates.progress - updates.shown; d < 0.002 {
+		updates.shown = updates.progress
+	} else {
+		updates.shown += d * 0.2
+		gtx.Execute(op.InvalidateCmd{}) // the next frame moves it on
+	}
+	return updates.shown, true
+}
+
 // updateGlyph is the Update button's icon: a download arrow, then a round
 // arrow once it's "Restart to update".
 func updateGlyph(rel update.Release) glyph {
@@ -259,7 +292,7 @@ func updateTip(rel update.Release) string {
 		return "Downloading dot! " + rel.Version
 	case updates.got == rel.Version:
 		return "dot! " + rel.Version + " is downloaded · restart now, or it opens the next time you start dot!"
-	case update.CanInstall():
+	case canInstall():
 		return "Download dot! " + rel.Version + " and install it"
 	}
 	return "Open the dot! " + rel.Version + " download page"
