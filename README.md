@@ -304,6 +304,7 @@ Get the latest version from the **[website](https://dot-docs-brown.vercel.app/#d
 | Windows · ARM64 | [`dot-arm64.exe`](https://github.com/anikchand461/dot/releases/latest/download/dot-arm64.exe) |
 | Linux · x64 | [`dot-linux-amd64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-amd64.tar.gz) |
 | Linux · ARM64 | [`dot-linux-arm64.tar.gz`](https://github.com/anikchand461/dot/releases/latest/download/dot-linux-arm64.tar.gz) |
+| Android tablets | [`dot-android.apk`](https://github.com/anikchand461/dot/releases/latest/download/dot-android.apk) (arm64, Android 9+) |
 
 Once installed, dot! updates itself: click **Update** when a new version is out.
 
