@@ -2,7 +2,7 @@
 
 dot! on a phone: the same notebooks, pens, PDFs, Analytics and badges, laid
 out for a small touch screen. It's its own app (`app.dot.mobile`,
-`dot-mobile.apk`), separate from the tablet app in `android_tab/`.
+`dot-android-mobile.apk`), separate from the tablet app in `android_tab/`.
 
 ## Kept apart from the desktop
 
@@ -13,7 +13,7 @@ Nothing under `internal/ui` or `internal/update` is changed for the phone:
   never compile it. A feature added to `internal/ui` later reaches the
   phone only when it's copied in here too.
 - `update/` is a copy of `internal/update` whose Android updater fetches
-  `dot-mobile.apk` (the tablet's is `dot-android.apk`).
+  `dot-android-mobile.apk` (the tablet's is `dot-android-tab.apk`).
 - The rest (`internal/canvas`, `internal/stats`, `internal/account`, …) is
   shared as it is.
 
@@ -33,8 +33,8 @@ On a wider screen (a tablet) it lays out like the tablet app.
 ## Build
 
 ```sh
-./android_mobile/build.sh            # → android_mobile/build/dot-mobile.apk (arm64)
-adb install -r android_mobile/build/dot-mobile.apk
+./android_mobile/build.sh            # → android_mobile/build/dot-android-mobile.apk (arm64)
+adb install -r android_mobile/build/dot-android-mobile.apk
 ```
 
 The same needs and release key as `android_tab/` (see its README); it uses

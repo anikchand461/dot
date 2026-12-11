@@ -435,7 +435,7 @@ func exeAndroid(tmpDir string, tools *androidTools, bi *buildInfo, extraJars, pe
 
 	// Link APK.
 	permissions, features := getPermissions(perms)
-	appName := UppercaseName(bi.name)
+	appName := bi.name // dot!: the name as given ("dot"), not capitalised
 	manifestSrc := manifestData{
 		AppID:          bi.appID,
 		Version:        bi.version,

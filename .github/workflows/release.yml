@@ -100,12 +100,12 @@ jobs:
         run: ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018" VERSION="${TAG#v}" ./android_tab/build.sh
       - name: Check it's signed with dot!'s release key
         run: |
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android_tab/build/dot-android.apk \
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android_tab/build/dot-android-tab.apk \
             | grep -q "SHA-256 digest: cba6a55918d44baec06855e88a23e66daba2573e170af530b705823888145579"
       - name: Add to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" android_tab/build/dot-android.apk --clobber
+        run: gh release upload "$TAG" android_tab/build/dot-android-tab.apk --clobber
       - name: Build the phone app
         env:
           DOT_ANDROID_KEYSTORE_PASS: ${{ secrets.DOT_ANDROID_KEYSTORE_PASS }}
@@ -113,9 +113,19 @@ jobs:
         run: ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018" VERSION="${TAG#v}" ./android_mobile/build.sh
       - name: Check the phone app is signed with dot!'s release key
         run: |
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android_mobile/build/dot-mobile.apk \
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android_mobile/build/dot-android-mobile.apk \
             | grep -q "SHA-256 digest: cba6a55918d44baec06855e88a23e66daba2573e170af530b705823888145579"
       - name: Add the phone app to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" android_mobile/build/dot-mobile.apk --clobber
+        run: gh release upload "$TAG" android_mobile/build/dot-android-mobile.apk --clobber
+      - name: Old names, for apps from 0.16.0
+        # The 0.16.0 tablet and phone apps look for dot-android.apk and
+        # dot-mobile.apk when updating; copies under those names let them
+        # update. Once few are left on 0.16.0, this step can go.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android_tab/build/dot-android-tab.apk android_tab/build/dot-android.apk
+          cp android_mobile/build/dot-android-mobile.apk android_mobile/build/dot-mobile.apk
+          gh release upload "$TAG" android_tab/build/dot-android.apk android_mobile/build/dot-mobile.apk --clobber

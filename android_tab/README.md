@@ -8,7 +8,7 @@ Android, and the rest comes from the shared code in `internal/`.
 ## Build
 
 ```sh
-./android_tab/build.sh                     # → android_tab/build/dot-android.apk (arm64)
+./android_tab/build.sh                     # → android_tab/build/dot-android-tab.apk (arm64)
 ARCH=arm64,amd64 ./android_tab/build.sh    # also for the x86-64 emulator
 ```
 
@@ -48,7 +48,7 @@ release (the workflow refuses to, and checks the key's fingerprint,
 Install on a tablet with USB debugging on:
 
 ```sh
-adb install -r android_tab/build/dot-android.apk
+adb install -r android_tab/build/dot-android-tab.apk
 ```
 
 ## What's different on Android
@@ -83,7 +83,7 @@ keyboard sheet, the folder row) that the tablet leaves out.
 
 Everything outside this folder is chosen by build tags, so the macOS,
 Windows and Linux builds don't include it. Every release gets
-`dot-android.apk`, built and signed by `.github/workflows/release.yml`.
+`dot-android-tab.apk`, built and signed by `.github/workflows/release.yml`.
 
 - `third_party/gioui.org/app/GioView.java`, `os_android.go`,
   `stylus_android.go`: the stylus is reported as a pen, not a finger, with

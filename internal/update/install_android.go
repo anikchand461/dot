@@ -23,7 +23,7 @@ import (
 // only accepted when it is signed with the same key as the installed app,
 // so every release's APK is signed with dot!'s release key.
 
-const apkAsset = "dot-android.apk"
+const apkAsset = "dot-android-tab.apk"
 
 // NeedsRestart is false: Android installs the update, after the user says so.
 const NeedsRestart = false

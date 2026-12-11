@@ -2,7 +2,7 @@
 // ones measured for the README (Apple M1, 8 GB); sample people on the
 // Leaderboard and Analytics replicas are made up.
 
-export const VERSION = "0.16.0";
+export const VERSION = "0.16.1";
 export const REPO = "https://github.com/anikchand461/dot";
 export const RELEASES = `${REPO}/releases`;
 const PH_POST = "https://www.producthunt.com/posts/dot-22d0e82e-f6ef-4a08-a2f2-3d18724cb9c3";
@@ -29,8 +29,8 @@ export const DOWNLOADS: {
   { os: "windows", label: "Windows · ARM64", sub: "Surface Pro X, Snapdragon", file: "dot-arm64.exe", size: "30.3 MB", href: latest("dot-arm64.exe") },
   { os: "linux", label: "Linux · x86-64", sub: "Ubuntu 22.04, Debian 12+", file: "dot-linux-amd64.tar.gz", size: "13.5 MB", href: latest("dot-linux-amd64.tar.gz") },
   { os: "linux", label: "Linux · ARM64", sub: "ARM PCs and boards", file: "dot-linux-arm64.tar.gz", size: "12.8 MB", href: latest("dot-linux-arm64.tar.gz") },
-  { os: "android", label: "Android · tablets", sub: "Android 9+, with a stylus or a finger", file: "dot-android.apk", size: "13.0 MB", href: latest("dot-android.apk") },
-  { os: "phone", label: "Android · phones", sub: "Android 9+, laid out for a small screen", file: "dot-mobile.apk", size: "13.6 MB", href: latest("dot-mobile.apk") },
+  { os: "android", label: "Android · tablets", sub: "Android 9+, with a stylus or a finger", file: "dot-android-tab.apk", size: "14.0 MB", href: latest("dot-android-tab.apk") },
+  { os: "phone", label: "Android · phones", sub: "Android 9+, laid out for a small screen", file: "dot-android-mobile.apk", size: "14.0 MB", href: latest("dot-android-mobile.apk") },
 ];
 
 export const PERF_HEADLINES = [

@@ -1,7 +1,7 @@
 // Command android_mobile is dot! for Android phones: the same app as on
 // the desktop and tablets, with a phone's layout (tools in a bar at the
 // bottom, a bottom navigation bar on Home), built with gogio into its own
-// APK (dot-mobile.apk). See build.sh and README.md.
+// APK (dot-android-mobile.apk). See build.sh and README.md.
 //
 // It's kept apart from the desktop and tablet apps: its interface is its
 // own copy of internal/ui (android_mobile/ui), and its updater looks for
