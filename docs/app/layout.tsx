@@ -10,7 +10,7 @@ const patrick = Patrick_Hand({ subsets: ["latin"], variable: "--font-patrick", w
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono-face", display: "swap" });
 
 const description =
-  "dot! is a fast, offline handwriting notebook for macOS, Windows and Linux. Pen pressure, nine pens, Excalidraw-style diagrams, PDF annotation, Analytics and a Leaderboard. Opens your Xournal++ notebooks as they are.";
+  "dot! is a fast, offline handwriting notebook for macOS, Windows, Linux and Android tablets. Pen pressure, nine pens, Excalidraw-style diagrams, PDF annotation, Analytics and a Leaderboard. Opens your Xournal++ notebooks as they are.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://dot-docs-brown.vercel.app"),

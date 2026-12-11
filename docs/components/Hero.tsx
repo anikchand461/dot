@@ -69,7 +69,7 @@ export default function Hero() {
           transition={{ duration: 0.8, delay: 0.7 }}
           style={{ margin: "26px auto 0" }}
         >
-          A fast, free handwriting notebook for Mac, Windows and Linux. Nine pens with real pressure, diagrams that snap,
+          A fast, free handwriting notebook for Mac, Windows, Linux and Android tablets. Nine pens with real pressure, diagrams that snap,
           PDFs you can write on, and a Leaderboard for the hours you put in. It opens your Xournal++ notebooks as they are.
         </motion.p>
 
@@ -80,7 +80,7 @@ export default function Hero() {
           style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 34 }}
         >
           <a className="btn btn-primary" href={best.href}>
-            <Download size={18} /> Download for {os === "windows" ? "Windows" : os === "linux" ? "Linux" : "Mac"}
+            <Download size={18} /> Download for {os === "windows" ? "Windows" : os === "linux" ? "Linux" : os === "android" ? "Android" : "Mac"}
           </a>
           <a className="btn btn-ghost" href={REPO} target="_blank" rel="noreferrer">
             <GithubIcon size={18} /> Star on GitHub

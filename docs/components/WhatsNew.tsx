@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion, useInView } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Cloud, CloudOff, FileX, Plus, Search as SearchIcon, Settings, Sun, UserRound } from "lucide-react";
+import { AppWindow, Cloud, CloudOff, Eraser, Eye, FileX, Hand, Highlighter, Lasso, Layers, PenLine, Plus, Redo2, Search as SearchIcon, Settings, Sun, Undo2, UserRound } from "lucide-react";
 import { Avatar, Logo, Reveal, useGlow } from "./ui";
 
 function Tile({ children, span = 1, minH = 0 }: { children: React.ReactNode; span?: number; minH?: number }) {
@@ -21,6 +21,73 @@ function Head({ tag, title, body }: { tag: string; title: string; body: string }
       <h3 style={{ fontSize: 23, letterSpacing: "-0.02em", margin: "12px 0 6px", lineHeight: 1.15 }}>{title}</h3>
       <p style={{ color: "var(--muted)", margin: 0, fontSize: 15 }}>{body}</p>
     </>
+  );
+}
+
+// 0.16: the tablet. A tablet with dot!'s tablet layout (undo at the left,
+// the tools in the middle, the page's buttons at the right), and a pen
+// writing on the page; the gestures beside it.
+const GESTURES = [
+  ["Stylus", "real pressure and tilt; the eraser end erases"],
+  ["One finger", "writes, or moves the page once you've used a pen"],
+  ["Pinch", "zooms around your fingers"],
+  ["Two-finger tap", "undo · three fingers: redo"],
+  ["Palm", "ignored while you write"],
+  ["Long press", "a notebook's menu"],
+];
+function TabletTile() {
+  const ref = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!inView) return;
+    const t = setTimeout(() => setRound((r) => r + 1), 4200);
+    return () => clearTimeout(t);
+  }, [inView, round]);
+  const bar = { display: "flex", alignItems: "center", gap: 7, padding: "5px 8px", borderRadius: 999, background: "#24252b", boxShadow: "0 0 0 1px rgba(255,255,255,.07)" } as const;
+  const icon = (I: typeof Undo2, on = false) => (
+    <span style={{ width: 20, height: 20, borderRadius: 6, display: "grid", placeItems: "center", background: on ? "var(--violet)" : "transparent" }}>
+      <I size={12} color={on ? "#fff" : "#b9b8c6"} />
+    </span>
+  );
+  return (
+    <Tile span={3} minH={320}>
+      <div className="acc-grid">
+        <div>
+          <Head tag="0.16 · TABLETS" title="dot! on your Android tablet." body="The same notebooks, PDFs, Analytics and badges, made for a finger and a pen: bigger buttons, no menu bar, and the page's buttons tucked behind an eye button until you want them. It turns with the tablet, and updates itself." />
+          <div style={{ display: "grid", gap: 6, marginTop: 16 }}>
+            {GESTURES.map(([g, what]) => (
+              <div key={g} style={{ fontSize: 14, color: "var(--muted)" }}>
+                <b style={{ color: "var(--text, #ececf1)", fontWeight: 650 }}>{g}</b> · {what}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div ref={ref} style={{ display: "grid", placeItems: "center" }}>
+          <div style={{ width: "100%", maxWidth: 440, aspectRatio: "16 / 10.5", borderRadius: 26, padding: 12, background: "#0d0d10",
+            boxShadow: "0 0 0 1.5px #2e2f38, 0 30px 70px rgba(0,0,0,.55), 0 0 60px rgba(139,92,246,.18)" }}>
+            <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: 16, overflow: "hidden", background: "#17181d" }}>
+              {/* the page */}
+              <div style={{ position: "absolute", left: "17%", right: "17%", top: 30, bottom: 0, background: "#fbf6e4",
+                backgroundImage: "repeating-linear-gradient(to bottom, transparent 0 17px, rgba(90,140,210,.35) 17px 18px)" }} />
+              {/* the top bar: undo · tools · the page's buttons */}
+              <div style={{ position: "absolute", top: 8, left: 8, right: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={bar}>{icon(Undo2)}{icon(Redo2)}</div>
+                <div style={bar}>{icon(Lasso)}{icon(PenLine, true)}{icon(Highlighter)}{icon(Eraser)}{icon(Hand)}</div>
+                <div style={bar}>{icon(Layers)}{icon(Settings)}</div>
+              </div>
+              <div style={{ position: "absolute", bottom: 8, left: 8, ...bar }}>{icon(Eye)}</div>
+              {/* writing */}
+              <svg viewBox="0 0 300 140" style={{ position: "absolute", left: "17%", right: "17%", top: 42, width: "66%", height: "70%" }}>
+                <motion.path key={round} d="M24 74 C 34 40, 60 40, 58 70 C 56 96, 30 98, 32 76 C 36 52, 70 46, 74 72 L 76 92 M 74 30 L 74 92 M 98 74 C 92 56, 122 52, 124 74 C 126 96, 96 98, 98 76 M 150 40 L 150 92 C 150 98, 158 100, 166 94 M 138 58 L 164 58 M 192 34 L 190 78 M 190 92 L 190 94"
+                  fill="none" stroke="#2a2550" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round"
+                  initial={{ pathLength: 0 }} animate={{ pathLength: inView ? 1 : 0 }} transition={{ duration: 2.4, ease: "easeInOut" }} />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Tile>
   );
 }
 
@@ -256,9 +323,10 @@ export default function WhatsNew() {
         <Reveal>
           <span className="eyebrow">What&apos;s new</span>
           <h2 className="h2">Made for long study sessions.</h2>
-          <p className="lead">Search everything with ⌘P, separate accounts per window, a focus mode that keeps pop-ups away, syncing that stays out of the way, and memory that comes back when you&apos;re done with a PDF.</p>
+          <p className="lead">dot! on Android tablets, search everything with ⌘P, separate accounts per window, a focus mode that keeps pop-ups away, syncing that stays out of the way, and memory that comes back when you&apos;re done with a PDF.</p>
         </Reveal>
         <div className="new-grid" style={{ marginTop: 48 }}>
+          <TabletTile />
           <Search />
           <Accounts />
           <Focus />
