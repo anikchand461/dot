@@ -33,6 +33,9 @@ type focusHint struct {
 // focusHintView shows the hint the first
 // frames a notebook is on screen.
 func (a *App) focusHintView(gtx C) {
+	if touchUI { // a tablet: no key to press for it
+		return
+	}
 	h := &a.focusHint
 	if a.doc != h.doc {
 		h.doc = a.doc

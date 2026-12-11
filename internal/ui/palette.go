@@ -180,6 +180,10 @@ var paletteSettings = []paletteSetting{
 
 // paletteSkip are actions the palette doesn't list: they need a notebook
 // picked on Home first, are a page it lists as a section, or repeat another.
+// tabletPaletteSkip are actions a tablet doesn't offer: focus mode is left
+// with a key, and there are no windows or keyboard.
+var tabletPaletteSkip = map[action]bool{actFocus: true, actHelp: true, actNewWindow: true, actNoteWindow: true, actNoteReveal: true}
+
 var paletteSkip = map[action]bool{
 	actPalette: true, actRedoAlt: true, actHome: true, actSettings: true, actHelp: true,
 	actGoNotebooks: true, actGoTemplates: true, actGoAnalytics: true, actGoBoard: true,
@@ -276,7 +280,7 @@ func (a *App) paletteAll() []paletteItem {
 		where = inHome
 	}
 	for _, d := range actionDefs {
-		if paletteSkip[d.id] || !scopeOf(d.id).overlaps(where) {
+		if paletteSkip[d.id] || touchUI && tabletPaletteSkip[d.id] || !scopeOf(d.id).overlaps(where) {
 			continue
 		}
 		id := d.id

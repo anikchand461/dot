@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"gioui.org/font"
@@ -156,6 +157,12 @@ func (a *App) sideTop(rail bool) []sidePart {
 		row("", &h.navSettings, gSettings, "Settings", sideLook{on: page == "settings"}),
 		sidePart{w: a.sideLine},
 	)
+	if touchUI { // a tablet: the notebooks live in the app, with no folder to show or choose
+		if !rail && len(h.folders) > 0 {
+			parts = append(parts, sidePart{w: func(gtx C) D { return a.sideHeading(gtx, "Folders") }})
+		}
+		return parts
+	}
 	if !rail {
 		parts = append(parts, sidePart{w: func(gtx C) D { return a.sideHeading(gtx, "Folders") }})
 	}
@@ -227,6 +234,9 @@ func (a *App) sideBottom(rail bool) []sidePart {
 	}
 	items := []sideIcon{
 		{&h.themeBtn, theme, themeLabel}, {&h.keysBtn, gKeyboard, "Keyboard shortcuts"}, {&h.githubBtn, githubGlyph, "GitHub"},
+	}
+	if touchUI { // a tablet: no keyboard
+		items = slices.Delete(items, 1, 2)
 	}
 	var parts []sidePart
 	row := func(c *widget.Clickable, g glyph, label string, look sideLook) {

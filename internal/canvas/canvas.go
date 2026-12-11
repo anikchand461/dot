@@ -178,11 +178,13 @@ type Canvas struct {
 	// last page (the app adds a new page).
 	OnScrollPastEnd func()
 	// OnAddPage is called when the + under the last page is clicked.
-	OnAddPage  func()
-	overscroll float32
-	overAt     time.Time // last scroll that pushed past the end
-	addCenter  f32.Point // screen px of the + under the last page
-	addRadius  float32   // 0 while it is off screen
+	OnAddPage func()
+	// OnUndo and OnRedo: a two- and three-finger tap on a tablet.
+	OnUndo, OnRedo func()
+	overscroll     float32
+	overAt         time.Time // last scroll that pushed past the end
+	addCenter      f32.Point // screen px of the + under the last page
+	addRadius      float32   // 0 while it is off screen
 
 	// SharedWindow is set when another canvas shares the window (split
 	// view): trackpad pinches then go to whichever is under the pointer.
@@ -1045,6 +1047,9 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 			continue
 		}
 		c.pointer = e.Position
+		if touchUI && c.touch(gtx, e) {
+			continue
+		}
 		if !c.zoomEvent(&e) {
 			continue
 		}
@@ -1084,7 +1089,7 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 				c.OnAddPage()
 				continue
 			}
-			if e.Source == pointer.Touch || c.SpacePan || c.Tool == Hand ||
+			if e.Source == pointer.Touch && !c.fingerWrites() || c.SpacePan || c.Tool == Hand ||
 				e.Buttons.Contain(pointer.ButtonSecondary) || e.Buttons.Contain(pointer.ButtonTertiary) {
 				c.gesture, c.panLast = gPan, e.Position
 				continue

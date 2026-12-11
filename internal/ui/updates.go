@@ -92,6 +92,10 @@ func (a *App) checkUpdate(manual bool) {
 		updates.checking, updates.checked = false, time.Now()
 		if err == nil {
 			updates.latest, updates.newer = rel, update.Newer(rel.Version, update.Version)
+			// Android: an update downloaded before but not installed yet.
+			if v, ok := update.Staged(); !update.NeedsRestart && ok && v == rel.Version {
+				updates.got = v
+			}
 		}
 		newer, v := updates.newer, updates.latest.Version
 		updates.Unlock()
@@ -138,6 +142,11 @@ func (a *App) getUpdate(rel update.Release) {
 	switch {
 	case getting:
 		return
+	case got == rel.Version && !update.NeedsRestart: // Android: its install screen again
+		if err := update.Install(); err != nil {
+			a.notify("Couldn't open the installer: " + err.Error())
+		}
+		return
 	case got == rel.Version:
 		if err := update.RestartWhenQuit(); err != nil {
 			a.notify("Couldn't restart: " + err.Error() + " · quit and open dot! to update")
@@ -182,6 +191,9 @@ func (a *App) getUpdate(rel update.Release) {
 				return
 			}
 			msg := "dot! " + rel.Version + " is ready · restart to use it"
+			if !update.NeedsRestart {
+				msg = "dot! " + rel.Version + " is downloaded · confirm the install to update"
+			}
 			if cleaned > 0 {
 				msg += " · the old installer from Downloads is in the Trash"
 			}
@@ -238,6 +250,9 @@ func updateLabel(rel update.Release, idle string) string {
 	case updates.getting:
 		return fmt.Sprintf("Downloading… %d%%", int(updates.progress*100))
 	case updates.got == rel.Version:
+		if !update.NeedsRestart {
+			return "Install update"
+		}
 		return "Restart to update"
 	}
 	return idle

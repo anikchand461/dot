@@ -247,3 +247,9 @@ func DownloadSize(rel Release) int64 {
 	a, _ := assetFor(rel)
 	return a.Size
 }
+
+// NeedsRestart: an update downloaded here is used once dot! restarts.
+const NeedsRestart = true
+
+// Install is for systems where the user confirms an install (Android).
+func Install() error { return errors.ErrUnsupported }

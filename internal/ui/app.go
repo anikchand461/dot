@@ -477,7 +477,9 @@ type App struct {
 	zoomCtl                                                          [6]widget.Clickable // back, forward, new line, less, more, close
 	menuBtn, undoBtn, redoBtn, pagesBtn, setupBtn, helpBtn, styleBtn widget.Clickable
 	backdrop                                                         widget.Clickable
-	menuItems                                                        [15]widget.Clickable
+	menuItems                                                        [16]widget.Clickable
+	menuList                                                         widget.List      // the ☰ menu, when it scrolls (tablets)
+	cornersBtn                                                       widget.Clickable // a tablet's show / hide for the corner buttons
 	saveFolderBtn, revealFolderBtn                                   widget.Clickable
 	themeBtn                                                         widget.Clickable // light/dark, in the menu
 	menuSettings                                                     widget.Clickable
@@ -663,6 +665,7 @@ func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input
 	a.cv.Wake = w.Invalidate // PDF pages finish rendering in the background
 	a.cv.SetPointerImage = app.SetCrosshairImage
 	a.cv.OnScrollPastEnd, a.cv.OnAddPage = a.addPageAtEnd, a.addPageAtEnd
+	a.cv.OnUndo, a.cv.OnRedo = a.undo, a.redo
 	a.cv.OnOpenLink = a.openWebLink
 	return a
 }
@@ -696,7 +699,7 @@ func (a *App) applySettings() {
 func (a *App) collectSettings() settings.Settings {
 	s, cv := a.cfg, a.cv
 	s.NoMotion, s.Accent, s.UIScale = motionOff, accentName, uiScale
-	if uiScale == 100 {
+	if uiScale == defaultUIScale {
 		s.UIScale = 0
 	}
 	s.Theme = themeName(lightTheme) // app-wide: another window may have changed it
@@ -1008,6 +1011,9 @@ func (a *App) openWebLink(link string) {
 
 // openExternal opens a folder or web link with the system's default app.
 func openExternal(target string) {
+	if openOnAndroid(target) {
+		return
+	}
 	switch runtime.GOOS {
 	case "windows":
 		if strings.HasPrefix(target, "http") {
@@ -1865,7 +1871,11 @@ func (a *App) runAction(gtx C, act action) {
 		a.focus = !a.focus
 		a.focusHint.until = time.Time{} // it has been found
 		if a.focus {
-			a.notify("Focus mode · no badges or pop-ups · press " + keyLabel(actFocus) + " or Esc to exit")
+			if k := keyLabel(actFocus); k != "" {
+				a.notify("Focus mode · no badges or pop-ups · press " + k + " or Esc to exit")
+			} else {
+				a.notify("Focus mode · no badges or pop-ups")
+			}
 		}
 	case actHelp:
 		if a.showHelp {

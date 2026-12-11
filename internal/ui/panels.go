@@ -204,28 +204,82 @@ func (a *App) titlePill(gtx C) D {
 func (a *App) actionsPill(gtx C) D {
 	return pill(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.undoBtn, gUndo, false, tip("Undo", actUndo)) }),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.redoBtn, gRedo, false, tip("Redo", actRedo)) }),
+			layout.Rigid(a.undoButtons),
 			layout.Rigid(vsep),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.pagesBtn, gPages, a.showPages, "Pages") }),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.setupBtn, gSetup, a.showSetup, "Page setup") }),
-			layout.Rigid(func(gtx C) D {
-				return a.iconBtn(gtx, &a.zoomBtn, gZoomWin, a.cv.ZoomWindowOn(), tip("Zoom writing window", actZoomWin))
-			}),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.stickersBtn, gStickers, a.stickerUI.on, "Stickers") }),
-			layout.Rigid(func(gtx C) D {
-				if a.isPane {
-					return D{}
-				}
-				tip := "Split view: a second notebook on the right"
-				if a.pane != nil {
-					tip = "Close the right side"
-				}
-				return a.iconBtn(gtx, &a.splitBtn, gSplit, a.pane != nil, tip)
-			}),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.helpBtn, gHelp, a.showHelp, tip("Shortcuts", actHelp)) }),
+			layout.Rigid(a.pageButtons),
 		)
 	})
+}
+
+// undoButtons are undo and redo: the start of the actions pill, or on a
+// tablet a pill of their own at the left of the top bar.
+func (a *App) undoButtons(gtx C) D { return a.undoButtonsOn(gtx, layout.Horizontal) }
+
+func (a *App) undoButtonsOn(gtx C, axis layout.Axis) D {
+	return layout.Flex{Axis: axis, Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.undoBtn, gUndo, false, tip("Undo", actUndo)) }),
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.redoBtn, gRedo, false, tip("Redo", actRedo)) }),
+	)
+}
+
+// pageButtons are the rest of the actions pill (pages, setup, zoom window,
+// stickers, split view, help): on a tablet, at the right of the top bar.
+func (a *App) pageButtons(gtx C) D { return a.pageButtonsOn(gtx, layout.Horizontal) }
+
+func (a *App) pageButtonsOn(gtx C, axis layout.Axis) D {
+	return layout.Flex{Axis: axis, Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.pagesBtn, gPages, a.showPages, "Pages") }),
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.setupBtn, gSetup, a.showSetup, "Page setup") }),
+		layout.Rigid(func(gtx C) D {
+			return a.iconBtn(gtx, &a.zoomBtn, gZoomWin, a.cv.ZoomWindowOn(), tip("Zoom writing window", actZoomWin))
+		}),
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.stickersBtn, gStickers, a.stickerUI.on, "Stickers") }),
+		layout.Rigid(func(gtx C) D {
+			if a.isPane {
+				return D{}
+			}
+			tip := "Split view: a second notebook on the right"
+			if a.pane != nil {
+				tip = "Close the right side"
+			}
+			return a.iconBtn(gtx, &a.splitBtn, gSplit, a.pane != nil, tip)
+		}),
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.helpBtn, gHelp, a.showHelp, tip("Shortcuts", actHelp)) }),
+	)
+}
+
+// tabletTopBar is a tablet's top row when its buttons show: undo and redo
+// at the left edge, the tools in the middle, the page's actions at the
+// right edge, all on one line so nothing hangs over the page (as in the
+// docked toolbars of tablet note apps). It reports false, drawing nothing,
+// when they don't fit side by side (a narrow, portrait screen): then the
+// usual layout takes over.
+func (a *App) tabletTopBar(gtx C, edge unit.Dp) (dock, actions image.Rectangle, ok bool) {
+	g := gtx
+	g.Constraints.Min = image.Point{}
+	undo := recordWidget(g, func(gtx C) D { return pill(gtx, a.undoButtons) })
+	more := recordWidget(g, func(gtx C) D { return pill(gtx, a.pageButtons) })
+	tools := recordWidget(g, a.dock)
+	w, e, gap := gtx.Constraints.Max.X, gtx.Dp(edge), gtx.Dp(12)
+	uw, mw, dw := undo.dims.Size.X, more.dims.Size.X, tools.dims.Size.X
+	if uw+dw+mw+2*gap+2*e > w {
+		return dock, actions, false
+	}
+	dh := tools.dims.Size.Y
+	place := func(r recorded, x int) image.Rectangle {
+		y := e + (dh-r.dims.Size.Y)/2 // centred on the tools' row
+		t := offset(gtx, x, y)
+		r.call.Add(gtx.Ops)
+		t.Pop()
+		return image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x, y).Add(r.dims.Size)}
+	}
+	place(undo, e)
+	actions = place(more, w-e-mw)
+	// The tools in the middle of the window, or as near it as the groups
+	// at the sides allow.
+	x := min(max((w-dw)/2, e+uw+gap), w-e-mw-gap-dw)
+	dock = place(tools, x)
+	return dock, actions, true
 }
 
 // ---- canvas area with floating controls ----
@@ -253,11 +307,25 @@ func (a *App) canvasArea(gtx C) D {
 	}
 	// Corners show their controls only while the pointer is near them (or
 	// a panel they control is open), keeping the page uncluttered.
-	topRight := a.cfg.KeepButtons || a.hoverNear(gtx, "tr", image.Rect(size.X-gtx.Dp(400), 0, size.X, gtx.Dp(actionsTop)+gtx.Dp(100))) ||
+	topRight := a.cfg.KeepButtons || !touchUI && a.hoverNear(gtx, "tr", image.Rect(size.X-gtx.Dp(400), 0, size.X, gtx.Dp(actionsTop)+gtx.Dp(100))) ||
 		a.showPages || a.showSetup || a.showHelp || a.tourUI.on || a.stickerUI.on
-	bottomLeft := a.cfg.KeepButtons || a.hoverNear(gtx, "bl", image.Rect(0, size.Y-gtx.Dp(110), gtx.Dp(380), size.Y)) || a.showMenu
+	bottomLeft := a.cfg.KeepButtons || !touchUI && a.hoverNear(gtx, "bl", image.Rect(0, size.Y-gtx.Dp(110), gtx.Dp(380), size.Y)) || a.showMenu
+	// A tablet puts its top buttons on one row with the tools, when they fit.
+	oneRow, dockRect := false, image.Rectangle{}
+	if touchUI && topRight && !a.focus {
+		if d, act, ok := a.tabletTopBar(gtx, edge); ok {
+			oneRow, dockRect, top = true, d, 64
+			a.tourUI.actions, a.actionsW = act, act.Dx()
+		}
+	}
+	rightPanels := unit.Dp(edge) // where panels on the right stand off the edge
 	if !a.focus {
-		if topRight {
+		if topRight && !oneRow && touchUI {
+			// A tablet without room for one row: a slim column at the right.
+			rail := atRect(gtx, layout.NE, layout.Inset{Top: actionsTop, Right: edge}, a.tabletRail)
+			a.tourUI.actions = rail
+			rightPanels += unit.Dp(float32(rail.Dx())/gtx.Metric.PxPerDp) + 8
+		} else if topRight && !oneRow {
 			a.tourUI.actions = atRect(gtx, layout.NE, layout.Inset{Top: actionsTop, Right: edge}, a.actionsPill)
 			a.actionsW = a.tourUI.actions.Dx()
 		}
@@ -265,12 +333,15 @@ func (a *App) canvasArea(gtx C) D {
 			at(gtx, layout.W, layout.Inset{Left: edge, Top: top, Bottom: 70}, a.pagesPanel)
 		}
 		if a.showSetup {
-			at(gtx, layout.E, layout.Inset{Right: edge, Top: top, Bottom: 70}, a.setupPanel)
+			at(gtx, layout.E, layout.Inset{Right: rightPanels, Top: top, Bottom: 70}, a.setupPanel)
 		} else if a.stickerUI.on {
-			at(gtx, layout.E, layout.Inset{Right: edge, Top: top, Bottom: 70}, a.stickerPanel)
+			at(gtx, layout.E, layout.Inset{Right: rightPanels, Top: top, Bottom: 70}, a.stickerPanel)
 		}
 	}
-	dock := atRect(gtx, layout.N, layout.Inset{Top: edge}, a.dock)
+	dock := dockRect
+	if !oneRow {
+		dock = atRect(gtx, layout.N, layout.Inset{Top: edge}, a.dock)
+	}
 	a.tourUI.dock, a.lastDock = dock, dock
 	// The colour & thickness button comes just before the favourites.
 	sx := dock.Max.X - gtx.Dp(6) - a.favRowW
@@ -290,14 +361,22 @@ func (a *App) canvasArea(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(a.menuPill),
 				layout.Rigid(func(gtx C) D {
-					if !bottomLeft {
+					if !touchUI {
+						return D{}
+					}
+					return layout.Inset{Left: 8}.Layout(gtx, a.cornersPill)
+				}),
+				layout.Rigid(func(gtx C) D {
+					if !bottomLeft || touchUI { // a tablet has them in the eye's pill
 						return D{}
 					}
 					return layout.Inset{Left: 8}.Layout(gtx, a.pagePill)
 				}),
 			)
 		})
-		a.tourUI.zoom = atRect(gtx, layout.SE, layout.UniformInset(edge), a.zoomPill)
+		if !touchUI || a.cfg.KeepButtons { // a tablet shows zoom with the rest, from the eye button
+			a.tourUI.zoom = atRect(gtx, layout.SE, layout.UniformInset(edge), a.zoomPill)
+		}
 	}
 	a.focusHintView(gtx)
 	return D{Size: size}
@@ -828,20 +907,21 @@ func (a *App) floatBar(gtx C, r image.Rectangle, w layout.Widget) {
 	call.Add(gtx.Ops)
 }
 
-func (a *App) pagePill(gtx C) D {
-	return pill(gtx, func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.pagePrev, gUp, false, "Previous page  PgUp") }),
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx C) D {
-					return a.text(gtx, fmt.Sprintf("%d / %d", a.cv.Current()+1, len(a.doc.Pages)), cText, 13)
-				})
-			}),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.pageNext, gDown, false, "Next page  PgDn") }),
-			layout.Rigid(vsep),
-			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.addPage, gAdd, false, "Add page") }),
-		)
-	})
+func (a *App) pagePill(gtx C) D { return pill(gtx, a.pageNav) }
+
+// pageNav is the page pill's buttons: previous, which page, next, add.
+func (a *App) pageNav(gtx C) D {
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.pagePrev, gUp, false, "Previous page  PgUp") }),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx C) D {
+				return a.text(gtx, fmt.Sprintf("%d / %d", a.cv.Current()+1, len(a.doc.Pages)), cText, 13)
+			})
+		}),
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.pageNext, gDown, false, "Next page  PgDn") }),
+		layout.Rigid(vsep),
+		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.addPage, gAdd, false, "Add page") }),
+	)
 }
 
 func (a *App) zoomPill(gtx C) D {
@@ -1218,26 +1298,39 @@ func (a *App) menuCard(gtx C) D {
 		label, key string
 	}{
 		{gHome, "Home · all notebooks", keyLabel(actHome)}, {gAdd, "New notebook", keyLabel(actNew)}, {gWindow, "New window", keyLabel(actNewWindow)}, {gAccount, "New window for another account", ""}, {iconGlyph(iconsFolder), "Open…", keyLabel(actOpen)}, {gPDF, "Annotate a PDF…", ""}, {iconGlyph(iconsSave), "Save", keyLabel(actSave)},
-		{iconGlyph(iconsSave), "Save as…", keyLabel(actSaveAs)}, {gImage, "Insert image…", "or " + kb(kSC, "V").label()},
+		{iconGlyph(iconsSave), "Save as…", keyLabel(actSaveAs)}, {gImage, "Insert image…", pasteHint()},
 		{gPDF, "Insert PDF pages after this one…", ""}, {gImage, "Insert picture as a new page…", ""}, {gExport, "Export as PDF…", keyLabel(actExport)},
 		{gExport, "Export page as PNG…", ""}, {gHelp, "Keyboard shortcuts", keyLabel(actHelp)}, {gHelp, "Take the tour", ""},
+		{gSearch, "Search everything…", keyLabel(actPalette)},
 	}
 	return card(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		ch := []layout.FlexChild{}
 		for i, it := range items {
 			i, it := i, it
+			if !menuItemShown(i) {
+				continue
+			}
 			ch = append(ch, layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuItems[i], it.g, it.label, it.key) }))
 		}
 		ch = append(ch,
 			layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuSettings, gSettings, "Settings", keyLabel(actSettings)) }),
 			layout.Rigid(func(gtx C) D {
+				if touchUI { // a tablet: the notebooks are kept in the app, no folder to show
+					return D{}
+				}
 				return layout.Inset{Left: 8, Top: 6}.Layout(gtx, func(gtx C) D { return a.title(gtx, "SAVE FOLDER") })
 			}),
 			layout.Rigid(func(gtx C) D {
+				if touchUI {
+					return D{}
+				}
 				return a.menuRow(gtx, &a.saveFolderBtn, iconGlyph(iconsFolder), shortPath(a.cfg.Dir()), "Change…")
 			}),
 			layout.Rigid(func(gtx C) D {
+				if touchUI {
+					return D{}
+				}
 				return a.menuRow(gtx, &a.revealFolderBtn, gWindow, "Show save folder", "")
 			}),
 			layout.Rigid(func(gtx C) D {
@@ -1280,6 +1373,12 @@ func (a *App) menuCard(gtx C) D {
 					return a.menuRow(gtx, &a.recent[i], gPages, filepath.Base(p), "")
 				}))
 			}
+		}
+		if touchUI { // bigger on a tablet, so it may be taller than the screen: it scrolls
+			a.menuList.Axis = layout.Vertical
+			return material.List(a.th, &a.menuList).Layout(gtx, 1, func(gtx C, _ int) D {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
+			})
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
 	})
@@ -1625,5 +1724,59 @@ func (a *App) fontMenu(gtx C, dd *fontDrop, cur string) D {
 			}))
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	})
+}
+
+// menuItemShown: whether the ☰ menu has its item i (see menuCard). A tablet
+// has no windows or keyboard, and the last item (search) is only on a
+// tablet, where there's no menu bar to find things in.
+func menuItemShown(i int) bool {
+	switch i {
+	case 2, 3, 13: // new window, new window for another account, keyboard shortcuts
+		return !touchUI
+	case 15: // search everything
+		return touchUI
+	}
+	return true
+}
+
+// pasteHint is the ☰ menu's reminder that an image can be pasted (none on
+// a tablet: no keyboard).
+func pasteHint() string {
+	if touchUI {
+		return ""
+	}
+	return "or " + kb(kSC, "V").label()
+}
+
+// cornersPill is a tablet's show / hide button for the buttons in a
+// notebook's corners (the page, zoom and actions): on a desktop they come
+// up when the pointer is near, but a tablet has no hover. Hidden, the page
+// is clear for writing; the choice is kept (Keep buttons in view).
+func (a *App) cornersPill(gtx C) D {
+	g, tipText := iconGlyph(icons.ActionVisibility), "Show the page, zoom and undo buttons"
+	if a.cfg.KeepButtons {
+		g, tipText = iconGlyph(icons.ActionVisibilityOff), "Hide the buttons"
+	}
+	eye := func(gtx C) D { return a.iconBtn(gtx, &a.cornersBtn, g, false, tipText) }
+	if !a.cfg.KeepButtons {
+		return pill(gtx, eye)
+	}
+	// Shown: the page buttons join it, one pill instead of two.
+	return pill(gtx, func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(eye), layout.Rigid(vsep), layout.Rigid(a.pageNav))
+	})
+}
+
+// tabletRail is a tablet's top buttons when they don't fit beside the tools
+// (portrait): a slim column at the right edge, undo and redo first, then
+// the page's actions, covering only the page's margin.
+func (a *App) tabletRail(gtx C) D {
+	return pill(gtx, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx C) D { return a.undoButtonsOn(gtx, layout.Vertical) }),
+			layout.Rigid(hsep),
+			layout.Rigid(func(gtx C) D { return a.pageButtonsOn(gtx, layout.Vertical) }),
+		)
 	})
 }

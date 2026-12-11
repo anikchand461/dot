@@ -152,9 +152,10 @@ func (a *App) handleClicks(gtx C) {
 
 	// Menu.
 	actions := []func(){a.goHome, a.newNotebook, func() { a.newWindow("") }, a.newProfileWindow, a.doOpen, a.choosePDF, func() { a.doSave(false, false) }, func() { a.doSave(true, false) },
-		a.insertImageFile, a.insertPDFPages, a.insertImagePage, a.exportPDF, a.exportPNG, func() { a.showHelp = true }, a.replayTour}
-	for i := range a.menuItems {
-		if a.menuItems[i].Clicked(gtx) {
+		a.insertImageFile, a.insertPDFPages, a.insertImagePage, a.exportPDF, a.exportPNG, func() { a.showHelp = true }, a.replayTour,
+		a.openPalette}
+	for i := range actions {
+		if menuItemShown(i) && a.menuItems[i].Clicked(gtx) {
 			a.showMenu = false
 			actions[i]()
 		}
@@ -170,6 +171,10 @@ func (a *App) handleClicks(gtx C) {
 	if a.revealFolderBtn.Clicked(gtx) {
 		a.showMenu = false
 		a.revealSaveFolder()
+	}
+	if a.cornersBtn.Clicked(gtx) { // a tablet's eye button
+		a.cfg.KeepButtons = !a.cfg.KeepButtons
+		settings.Save(a.collectSettings())
 	}
 	if a.themeBtn.Clicked(gtx) {
 		a.toggleTheme()
@@ -505,7 +510,11 @@ func (a *App) handleClicks(gtx C) {
 		if len(a.doc.Pages) > 1 {
 			cv.ClearSelection()
 			a.hist.Do(a.doc, &document.DeletePage{Index: cur})
-			a.notify("Page deleted — " + keyLabel(actUndo) + " to undo")
+			if k := keyLabel(actUndo); k != "" {
+				a.notify("Page deleted — " + k + " to undo")
+			} else {
+				a.notify("Page deleted — Undo brings it back")
+			}
 		} else {
 			a.notify("A notebook needs at least one page")
 		}

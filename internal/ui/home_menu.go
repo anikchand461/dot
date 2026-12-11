@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -52,6 +54,31 @@ func (a *App) openNoteMenu(n *noteInfo) {
 	h.noteMenu = noteMenu{path: n.path, at: h.pressAt}
 }
 
+// noteHold is a finger held on a notebook card: after holdFor without
+// moving, its menu opens (a tablet's right-click).
+type noteHold struct {
+	n     *noteInfo // the card held; nil when none
+	at    f32.Point
+	since time.Time
+	fired *noteInfo // its menu opened: the click when the finger lifts is ignored
+}
+
+const holdFor = 450 * time.Millisecond
+
+func (h *noteHold) track(gtx C, n *noteInfo, e pointer.Event) {
+	switch e.Kind {
+	case pointer.Press:
+		h.n, h.at, h.since, h.fired = n, e.Position, gtx.Now, nil
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(holdFor)})
+	case pointer.Drag:
+		if d := e.Position.Sub(h.at); d.X*d.X+d.Y*d.Y > float32(gtx.Dp(10)*gtx.Dp(10)) {
+			h.n = nil // a scroll, not a hold
+		}
+	default:
+		h.n = nil
+	}
+}
+
 func (a *App) noteMenuClicks(gtx C) {
 	h := &a.homeUI
 	for { // where in the window the pointer was last pressed
@@ -67,16 +94,31 @@ func (a *App) noteMenuClicks(gtx C) {
 		}
 	}
 	a.followPointer()
+	kinds := pointer.Press
+	if touchUI {
+		kinds |= pointer.Drag | pointer.Release | pointer.Cancel
+	}
 	for _, n := range h.all {
 		for {
-			ev, ok := gtx.Event(pointer.Filter{Target: &n.area, Kinds: pointer.Press})
+			ev, ok := gtx.Event(pointer.Filter{Target: &n.area, Kinds: kinds})
 			if !ok {
 				break
 			}
-			if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons.Contain(pointer.ButtonSecondary) {
+			e, ok := ev.(pointer.Event)
+			if !ok {
+				continue
+			}
+			if e.Kind == pointer.Press && e.Source == pointer.Mouse && e.Buttons.Contain(pointer.ButtonSecondary) {
 				a.openNoteMenu(n)
 			}
+			if touchUI && e.Source == pointer.Touch {
+				h.hold.track(gtx, n, e)
+			}
 		}
+	}
+	if touchUI && h.hold.n != nil && gtx.Now.Sub(h.hold.since) >= holdFor {
+		a.openNoteMenu(h.hold.n)
+		h.hold.fired, h.hold.n = h.hold.n, nil
 	}
 	m := &h.noteMenu
 	for {
@@ -139,8 +181,11 @@ func (a *App) noteMenuView(gtx C) {
 		items = append(items, item{&m.window, gWindow, "Open in a new window", actNoteWindow})
 	}
 	items = append(items, item{}, item{&m.pin, gPin, pin, actNotePin}, item{&m.tags, gTag, "Tags…", actNoteTags},
-		item{}, item{&m.rename, gRename, "Rename", actNoteRename}, item{&m.dup, gCopy, "Duplicate", actNoteCopy}, item{&m.reveal, gSearch, "Show in " + a.fileManagerName(), actNoteReveal},
-		item{}, item{&m.trash, gDelete, "Move to Trash", actNoteTrash})
+		item{}, item{&m.rename, gRename, "Rename", actNoteRename}, item{&m.dup, gCopy, "Duplicate", actNoteCopy})
+	if !touchUI { // a tablet has no file manager to show it in
+		items = append(items, item{&m.reveal, gSearch, "Show in " + a.fileManagerName(), actNoteReveal})
+	}
+	items = append(items, item{}, item{&m.trash, gDelete, "Move to Trash", actNoteTrash})
 
 	edge, pad := gtx.Dp(8), gtx.Dp(6)
 	w := min(gtx.Dp(224), full.X-2*edge)

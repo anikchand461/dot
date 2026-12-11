@@ -80,12 +80,12 @@ var accents = []struct {
 // page is, in %: the same in every window.
 var (
 	accentName string
-	uiScale    = 100
+	uiScale    = defaultUIScale
 )
 
 // setUIScale takes a saved size; anything odd is 100.
 func setUIScale(pct int) {
-	uiScale = 100
+	uiScale = defaultUIScale
 	if pct >= 80 && pct <= 140 {
 		uiScale = pct
 	}

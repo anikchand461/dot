@@ -106,6 +106,7 @@ type homeState struct {
 	sel                                         homeSel
 	noteMenu                                    noteMenu  // a notebook's right-click menu
 	pressAt                                     f32.Point // where the window was last pressed (and its tag)
+	hold                                        noteHold  // a finger held on a notebook (tablets)
 	pinned                                      int       // how many of the notebooks showing come first
 }
 
@@ -389,6 +390,10 @@ func (a *App) homeClicks(gtx C) {
 	}
 	for _, n := range h.all {
 		if c, ok := n.click.Update(gtx); ok {
+			if h.hold.fired == n { // the long press opened its menu: lifting the finger doesn't open it
+				h.hold.fired = nil
+				continue
+			}
 			if runtime.GOOS == "darwin" && c.Modifiers.Contain(key.ModCtrl) { // a right click there
 				a.openNoteMenu(n)
 				continue

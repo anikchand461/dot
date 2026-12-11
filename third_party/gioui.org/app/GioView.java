@@ -365,6 +365,10 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		getParent().requestSendAccessibilityEvent(this, event);
 	}
 
+	private static boolean isPen(int tool) {
+		return tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER;
+	}
+
 	private void dispatchMotionEvent(MotionEvent event) {
 		if (nhandle == 0) {
 			return;
@@ -372,6 +376,12 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		for (int j = 0; j < event.getHistorySize(); j++) {
 			long time = event.getHistoricalEventTime(j);
 			for (int i = 0; i < event.getPointerCount(); i++) {
+				if (isPen(event.getToolType(i))) { // dot!: the pen's pressure and tilt, read with the event
+					onStylus(event.getHistoricalPressure(i, j),
+							event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, j),
+							event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, i, j), time,
+							event.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER);
+				}
 				onTouchEvent(
 						nhandle,
 						event.ACTION_MOVE,
@@ -391,6 +401,11 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 			int pact = event.ACTION_MOVE;
 			if (i == idx) {
 				pact = act;
+			}
+			if (isPen(event.getToolType(i))) {
+				onStylus(event.getPressure(i), event.getAxisValue(MotionEvent.AXIS_TILT, i),
+						event.getAxisValue(MotionEvent.AXIS_ORIENTATION, i), event.getEventTime(),
+						event.getToolType(i) == MotionEvent.TOOL_TYPE_ERASER);
 			}
 			onTouchEvent(
 					nhandle,
@@ -559,6 +574,7 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 	static private native void onWindowInsets(long handle, int top, int right, int bottom, int left);
 	static public native void onLowMemory();
 	static private native void onTouchEvent(long handle, int action, int pointerID, int tool, float x, float y, float scrollX, float scrollY, int buttons, long time);
+	static private native void onStylus(float pressure, float tilt, float orientation, long time, boolean eraser);
 	static private native void onKeyEvent(long handle, int code, int character, boolean pressed, long time);
 	static private native void onFrameCallback(long handle);
 	static private native boolean onBack(long handle);

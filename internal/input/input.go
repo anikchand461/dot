@@ -27,6 +27,8 @@ type Reading struct {
 	// Merged are earlier pen samples the OS bundled into this event,
 	// oldest first (Windows does when the app is busy).
 	Merged []Sample
+	// Eraser: the pen's eraser end made it (Android).
+	Eraser bool
 }
 
 // Sample is a pen sample the OS bundled into a later event.
@@ -139,6 +141,12 @@ func (p *Provider) Merged(t time.Duration) []Sample {
 		return r.Merged
 	}
 	return nil
+}
+
+// EraserAt reports whether the pen's eraser end made the event at time t.
+func (p *Provider) EraserAt(t time.Duration) bool {
+	r, ok := p.native.At(t)
+	return ok && r.Eraser
 }
 
 func clamp(v, lo, hi float32) float32 { return max(lo, min(hi, v)) }

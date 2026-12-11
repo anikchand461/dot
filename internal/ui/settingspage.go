@@ -103,8 +103,13 @@ func (a *App) openSettings() {
 	a.measureLibrary()
 }
 
-// uiSizes are the sizes the interface can be, in %.
-var uiSizes = [3]int{90, 100, 115}
+// uiSizes are the sizes the interface can be, in % (bigger on a tablet).
+var uiSizes = interfaceSizes
+
+// tabletSkips are settings a tablet doesn't have: no folder to show or
+// pick, no hover for buttons to hide behind, no pointer, no keyboard.
+var tabletSkips = map[string]bool{"Notebook folder": true, "Keep buttons in view": true, "Pen pointer": true,
+	"Focus mode reminder": true, "Keyboard shortcuts": true}
 
 func (a *App) settingsClicks(gtx C) {
 	s := &a.settingsUI
@@ -442,6 +447,9 @@ func (a *App) settingsView(gtx C) D {
 			var ch []layout.FlexChild
 			y := 0 // how far down the column each group starts
 			for _, g := range groups {
+				if touchUI {
+					g.rows = slices.DeleteFunc(slices.Clone(g.rows), func(r setting) bool { return tabletSkips[r.name] })
+				}
 				ch = append(ch, layout.Rigid(func(gtx C) D {
 					d := a.settingsGroup(gtx, g, y)
 					y += d.Size.Y

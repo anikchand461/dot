@@ -1017,7 +1017,19 @@ func Java_org_gioui_GioView_onTouchEvent(env *C.JNIEnv, class C.jclass, handle C
 	case C.AMOTION_EVENT_TOOL_TYPE_FINGER:
 		src = pointer.Touch
 	case C.AMOTION_EVENT_TOOL_TYPE_STYLUS:
-		src = pointer.Touch
+		// dot!: a pen is a pointer that writes, like a mouse with its
+		// button held while it touches; fingers stay touches (they pan).
+		src = pointer.Mouse
+		if kind != pointer.Release && kind != pointer.Cancel {
+			btns |= pointer.ButtonPrimary
+		}
+	case C.AMOTION_EVENT_TOOL_TYPE_ERASER:
+		// dot!: the pen's eraser end writes too; StylusAt says it's the
+		// eraser, and the canvas erases with it.
+		src = pointer.Mouse
+		if kind != pointer.Release && kind != pointer.Cancel {
+			btns |= pointer.ButtonPrimary
+		}
 	case C.AMOTION_EVENT_TOOL_TYPE_MOUSE:
 		src = pointer.Mouse
 	case C.AMOTION_EVENT_TOOL_TYPE_UNKNOWN:

@@ -385,6 +385,15 @@ func vsep(gtx C) D {
 	})
 }
 
+// hsep is vsep lying down: a line between groups in a column of buttons.
+func hsep(gtx C) D {
+	return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+		sz := image.Pt(gtx.Dp(24), gtx.Dp(1))
+		paint.FillShape(gtx.Ops, cBorder, clip.Rect{Max: sz}.Op())
+		return D{Size: sz}
+	})
+}
+
 // flow lays widgets out left to right, wrapping to new rows.
 func flow(gtx C, ws ...layout.Widget) D {
 	maxW := gtx.Constraints.Max.X

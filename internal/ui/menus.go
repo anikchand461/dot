@@ -417,5 +417,5 @@ func (a *App) menuAction(gtx C, act action) {
 // menuBarShown: the window draws the menus itself.
 func menuBarShown(a *App) bool {
 	s := a.active()
-	return !menubar.Native && (s.home || !s.focus)
+	return !menubar.Native && !touchUI && (s.home || !s.focus) // a tablet has the ☰ menu and search instead
 }

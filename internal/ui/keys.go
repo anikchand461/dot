@@ -451,6 +451,9 @@ func keyOf(id action) binding {
 
 // keyLabel is the key for id as shown in menus and tooltips ("" if none).
 func keyLabel(id action) string {
+	if touchUI { // a tablet: no keyboard to press it on
+		return ""
+	}
 	if b := keyOf(id); b.Name != "" {
 		return b.label()
 	}
