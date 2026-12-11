@@ -100,7 +100,11 @@ func (a *App) homeShow(gtx C, shown []*noteInfo, query string, rail bool) {
 	page := a.homePage()
 	switch page {
 	case "notebooks", "templates", "settings":
-		backdrop(gtx, !a.cfg.NoPenArt) // stays put while pages change
+		if touchUI { // the same, kept from frame to frame (backdrop_cache.go)
+			a.backdropCache.draw(gtx, !a.cfg.NoPenArt)
+		} else {
+			backdrop(gtx, !a.cfg.NoPenArt) // stays put while pages change
+		}
 	}
 	if key := page + a.homeDir(); key != h.page {
 		if h.page != "" {

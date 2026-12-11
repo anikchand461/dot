@@ -41,11 +41,37 @@ func pickedName(f any, def string) string {
 	return def
 }
 
+// keepPDF keeps a picked PDF that has no path (Android), in a hidden
+// folder in the notebooks folder: its notebook, made beside it, is what
+// Home shows (a .dott holds its own copy of the PDF), not the two.
+func (a *App) keepPDF(name string, data []byte) (string, error) {
+	return keepCopyIn(filepath.Join(a.cfg.Dir(), ".pdfs"), name, data)
+}
+
+// hiddenPDF reports whether Home leaves out the file at p: on a tablet, a
+// PDF with a notebook of the same name beside it, which is its notes (and
+// opens it). Picked PDFs were kept beside their notebooks in 0.16.3.
+func hiddenPDF(p string) bool {
+	if !touchUI || !strings.EqualFold(filepath.Ext(p), ".pdf") {
+		return false
+	}
+	stem := strings.TrimSuffix(p, filepath.Ext(p))
+	for _, ext := range []string{".dott", ".xopp", ".ink"} {
+		if _, err := os.Stat(stem + ext); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // keepCopy writes data into the notebooks folder as name ("name 2", … if
 // another file has it; the same file picked again is reused), and returns
 // its path.
 func (a *App) keepCopy(name string, data []byte) (string, error) {
-	dir := a.cfg.Dir()
+	return keepCopyIn(a.cfg.Dir(), name, data)
+}
+
+func keepCopyIn(dir, name string, data []byte) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

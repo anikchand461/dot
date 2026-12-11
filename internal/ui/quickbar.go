@@ -130,6 +130,8 @@ type quickState struct {
 	styleFull bool // More was tapped: the full panel shows
 
 	goHomeBtn widget.Clickable // Home, beside undo and redo (tablets and phones)
+
+	backdropCache backdropCache // Home's backdrop, kept between frames on a tablet
 }
 
 // pickFailed is what to do when the system's file picker fails: nothing if

@@ -80,3 +80,24 @@ func TestPickerTypes(t *testing.T) {
 		t.Errorf("Open: %q, want any file", got)
 	}
 }
+
+// A picked PDF with no path is kept out of sight (its notebook is what
+// Home shows); on a tablet a PDF with a notebook of its name beside it is
+// hidden. A desktop shows every PDF, as always.
+func TestKeepPDFHidden(t *testing.T) {
+	dir := t.TempDir()
+	a := &App{cfg: settings.Settings{SaveDir: dir}}
+	p, err := a.keepPDF("Notes.pdf", []byte("%PDF x"))
+	if err != nil || p != filepath.Join(dir, ".pdfs", "Notes.pdf") {
+		t.Fatalf("keepPDF: %q, %v", p, err)
+	}
+	beside := filepath.Join(dir, "Lecture.pdf")
+	os.WriteFile(beside, []byte("%PDF y"), 0o644)
+	if hiddenPDF(beside) {
+		t.Error("a PDF on its own is hidden")
+	}
+	os.WriteFile(filepath.Join(dir, "Lecture.dott"), []byte("x"), 0o644)
+	if hiddenPDF(beside) != touchUI {
+		t.Errorf("a PDF beside its notebook: hidden %v, want %v (touchUI)", hiddenPDF(beside), touchUI)
+	}
+}

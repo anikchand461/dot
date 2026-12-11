@@ -166,7 +166,7 @@ func (a *App) scanNotes() {
 				}
 				return nil
 			}
-			if isHomeFile(p) {
+			if isHomeFile(p) && !hiddenPDF(p) {
 				if info, err := d.Info(); err == nil {
 					files = append(files, found{p, info.ModTime()})
 				}
@@ -187,7 +187,7 @@ func (a *App) scanNotes() {
 						switch {
 						case s.IsDir() && !skipFolder(s.Name()):
 							f.subs++
-						case !s.IsDir() && isHomeFile(s.Name()):
+						case !s.IsDir() && isHomeFile(s.Name()) && !hiddenPDF(filepath.Join(f.path, s.Name())):
 							f.notes++
 						}
 					}

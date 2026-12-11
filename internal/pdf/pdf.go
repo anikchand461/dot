@@ -44,29 +44,45 @@ func instance() (pdfium.Pdfium, error) {
 	if eng.inst != nil || eng.err != nil {
 		return eng.inst, eng.err
 	}
+	var err error
+	for _, rc := range engineRuntimes() { // the first that starts
+		var pool pdfium.Pool
+		var inst pdfium.Pdfium
+		if pool, inst, err = startEngine(rc); err == nil {
+			eng.pool, eng.inst, eng.docs = pool, inst, map[string]references.FPDF_DOCUMENT{}
+			return inst, nil
+		}
+	}
+	eng.err = fmt.Errorf("start PDF engine: %w", err)
+	return nil, eng.err
+}
+
+func startEngine(rc wazero.RuntimeConfig) (pool pdfium.Pool, inst pdfium.Pdfium, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			pool, inst, err = nil, nil, fmt.Errorf("%v", r)
+		}
+	}()
 	// PDFium is built with WebAssembly exception handling.
-	rc := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
+	rc = rc.WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
 	if dir, err := os.UserCacheDir(); err == nil {
 		if cache, err := wazero.NewCompilationCacheWithDir(filepath.Join(dir, "dot", "pdfium")); err == nil {
 			rc = rc.WithCompilationCache(cache)
 		}
 	}
-	pool, err := webassembly.Init(webassembly.Config{
+	pool, err = webassembly.Init(webassembly.Config{
 		Context: context.Background(), MinIdle: 1, MaxIdle: 1, MaxTotal: 1, RuntimeConfig: rc,
 		FSConfig: engineFS(),                       // none on Android (engine_fs_android.go)
 		Stdout:   engineOut(), Stderr: engineOut(), // none on Windows (engine_out_windows.go)
 	})
 	if err != nil {
-		eng.err = fmt.Errorf("start PDF engine: %w", err)
-		return nil, eng.err
+		return nil, nil, err
 	}
-	inst, err := pool.GetInstance(time.Minute)
-	if err != nil {
-		eng.err = fmt.Errorf("start PDF engine: %w", err)
-		return nil, eng.err
+	if inst, err = pool.GetInstance(time.Minute); err != nil {
+		pool.Close()
+		return nil, nil, err
 	}
-	eng.pool, eng.inst, eng.docs = pool, inst, map[string]references.FPDF_DOCUMENT{}
-	return inst, nil
+	return pool, inst, nil
 }
 
 // Trim shuts PDFium down when it has had nothing to do for idle and

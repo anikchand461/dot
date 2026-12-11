@@ -28,6 +28,7 @@ import (
 	"gioui.org/app"
 	"gioui.org/unit"
 
+	"dot/internal/pdf"
 	"dot/internal/profile"
 	"dot/internal/ui"
 	"dot/internal/update"
@@ -35,6 +36,7 @@ import (
 
 func main() {
 	useAppStorage()
+	pdf.Compile = true   // PDFs open and draw at a computer's speed (internal/pdf/engine_fs_android.go)
 	update.ApplyStaged() // an installed update's APK goes
 	profile.Set("")
 	profile.Claim()

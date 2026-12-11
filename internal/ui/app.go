@@ -157,7 +157,7 @@ func (a *App) insertPDFPages() {
 			if err != nil {
 				return func() { a.notify("Couldn't read PDF: " + err.Error()) }
 			}
-			path, err = a.keepCopy(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
+			path, err = a.keepPDF(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
 			if err != nil {
 				return func() { a.notify("Couldn't keep PDF: " + err.Error()) }
 			}
@@ -893,7 +893,11 @@ func (a *App) doOpen() {
 				if err != nil {
 					return func() { a.notify("Couldn't read " + n + ": " + err.Error()) }
 				}
-				if name, err = a.keepCopy(n, data); err != nil {
+				keep := a.keepCopy
+				if strings.EqualFold(filepath.Ext(n), ".pdf") {
+					keep = a.keepPDF
+				}
+				if name, err = keep(n, data); err != nil {
 					return func() { a.notify("Couldn't keep " + n + ": " + err.Error()) }
 				}
 			}
@@ -1065,7 +1069,7 @@ func (a *App) choosePDF() {
 			if err != nil {
 				return func() { a.notify("Couldn't read PDF: " + err.Error()) }
 			}
-			path, err = a.keepCopy(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
+			path, err = a.keepPDF(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
 			if err != nil {
 				return func() { a.notify("Couldn't keep PDF: " + err.Error()) }
 			}
@@ -1078,6 +1082,10 @@ func (a *App) choosePDF() {
 // your other notebooks (in the save folder, <name>.dott or .xopp) that points at the
 // PDF; opening the same PDF again resumes it.
 func (a *App) openPDF(path string) {
+	if touchUI {
+		a.openPDFTouch(path)
+		return
+	}
 	if a.doc.Dirty {
 		a.saveNow(a.savePath())
 	}
