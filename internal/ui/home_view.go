@@ -87,6 +87,8 @@ func (a *App) homeView(gtx C) D {
 		a.accountIntro(gtx)
 	} else if a.homePage() == "notebooks" && a.showSearchIntro() {
 		a.searchIntro(gtx)
+	} else if a.homePage() == "notebooks" && a.showWhatsNew() {
+		a.whatsNewCard(gtx)
 	}
 	return D{Size: size}
 }

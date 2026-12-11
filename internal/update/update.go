@@ -19,7 +19,13 @@ import (
 
 // Version is this build's version. Release builds set it with
 // -ldflags "-X dot/internal/update.Version=0.7.0" (see scripts/).
-var Version = "0.6.0"
+var Version = devVersion
+
+// devVersion is the version of a build that didn't set one (go run, tests).
+const devVersion = "0.6.0"
+
+// Released reports whether this is a release build, with its version set.
+func Released() bool { return Version != devVersion }
 
 // latestURL is GitHub's "latest release" for dot!.
 const latestURL = releasesURL + "/latest"

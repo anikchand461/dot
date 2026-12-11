@@ -266,7 +266,7 @@ func (a *App) resetSettings() {
 	old, d := a.cfg, settings.Default()
 	d.SaveDir, d.Recent, d.RecentColors, d.PenFavs, d.Keys = old.SaveDir, old.Recent, old.RecentColors, old.PenFavs, old.Keys
 	d.TourDone, d.HomeTourDone, d.AccountIntroDone = old.TourDone, old.HomeTourDone, old.AccountIntroDone
-	d.SearchIntroDone = old.SearchIntroDone
+	d.SearchIntroDone, d.NotesSeen = old.SearchIntroDone, old.NotesSeen
 	a.cfg = d
 	a.applySettings()
 	a.matchInk(a.doc.Pages[0])

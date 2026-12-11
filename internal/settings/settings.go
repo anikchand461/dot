@@ -87,6 +87,9 @@ type Settings struct {
 	// SearchIntroDone: the card on Home saying ⌘P (Ctrl+P) searches
 	// everything has been seen.
 	SearchIntroDone bool `json:",omitempty"`
+	// NotesSeen is the version whose "What's new" card was closed, so it
+	// shows once after each update.
+	NotesSeen string `json:",omitempty"`
 	// PenFavs are saved pen setups, one tap (or key 1–8) away.
 	PenFavs []PenFav
 	// Keys are the keyboard shortcuts changed from the defaults: action

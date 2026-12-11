@@ -17,6 +17,7 @@ import (
 	"gioui.org/widget/material"
 
 	"dot/internal/settings"
+	"dot/internal/update"
 )
 
 // The first-run tour: a few cards that spotlight the floating controls,
@@ -96,6 +97,7 @@ func (a *App) replayTour() {
 func (a *App) endTour() {
 	if a.tourUI.home {
 		a.cfg.HomeTourDone = true
+		a.cfg.NotesSeen = update.Version // a first install: no What's new for the version it started with
 	} else {
 		a.cfg.TourDone = true
 	}
