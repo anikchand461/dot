@@ -2,11 +2,13 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
 	"gioui.org/op"
 
+	"dot/internal/menubar"
 	"dot/internal/settings"
 	"dot/internal/stats"
 	"dot/internal/update"
@@ -15,8 +17,10 @@ import (
 // Update checks: a few seconds after start, then once a day, dot! asks
 // GitHub for its latest release. If it's newer, Home shows an Update
 // button, the menu says so, and a card slides in once. Nothing is
-// downloaded by itself; the button opens the release page. Checks can be
-// turned off in the menu.
+// downloaded by itself. On a Mac, the button downloads the new version
+// and then becomes "Restart to update"; it's put in place when dot! quits
+// (see update.Download). Elsewhere it opens the release page. Checks can
+// be turned off in the menu.
 
 // updates is shared by every window.
 var updates = struct {
@@ -27,6 +31,10 @@ var updates = struct {
 	latest   update.Release
 	newer    bool
 	told     string // the version a card was shown for
+
+	getting  bool    // downloading the new version
+	got      string  // the version downloaded, ready for a restart
+	progress float32 // how far the download is, 0 to 1
 }{started: time.Now()}
 
 const (
@@ -111,4 +119,86 @@ func (a *App) toggleUpdateChecks() {
 	} else {
 		a.notify("Automatic update checks on")
 	}
+}
+
+// getUpdate is the Update button: download rel (on a Mac that can), or,
+// once it's downloaded, restart into it. Otherwise it opens the release page.
+func (a *App) getUpdate(rel update.Release) {
+	updates.Lock()
+	getting, got := updates.getting, updates.got
+	updates.Unlock()
+	switch {
+	case getting:
+		return
+	case got == rel.Version:
+		if err := update.RestartWhenQuit(); err != nil {
+			a.notify("Couldn't restart: " + err.Error() + " · quit and open dot! to update")
+			return
+		}
+		menubar.QuitApp()
+		return
+	case !update.CanInstall():
+		openExternal(rel.URL)
+		return
+	}
+	updates.Lock()
+	updates.getting, updates.progress = true, 0
+	updates.Unlock()
+	a.notify("Downloading dot! " + rel.Version + "…")
+	a.async(func() func() {
+		var last time.Time
+		err := update.Download(context.Background(), rel, func(done, total int64) {
+			if total <= 0 || time.Since(last) < 100*time.Millisecond {
+				return
+			}
+			last = time.Now()
+			updates.Lock()
+			updates.progress = float32(done) / float32(total)
+			updates.Unlock()
+			a.redraw()
+		})
+		updates.Lock()
+		updates.getting = false
+		if err == nil {
+			updates.got = rel.Version
+		}
+		updates.Unlock()
+		return func() {
+			if err != nil {
+				a.notify("Couldn't download the update (" + err.Error() + ") · opening its page instead")
+				openExternal(rel.URL)
+				return
+			}
+			a.notify("dot! " + rel.Version + " is ready · restart to use it")
+		}
+	})
+}
+
+// updateLabel is what the Update button says: idle as given, then the
+// download's progress, then "Restart to update".
+func updateLabel(rel update.Release, idle string) string {
+	updates.Lock()
+	defer updates.Unlock()
+	switch {
+	case updates.getting:
+		return fmt.Sprintf("Downloading… %d%%", int(updates.progress*100))
+	case updates.got == rel.Version:
+		return "Restart to update"
+	}
+	return idle
+}
+
+// updateTip explains the Update button.
+func updateTip(rel update.Release) string {
+	updates.Lock()
+	defer updates.Unlock()
+	switch {
+	case updates.getting:
+		return "Downloading dot! " + rel.Version
+	case updates.got == rel.Version:
+		return "dot! " + rel.Version + " is downloaded · restart now, or it opens the next time you start dot!"
+	case update.CanInstall():
+		return "Download dot! " + rel.Version + " and install it"
+	}
+	return "Open the dot! " + rel.Version + " download page"
 }

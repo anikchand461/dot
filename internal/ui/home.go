@@ -291,7 +291,7 @@ func (a *App) homeClicks(gtx C) {
 	}
 	if h.updateBtn.Clicked(gtx) {
 		if rel, ok := newerRelease(); ok {
-			openExternal(rel.URL)
+			a.getUpdate(rel)
 		}
 	}
 	if h.avatarBtn.Clicked(gtx) {

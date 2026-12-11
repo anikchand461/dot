@@ -41,17 +41,10 @@ var (
 )
 
 func rcHeat(sec int64) color.NRGBA {
-	switch m := sec / 60; {
-	case sec <= 0:
+	if sec <= 0 {
 		return rcLine
-	case m < 15:
-		return heatDark[0]
-	case m < 45:
-		return heatDark[1]
-	case m < 90:
-		return heatDark[2]
 	}
-	return heatDark[3]
+	return heatShade(sec, heatDarkLo, heatDarkHi)
 }
 
 func rcLabel(gtx C, th *material.Theme, s string, col color.NRGBA, size float32, w font.Weight) D {

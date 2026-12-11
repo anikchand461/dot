@@ -129,6 +129,10 @@ static void mb_install(char *titles) {
 		NSApp.helpMenu = help;
 	});
 }
+// mb_quit quits the app as Quit in the menu does.
+static void mb_quit(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+}
 */
 import "C"
 
@@ -189,3 +193,6 @@ func fill(menu uintptr, title string) {
 		}
 	}
 }
+
+// QuitApp quits the app, as Quit dot! in the menu does.
+func QuitApp() { C.mb_quit() }

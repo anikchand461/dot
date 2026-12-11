@@ -17,6 +17,7 @@ import (
 
 	"dot/internal/profile"
 	"dot/internal/ui"
+	"dot/internal/update"
 )
 
 // memoryLimit is a soft cap on the Go heap: past it the garbage collector
@@ -44,6 +45,11 @@ func main() {
 		debug.SetMemoryLimit(memoryLimit)
 	}
 	startDebugServer()
+	// A new version downloaded last time but not yet put in place: do it
+	// and open that instead.
+	if update.ApplyStaged() {
+		os.Exit(0)
+	}
 	// --profile=<name>: another copy of dot with its own sign-in.
 	name, args := profile.ParseArgs(os.Args[1:])
 	profile.Set(name)

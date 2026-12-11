@@ -1,9 +1,10 @@
 // Package update finds out whether a newer dot! has been released.
 //
 // It asks GitHub for the latest release of dot! (a public page: only the
-// version number and its link are read; nothing about the user is sent,
-// and the client names itself just "dot-app"). Nothing is downloaded or
-// installed: the app shows that an update exists and links to it.
+// version number, its link and its downloads are read; nothing about the
+// user is sent, and the client names itself just "dot-app"). On a Mac the
+// new version can be downloaded and put in place of this one when the app
+// quits (see install_darwin.go); elsewhere the app links to the release.
 package update
 
 import (
@@ -25,8 +26,17 @@ const latestURL = "https://api.github.com/repos/anikchand461/dot/releases/latest
 
 // Release is a published version.
 type Release struct {
-	Version string // "0.7.0"
-	URL     string // its page, with the downloads
+	Version string  // "0.7.0"
+	URL     string  // its page, with the downloads
+	Assets  []Asset // the files to download
+}
+
+// Asset is one downloadable file of a release.
+type Asset struct {
+	Name   string // "dot-macos-apple-silicon.dmg"
+	URL    string // where to download it
+	Digest string // "sha256:…", when GitHub gives one
+	Size   int64
 }
 
 // Latest asks GitHub for the newest release.
@@ -48,10 +58,16 @@ func Latest(ctx context.Context) (Release, error) {
 		return Release{}, fmt.Errorf("GitHub said %s", resp.Status)
 	}
 	var r struct {
-		Tag  string `json:"tag_name"`
-		URL  string `json:"html_url"`
-		Pre  bool   `json:"prerelease"`
-		Draf bool   `json:"draft"`
+		Tag    string `json:"tag_name"`
+		URL    string `json:"html_url"`
+		Pre    bool   `json:"prerelease"`
+		Draf   bool   `json:"draft"`
+		Assets []struct {
+			Name   string `json:"name"`
+			URL    string `json:"browser_download_url"`
+			Digest string `json:"digest"`
+			Size   int64  `json:"size"`
+		} `json:"assets"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		return Release{}, err
@@ -59,7 +75,11 @@ func Latest(ctx context.Context) (Release, error) {
 	if r.Pre || r.Draf || r.Tag == "" {
 		return Release{}, fmt.Errorf("no release")
 	}
-	return Release{Version: strings.TrimPrefix(r.Tag, "v"), URL: r.URL}, nil
+	rel := Release{Version: strings.TrimPrefix(r.Tag, "v"), URL: r.URL}
+	for _, a := range r.Assets {
+		rel.Assets = append(rel.Assets, Asset{Name: a.Name, URL: a.URL, Digest: a.Digest, Size: a.Size})
+	}
+	return rel, nil
 }
 
 // Newer reports whether version a is newer than b ("0.10.0" > "0.9.2").

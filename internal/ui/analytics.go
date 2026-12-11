@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -22,6 +24,7 @@ import (
 	"gioui.org/widget/material"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"dot/internal/account"
 	"dot/internal/stats"
 )
 
@@ -33,7 +36,9 @@ type statsState struct {
 	on              bool
 	list            widget.List
 	resetBtn        widget.Clickable
-	confirm         bool // the reset dialog is open
+	confirm         bool          // the reset dialog is open
+	confirmEd       widget.Editor // type your email (or "reset") to allow it
+	wrongConfirm    bool          // what was typed didn't match
 	yes, no, dimmer widget.Clickable
 	grid            struct{} // pointer tag for the graph
 	hover           image.Point
@@ -119,15 +124,36 @@ func (a *App) closeStatsLayer() {
 func (a *App) statsClicks(gtx C) {
 	s := &a.statsUI
 	if s.resetBtn.Clicked(gtx) {
-		s.confirm = true
+		s.confirm, s.wrongConfirm = true, false
+		s.confirmEd.SingleLine, s.confirmEd.Submit = true, true
+		s.confirmEd.SetText("")
+		gtx.Execute(key.FocusCmd{Tag: &s.confirmEd})
 	}
 	if s.no.Clicked(gtx) || s.dimmer.Clicked(gtx) {
 		s.confirm = false
 	}
-	if s.yes.Clicked(gtx) && s.confirm {
-		stats.Reset()
-		s.confirm, s.at = false, time.Time{}
-		a.notify("Analytics reset")
+	submit := false
+	for {
+		ev, ok := s.confirmEd.Update(gtx)
+		if !ok {
+			break
+		}
+		switch ev.(type) {
+		case widget.SubmitEvent:
+			submit = true // Return in the field is the same as the button
+		case widget.ChangeEvent:
+			s.wrongConfirm = false
+		}
+	}
+	if (s.yes.Clicked(gtx) || submit) && s.confirm {
+		if !strings.EqualFold(strings.TrimSpace(s.confirmEd.Text()), resetWord()) {
+			s.wrongConfirm = true
+		} else {
+			stats.Reset()
+			s.confirm, s.at = false, time.Time{}
+			s.confirmEd.SetText("")
+			a.notify("Analytics reset")
+		}
 	}
 	if len(s.badgeBtns) != len(stats.Badges) {
 		s.badgeBtns = make([]widget.Clickable, len(stats.Badges))
@@ -241,7 +267,7 @@ func (a *App) statsHeader(gtx C) D {
 		}
 	}
 	lv := a.currentLevel(gtx.Now)
-	reset := func(gtx C) D { return a.flatButton(gtx, &s.resetBtn, gDelete, "Reset analytics", false) }
+	reset := func(gtx C) D { return a.filledButton(gtx, &s.resetBtn, gDelete, "Reset analytics", danger) }
 	avatar := func(gtx C) D { return a.avatarRing(gtx, gtx.Dp(60), lv, false) }
 	level := func(gtx C) D { return a.xpBar(gtx, lv) }
 	gap := layout.Rigid(layout.Spacer{Width: 16}.Layout)
@@ -386,34 +412,38 @@ func colorPanel(gtx C, w int, c1 color.NRGBA, content layout.Widget) D {
 	return dims
 }
 
-// heatDark and heatLight: one scale in the theme's accent, from a little writing to a
-// big day, for each theme.
+// The graph's colour is a smooth grey scale by time: a day with a little writing
+// is a dark grey (never pitch black, so it still shows), and it gets whiter as
+// the day's time goes up, reaching pure white at heatFull. On the light theme
+// it runs the other way, from a light grey to black.
+const heatFull = 12 * 60 * 60 // seconds: 12 hours or more is the whitest
+
 var (
-	heatDark  = []color.NRGBA{rgb(0x3b2f6e), rgb(0x5a43b8), rgb(0x7d5cf2), rgb(0xb79bff)}
-	heatLight = []color.NRGBA{rgb(0xc3e0d8), rgb(0x84c4b9), rgb(0x389c91), rgb(0x0a6159)}
+	heatDarkLo, heatDarkHi   = rgb(0x3a3a3c), rgb(0xffffff)
+	heatLightLo, heatLightHi = rgb(0xd4d4d6), rgb(0x000000)
 )
+
+// heatShade is the colour from lo (any writing) to hi (heatFull or more).
+func heatShade(sec int64, lo, hi color.NRGBA) color.NRGBA {
+	t := float32(min(sec, heatFull)) / heatFull
+	mix := func(a, b uint8) uint8 { return uint8(float32(a) + (float32(b)-float32(a))*t + 0.5) }
+	return color.NRGBA{mix(lo.R, hi.R), mix(lo.G, hi.G), mix(lo.B, hi.B), 0xff}
+}
 
 // heat is the colour for a day with sec seconds of use.
 func heat(sec int64) color.NRGBA {
-	ramp := heatDark
-	if lightTheme {
-		ramp = heatLight
-	}
-	switch m := sec / 60; {
-	case sec <= 0:
+	if sec <= 0 {
 		return cardLine
-	case m < 15: // any writing at all shows, even under a minute
-		return ramp[0]
-	case m < 45:
-		return ramp[1]
-	case m < 90:
-		return ramp[2]
 	}
-	return ramp[3]
+	if lightTheme {
+		return heatShade(sec, heatLightLo, heatLightHi)
+	}
+	return heatShade(sec, heatDarkLo, heatDarkHi)
 }
 
-// heatLevels are the minutes where the colour steps up (for the legend).
-var heatLevels = []int64{0, 60, 15 * 60, 45 * 60, 90 * 60}
+// heatLevels are sample days along the scale (for the legend): none, a
+// minute, then 3, 6, 9 and 12 hours.
+var heatLevels = []int64{0, 60, 3 * 3600, 6 * 3600, 9 * 3600, heatFull}
 
 // graphRange is the stretch of days the graph shows: the last year up to
 // today ("Recent"), or one calendar year.
@@ -920,7 +950,17 @@ func (a *App) statsFooter(gtx C) D {
 	return layout.Inset{Top: 12, Bottom: 48}.Layout(gtx, func(gtx C) D { return a.text(gtx, msg, cMuted, 12) })
 }
 
-// resetDialog asks before deleting all stats.
+// resetWord is what has to be typed to reset analytics: the signed-in
+// account's email, or "reset" when no one is signed in.
+func resetWord() string {
+	if s, ok := account.Current(); ok && s.User.Email != "" {
+		return s.User.Email
+	}
+	return "reset"
+}
+
+// resetDialog asks before deleting all stats, and only goes ahead once the
+// account's email is typed in.
 func (a *App) resetDialog(gtx C) {
 	s := &a.statsUI
 	s.dimmer.Layout(gtx, func(gtx C) D {
@@ -940,6 +980,46 @@ func (a *App) resetDialog(gtx C) {
 					layout.Rigid(func(gtx C) D {
 						return layout.Inset{Top: 6, Bottom: 18}.Layout(gtx, func(gtx C) D {
 							return a.text(gtx, "Your minutes, streaks, counts and badges are deleted, here and in the backup copy, and counting starts again today. Your notebooks aren't touched. This can't be undone.", cMuted, 13)
+						})
+					}),
+					layout.Rigid(func(gtx C) D {
+						word, what := resetWord(), "your account's email"
+						if word == "reset" {
+							what = "the word"
+						}
+						return a.text(gtx, "To confirm, type "+what+": "+word, cText, 13)
+					}),
+					layout.Rigid(func(gtx C) D {
+						return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
+							gtx.Constraints.Min.X = gtx.Constraints.Max.X
+							m := op.Record(gtx.Ops)
+							dims := layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+								ed := material.Editor(a.th, &s.confirmEd, resetWord())
+								ed.Color, ed.HintColor, ed.TextSize = cText, withAlpha(cMuted, 0x70), unit.Sp(13.5)
+								return ed.Layout(gtx)
+							})
+							call := m.Stop()
+							r := image.Rectangle{Max: dims.Size}
+							line := cardLineHi
+							if s.wrongConfirm {
+								line = danger
+							}
+							paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, gtx.Dp(7)).Op(gtx.Ops))
+							paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(7)).Path(gtx.Ops), Width: 1}.Op())
+							call.Add(gtx.Ops)
+							return dims
+						})
+					}),
+					layout.Rigid(func(gtx C) D {
+						msg := ""
+						if s.wrongConfirm {
+							msg = "That doesn't match, so nothing was reset."
+						}
+						return layout.Inset{Top: 6, Bottom: 14}.Layout(gtx, func(gtx C) D {
+							if msg == "" {
+								return D{Size: image.Pt(0, gtx.Dp(4))}
+							}
+							return a.text(gtx, msg, danger, 12)
 						})
 					}),
 					layout.Rigid(func(gtx C) D {

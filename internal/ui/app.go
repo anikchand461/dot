@@ -1556,7 +1556,7 @@ func (a *App) typing(gtx C) bool {
 		gtx.Source.Focused(&a.fillPicker.hex) || gtx.Source.Focused(&a.homeUI.search) ||
 		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.homeUI.tagEdit.ed) || gtx.Source.Focused(&a.exportUI.from) ||
 		gtx.Source.Focused(&a.exportUI.to) || gtx.Source.Focused(&a.linkUI.field) ||
-		gtx.Source.Focused(&a.exportUI.header) ||
+		gtx.Source.Focused(&a.exportUI.header) || gtx.Source.Focused(&a.statsUI.confirmEd) ||
 		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || a.searchingShortcuts(gtx)
 }
 

@@ -215,6 +215,9 @@ func (a *App) sideFolders(gtx C) D {
 	return d
 }
 
+// updateGreen fills the "Update to …" row, so a new version is hard to miss.
+var updateGreen = color.NRGBA{0x1f, 0x9d, 0x55, 0xff}
+
 // sideBottom: an update, settings, and you.
 func (a *App) sideBottom(rail bool) []sidePart {
 	h := &a.homeUI
@@ -230,7 +233,7 @@ func (a *App) sideBottom(rail bool) []sidePart {
 		parts = append(parts, sidePart{w: func(gtx C) D { return a.sideRow(gtx, c, g, label, rail, look) }})
 	}
 	if rel, ok := newerRelease(); ok {
-		row(&h.updateBtn, gExport, "Update to "+rel.Version, sideLook{icon: hueTeal})
+		row(&h.updateBtn, gExport, updateLabel(rel, "Update to "+rel.Version), sideLook{c1: updateGreen, c2: updateGreen, tip: updateTip(rel)})
 	}
 	c, g, who := a.accountAction()
 	if _, in := account.Current(); in && a.signCancel == nil {

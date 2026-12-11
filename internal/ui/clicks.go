@@ -184,7 +184,7 @@ func (a *App) handleClicks(gtx C) {
 	}
 	if a.getUpdBtn.Clicked(gtx) {
 		if rel, ok := newerRelease(); ok {
-			openExternal(rel.URL)
+			a.getUpdate(rel)
 		}
 	}
 	for i := range a.recent {

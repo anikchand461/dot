@@ -137,7 +137,7 @@ func (a *App) menuBusy() bool {
 func (a *App) focusedEditor(gtx C) *widget.Editor {
 	h := &a.homeUI
 	eds := []*widget.Editor{&h.search, &h.renameEd, &h.tagEdit.ed, &a.findUI.field, &a.linkUI.field, &a.customW, &a.customH,
-		&a.exportUI.from, &a.exportUI.to, &a.exportUI.header}
+		&a.exportUI.from, &a.exportUI.to, &a.exportUI.header, &a.statsUI.confirmEd}
 	for _, p := range []*colorPicker{a.penPicker, a.paperPicker, a.fillPicker} {
 		if p != nil {
 			eds = append(eds, &p.hex)
@@ -381,7 +381,7 @@ func (a *App) runMenu(gtx C, id string, was *widget.Editor) {
 		a.settingsClicks(gtx)
 	case "updates":
 		if rel, ok := newerRelease(); ok {
-			openExternal(rel.URL)
+			a.getUpdate(rel)
 			return
 		}
 		a.notify("Checking for updates…")

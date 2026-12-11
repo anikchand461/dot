@@ -371,6 +371,17 @@ func (a *App) searchBox(gtx C) D {
 
 // flatButton: solid accent for the main action, quiet outline otherwise.
 func (a *App) flatButton(gtx C, c *widget.Clickable, g glyph, label string, primary bool) D {
+	var fill color.NRGBA
+	if primary {
+		fill = cAccent
+	}
+	return a.filledButton(gtx, c, g, label, fill)
+}
+
+// filledButton is flatButton in a solid colour (white icon and label), or the
+// quiet outlined look when fill is transparent.
+func (a *App) filledButton(gtx C, c *widget.Clickable, g glyph, label string, fill color.NRGBA) D {
+	primary := fill.A > 0
 	return c.Layout(gtx, func(gtx C) D {
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 14}.Layout(gtx, func(gtx C) D {
@@ -399,7 +410,7 @@ func (a *App) flatButton(gtx C, c *widget.Clickable, g glyph, label string, prim
 		hover, press, _ := a.motion(gtx, c, false)
 		defer pressed(gtx, dims.Size, press).Pop()
 		if primary {
-			paint.FillShape(gtx.Ops, blend(cAccent, lighten(cAccent), hover), clip.UniformRRect(r, rad).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, blend(fill, lighten(fill), hover), clip.UniformRRect(r, rad).Op(gtx.Ops))
 		} else {
 			paint.FillShape(gtx.Ops, blend(buttonBG, cardHover, hover), clip.UniformRRect(r, rad).Op(gtx.Ops))
 			paint.FillShape(gtx.Ops, blend(buttonLine, cardLineHi, hover), clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())

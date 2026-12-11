@@ -241,7 +241,7 @@ func (a *App) settingsClicks(gtx C) {
 	}
 	if s.check.Clicked(gtx) {
 		if rel, ok := newerRelease(); ok {
-			openExternal(rel.URL)
+			a.getUpdate(rel)
 		} else {
 			a.notify("Checking for updates…")
 			a.checkUpdate(true)
@@ -338,7 +338,7 @@ func (a *App) settingsView(gtx C) D {
 	}
 	check := "Check now"
 	if rel, ok := newerRelease(); ok {
-		check = "Get " + rel.Version
+		check = updateLabel(rel, "Get "+rel.Version)
 	}
 	reset := "Reset"
 	if gtx.Now.Before(s.resetBy) {
