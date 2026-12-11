@@ -2,7 +2,7 @@
 // ones measured for the README (Apple M1, 8 GB); sample people on the
 // Leaderboard and Analytics replicas are made up.
 
-export const VERSION = "0.14.1";
+export const VERSION = "0.14.2";
 export const REPO = "https://github.com/anikchand461/dot";
 export const RELEASES = `${REPO}/releases`;
 const PH_POST = "https://www.producthunt.com/posts/dot-22d0e82e-f6ef-4a08-a2f2-3d18724cb9c3";
