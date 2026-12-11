@@ -93,12 +93,13 @@ export function Wordmark({ size = 22 }: { size?: number }) {
 }
 
 // Which computer is this? (for the download button) Android says it's
-// Linux too, so it's asked about first.
+// Linux too, so it's asked about first; an Android phone's browser also
+// says "Mobile", a tablet's doesn't.
 export function useOS() {
-  const [os, setOS] = useState<"mac" | "windows" | "linux" | "android" | null>(null);
+  const [os, setOS] = useState<"mac" | "windows" | "linux" | "android" | "phone" | null>(null);
   useEffect(() => {
     const ua = navigator.userAgent;
-    setOS(/Android/i.test(ua) ? "android" : /Mac/i.test(ua) ? "mac" : /Win/i.test(ua) ? "windows" : /Linux|X11/i.test(ua) ? "linux" : null);
+    setOS(/Android/i.test(ua) ? (/Mobile/i.test(ua) ? "phone" : "android") : /Mac/i.test(ua) ? "mac" : /Win/i.test(ua) ? "windows" : /Linux|X11/i.test(ua) ? "linux" : null);
   }, []);
   return os;
 }

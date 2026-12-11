@@ -54,7 +54,7 @@ function TabletTile() {
     <Tile span={3} minH={320}>
       <div className="acc-grid">
         <div>
-          <Head tag="0.16 · TABLETS" title="dot! on your Android tablet." body="The same notebooks, PDFs, Analytics and badges, made for a finger and a pen: bigger buttons, no menu bar, and the page's buttons tucked behind an eye button until you want them. It turns with the tablet, and updates itself." />
+          <Head tag="0.16 · TABLETS & PHONES" title="dot! on your Android tablet and phone." body="The same notebooks, PDFs, Analytics and badges, made for a finger and a pen: bigger buttons, no menu bar, and the page's buttons tucked behind an eye button until you want them. On a phone the tools sit at the bottom, in reach of your thumb. It turns with the device, and updates itself." />
           <div style={{ display: "grid", gap: 6, marginTop: 16 }}>
             {GESTURES.map(([g, what]) => (
               <div key={g} style={{ fontSize: 14, color: "var(--muted)" }}>

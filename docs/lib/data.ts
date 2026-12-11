@@ -13,7 +13,7 @@ export const PRODUCT_HUNT = {
 };
 const latest = (f: string) => `${REPO}/releases/latest/download/${f}`;
 
-export type OS = "mac" | "windows" | "linux" | "android";
+export type OS = "mac" | "windows" | "linux" | "android" | "phone";
 
 export const DOWNLOADS: {
   os: OS;
@@ -30,6 +30,7 @@ export const DOWNLOADS: {
   { os: "linux", label: "Linux · x86-64", sub: "Ubuntu 22.04, Debian 12+", file: "dot-linux-amd64.tar.gz", size: "13.5 MB", href: latest("dot-linux-amd64.tar.gz") },
   { os: "linux", label: "Linux · ARM64", sub: "ARM PCs and boards", file: "dot-linux-arm64.tar.gz", size: "12.8 MB", href: latest("dot-linux-arm64.tar.gz") },
   { os: "android", label: "Android · tablets", sub: "Android 9+, with a stylus or a finger", file: "dot-android.apk", size: "13.0 MB", href: latest("dot-android.apk") },
+  { os: "phone", label: "Android · phones", sub: "Android 9+, laid out for a small screen", file: "dot-mobile.apk", size: "13.6 MB", href: latest("dot-mobile.apk") },
 ];
 
 export const PERF_HEADLINES = [

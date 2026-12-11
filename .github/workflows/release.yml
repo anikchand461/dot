@@ -1,6 +1,6 @@
 # When a release is published (made on a Mac with the macOS and Windows
 # files), this tests the Windows and Linux updater, then builds the Linux
-# versions and the Android tablet app on GitHub's Linux machines and adds
+# versions and the Android tablet and phone apps on GitHub's Linux machines and adds
 # them to the release, so Linux and Android users can update in the app too.
 # The Android app is signed with dot!'s release key, from the secrets
 # DOT_ANDROID_KEYSTORE (base64 of the .jks) and DOT_ANDROID_KEYSTORE_PASS. Run it by hand for a release
@@ -106,3 +106,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" android_tab/build/dot-android.apk --clobber
+      - name: Build the phone app
+        env:
+          DOT_ANDROID_KEYSTORE_PASS: ${{ secrets.DOT_ANDROID_KEYSTORE_PASS }}
+          DOT_ANDROID_REQUIRE_KEY: "1"
+        run: ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018" VERSION="${TAG#v}" ./android_mobile/build.sh
+      - name: Check the phone app is signed with dot!'s release key
+        run: |
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android_mobile/build/dot-mobile.apk \
+            | grep -q "SHA-256 digest: cba6a55918d44baec06855e88a23e66daba2573e170af530b705823888145579"
+      - name: Add the phone app to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" android_mobile/build/dot-mobile.apk --clobber
