@@ -336,9 +336,9 @@ func (a *App) settingsView(gtx C) D {
 	if a.signCancel != nil {
 		who, whoLabel, whoGlyph = "Waiting for the browser…", "Cancel", gClose
 	}
-	check := "Check now"
+	check, checkGlyph := "Check now", gExport
 	if rel, ok := newerRelease(); ok {
-		check = updateLabel(rel, "Get "+rel.Version)
+		check, checkGlyph = updateLabel(rel, "Get "+rel.Version), updateGlyph(rel)
 	}
 	reset := "Reset"
 	if gtx.Now.Before(s.resetBy) {
@@ -428,7 +428,7 @@ func (a *App) settingsView(gtx C) D {
 		{"Profile picture", "", button(&s.picture, iconGlyph(icons.ImageCameraAlt), "Change…")},
 	}}
 	about := group{gInfo, "About", []setting{
-		{"dot! " + update.Version, "", button(&s.check, gExport, check)},
+		{"dot! " + update.Version, "", button(&s.check, checkGlyph, check)},
 		{"Check for updates daily", "Nothing is downloaded by itself.", on(&s.updates, "Check for updates daily")},
 		{"Keyboard shortcuts", "See and change every key.", button(&s.keys, gKeyboard, "Open")},
 		{"Tour of Home", "", button(&s.tour, gHelp, "Take it")},

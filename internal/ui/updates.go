@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gioui.org/op"
+	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"dot/internal/menubar"
 	"dot/internal/settings"
@@ -163,13 +164,21 @@ func (a *App) getUpdate(rel update.Release) {
 			updates.got = rel.Version
 		}
 		updates.Unlock()
+		cleaned := 0
+		if err == nil { // the installer the browser downloaded isn't needed now
+			cleaned, _ = update.CleanInstallers(context.Background())
+		}
 		return func() {
 			if err != nil {
 				a.notify("Couldn't download the update (" + err.Error() + ") · opening its page instead")
 				openExternal(rel.URL)
 				return
 			}
-			a.notify("dot! " + rel.Version + " is ready · restart to use it")
+			msg := "dot! " + rel.Version + " is ready · restart to use it"
+			if cleaned > 0 {
+				msg += " · the old installer from Downloads is in the Trash"
+			}
+			a.notify(msg)
 		}
 	})
 }
@@ -186,6 +195,18 @@ func updateLabel(rel update.Release, idle string) string {
 		return "Restart to update"
 	}
 	return idle
+}
+
+// updateGlyph is the Update button's icon: a download arrow, then a round
+// arrow once it's "Restart to update".
+func updateGlyph(rel update.Release) glyph {
+	updates.Lock()
+	ready := !updates.getting && updates.got == rel.Version
+	updates.Unlock()
+	if ready {
+		return iconGlyph(icons.NavigationRefresh)
+	}
+	return gExport
 }
 
 // updateTip explains the Update button.

@@ -1253,7 +1253,7 @@ func (a *App) menuCard(gtx C) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				if rel, ok := newerRelease(); ok {
-					return a.menuRow(gtx, &a.getUpdBtn, gExport, updateLabel(rel, "Get dot! "+rel.Version), "new")
+					return a.menuRow(gtx, &a.getUpdBtn, updateGlyph(rel), updateLabel(rel, "Get dot! "+rel.Version), "new")
 				}
 				return a.menuRow(gtx, &a.checkUpdBtn, iconGlyph(icons.ActionAutorenew), "Check for updates", "")
 			}),

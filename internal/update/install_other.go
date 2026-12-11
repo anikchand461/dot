@@ -21,3 +21,5 @@ func Staged() (string, bool) { return "", false }
 func RestartWhenQuit() error { return errors.ErrUnsupported }
 
 func ApplyStaged() bool { return false }
+
+func CleanInstallers(ctx context.Context) (int, error) { return 0, nil }

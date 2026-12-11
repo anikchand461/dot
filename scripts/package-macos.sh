@@ -7,7 +7,7 @@
 # of a universal app. Build just one with: ./scripts/package-macos.sh arm64
 set -eu
 cd "$(dirname "$0")/.."
-VERSION=${VERSION:-0.14.1}
+VERSION=${VERSION:-0.14.2}
 targets=${1:-"arm64 amd64"}
 
 for arch in $targets; do
@@ -37,6 +37,7 @@ for arch in $targets; do
 	<key>CFBundleShortVersionString</key><string>${VERSION}</string>
 	<key>LSMinimumSystemVersion</key><string>${min}</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSDownloadsFolderUsageDescription</key><string>After an update, dot! moves its old installer from Downloads to the Trash.</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 </dict>
 </plist>

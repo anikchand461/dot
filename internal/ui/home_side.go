@@ -233,7 +233,7 @@ func (a *App) sideBottom(rail bool) []sidePart {
 		parts = append(parts, sidePart{w: func(gtx C) D { return a.sideRow(gtx, c, g, label, rail, look) }})
 	}
 	if rel, ok := newerRelease(); ok {
-		row(&h.updateBtn, gExport, updateLabel(rel, "Update to "+rel.Version), sideLook{c1: updateGreen, c2: updateGreen, tip: updateTip(rel)})
+		row(&h.updateBtn, updateGlyph(rel), updateLabel(rel, "Update to "+rel.Version), sideLook{c1: updateGreen, c2: updateGreen, tip: updateTip(rel)})
 	}
 	c, g, who := a.accountAction()
 	if _, in := account.Current(); in && a.signCancel == nil {

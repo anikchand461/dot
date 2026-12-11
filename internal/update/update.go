@@ -22,7 +22,10 @@ import (
 var Version = "0.6.0"
 
 // latestURL is GitHub's "latest release" for dot!.
-const latestURL = "https://api.github.com/repos/anikchand461/dot/releases/latest"
+const latestURL = releasesURL + "/latest"
+
+// releasesURL lists dot!'s releases.
+const releasesURL = "https://api.github.com/repos/anikchand461/dot/releases"
 
 // Release is a published version.
 type Release struct {
