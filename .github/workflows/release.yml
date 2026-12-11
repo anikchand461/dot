@@ -119,13 +119,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" android_mobile/build/dot-android-mobile.apk --clobber
-      - name: Old names, for apps from 0.16.0
-        # The 0.16.0 tablet and phone apps look for dot-android.apk and
-        # dot-mobile.apk when updating; copies under those names let them
-        # update. Once few are left on 0.16.0, this step can go.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp android_tab/build/dot-android-tab.apk android_tab/build/dot-android.apk
-          cp android_mobile/build/dot-android-mobile.apk android_mobile/build/dot-mobile.apk
-          gh release upload "$TAG" android_tab/build/dot-android.apk android_mobile/build/dot-mobile.apk --clobber
