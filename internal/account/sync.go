@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,13 +19,16 @@ import (
 
 // Keeping the account's dashboard data in step with the server, cheaply
 // (the free server sleeps when idle, so dot rarely wakes it): there is
-// no polling. While dot is open, one sync every 2 hours, and only if
-// the stats changed; one on quit, again only if they changed; and when
-// the user signs in or presses Refresh on the Leaderboard. A failed send
-// is retried sooner (1, 2, 4 … 30 minutes); the next one simply
-// succeeds when the network is back.
+// no polling. While dot is open, a check 5 minutes after it starts, then
+// one every 2 hours; each sends only if the stats changed since the last
+// send, which is remembered on disk, so a restart with nothing new sends
+// nothing. Also one on quit, again only if they changed; and when the
+// user signs in or presses Refresh on the Leaderboard. A failed send is
+// retried sooner (1, 2, 4 … 30 minutes); the next one simply succeeds
+// when the network is back.
 
 const (
+	syncFirst  = 5 * time.Minute
 	syncEvery  = 2 * time.Hour
 	maxBackoff = 30 * time.Minute
 )
@@ -53,7 +57,52 @@ func Start() {
 	}
 	syncer.started = true
 	syncer.kick = make(chan struct{}, 1)
-	go syncLoop() // nothing is sent at startup: the first check is syncEvery away
+	syncer.sent = loadSent()
+	go syncLoop() // nothing is sent at startup: the first check is syncFirst away
+}
+
+// syncedPath keeps the fingerprint of the stats last in step with the
+// server, and whose they were.
+func syncedPath() string {
+	dir, err := profile.Dir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "synced.json")
+}
+
+type syncedFile struct {
+	Account string `json:"account"`
+	Hash    string `json:"hash"`
+}
+
+// loadSent is the fingerprint last sent for the signed-in account, or
+// zero (so the first check sends).
+func loadSent() (h [32]byte) {
+	s, ok := Current()
+	raw, err := os.ReadFile(syncedPath())
+	if !ok || err != nil {
+		return h
+	}
+	var f syncedFile
+	if json.Unmarshal(raw, &f) != nil || f.Account != s.User.ID {
+		return h
+	}
+	if b, err := hex.DecodeString(f.Hash); err == nil && len(b) == len(h) {
+		copy(h[:], b)
+	}
+	return h
+}
+
+// saveSent remembers h as sent for account.
+func saveSent(account string, h [32]byte) {
+	p := syncedPath()
+	if p == "" {
+		return
+	}
+	raw, _ := json.Marshal(syncedFile{Account: account, Hash: hex.EncodeToString(h[:])})
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	os.WriteFile(p, raw, 0o600)
 }
 
 // SyncNow asks for a sync (sending and fetching) soon, without waiting.
@@ -79,6 +128,7 @@ func resetSync() {
 	boards.m, boards.loaded = nil, true
 	boards.Unlock()
 	os.Remove(boardsPath())
+	os.Remove(syncedPath())
 }
 
 // Status is when the stats were last in step with the server, and the
@@ -90,7 +140,7 @@ func Status() (lastOK time.Time, err error) {
 }
 
 func syncLoop() {
-	t := time.NewTimer(syncEvery)
+	t := time.NewTimer(syncFirst)
 	for {
 		force := false
 		select {
@@ -153,6 +203,7 @@ func syncOnce(ctx context.Context, force bool) error {
 	if stats.Account() == s.User.ID { // still the same account
 		stats.MergeIn(merged)
 		syncer.sent = hashStats(stats.Snapshot())
+		saveSent(s.User.ID, syncer.sent)
 	}
 	syncer.lastOK, syncer.lastErr = time.Now(), nil
 	return nil
