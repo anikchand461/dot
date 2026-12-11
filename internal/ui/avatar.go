@@ -142,7 +142,7 @@ func removeAvatar() {
 // leaderboard, and on the account's other computers).
 func (a *App) chooseAvatar() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
+		rc, err := a.chooseFile("png", "jpg", "jpeg", "gif")
 		if err != nil {
 			return nil // cancelled
 		}

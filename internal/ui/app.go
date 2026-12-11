@@ -146,22 +146,19 @@ func (a *App) exportSelection(how string) {
 // ready to write on (one undo step).
 func (a *App) insertPDFPages() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("pdf")
+		rc, err := a.chooseFile("pdf")
 		if err != nil {
 			return a.pickFailed(err)
 		}
 		defer rc.Close()
-		path := ""
-		if f, ok := rc.(interface{ Name() string }); ok {
-			path = f.Name()
-		} else { // no file path (sandboxed picker): keep a copy
+		path := pickedPath(rc)
+		if path == "" { // no file path (Android, a sandboxed picker): keep a copy
 			data, err := io.ReadAll(rc)
 			if err != nil {
 				return func() { a.notify("Couldn't read PDF: " + err.Error()) }
 			}
-			path = filepath.Join(a.cfg.Dir(), "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf")
-			os.MkdirAll(filepath.Dir(path), 0o755)
-			if err := os.WriteFile(path, data, 0o644); err != nil {
+			path, err = a.keepCopy(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
+			if err != nil {
 				return func() { a.notify("Couldn't keep PDF: " + err.Error()) }
 			}
 		}
@@ -181,7 +178,7 @@ func (a *App) insertPDFPages() {
 // (locked, so writing on it doesn't move it).
 func (a *App) insertImagePage() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
+		rc, err := a.chooseFile("png", "jpg", "jpeg", "gif")
 		if err != nil {
 			return a.pickFailed(err)
 		}
@@ -227,7 +224,7 @@ func (a *App) insertPages(pages []*document.Page) {
 
 func (a *App) insertImageFile() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
+		rc, err := a.chooseFile("png", "jpg", "jpeg", "gif")
 		if err != nil {
 			return a.pickFailed(err)
 		}
@@ -884,13 +881,24 @@ func (a *App) newNotebook() {
 
 func (a *App) doOpen() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("dott", "ink", "xopp", "xoj", "pdf")
+		rc, err := a.chooseFile("dott", "ink", "xopp", "xoj", "pdf")
 		if err != nil {
 			return a.pickFailed(err)
 		}
 		defer rc.Close()
-		if f, ok := rc.(interface{ Name() string }); ok {
-			name := f.Name()
+		name := pickedPath(rc)
+		if name == "" && touchUI { // Android: no path, so open a copy kept with the notebooks
+			if n := pickedName(rc, ""); n != "" {
+				data, err := io.ReadAll(rc)
+				if err != nil {
+					return func() { a.notify("Couldn't read " + n + ": " + err.Error()) }
+				}
+				if name, err = a.keepCopy(n, data); err != nil {
+					return func() { a.notify("Couldn't keep " + n + ": " + err.Error()) }
+				}
+			}
+		}
+		if name != "" {
 			if strings.EqualFold(filepath.Ext(name), ".pdf") {
 				return func() { a.openPDF(name) }
 			}
@@ -930,7 +938,7 @@ func (a *App) doOpen() {
 // in the save folder (.backgrounds) so the notebook never loses it.
 func (a *App) chooseBackgroundImage() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("png", "jpg", "jpeg", "gif")
+		rc, err := a.chooseFile("png", "jpg", "jpeg", "gif")
 		if err != nil {
 			return a.pickFailed(err)
 		}
@@ -1046,22 +1054,19 @@ func (a *App) newWindow(path string) {
 // choosePDF asks for a PDF to annotate.
 func (a *App) choosePDF() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("pdf")
+		rc, err := a.chooseFile("pdf")
 		if err != nil {
 			return a.pickFailed(err)
 		}
 		defer rc.Close()
-		path := ""
-		if f, ok := rc.(interface{ Name() string }); ok {
-			path = f.Name()
-		} else { // no file path (sandboxed picker): keep a copy to annotate
+		path := pickedPath(rc)
+		if path == "" { // no file path (Android, a sandboxed picker): keep a copy
 			data, err := io.ReadAll(rc)
 			if err != nil {
 				return func() { a.notify("Couldn't read PDF: " + err.Error()) }
 			}
-			path = filepath.Join(a.cfg.Dir(), "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf")
-			os.MkdirAll(filepath.Dir(path), 0o755)
-			if err := os.WriteFile(path, data, 0o644); err != nil {
+			path, err = a.keepCopy(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
+			if err != nil {
 				return func() { a.notify("Couldn't keep PDF: " + err.Error()) }
 			}
 		}
@@ -1223,9 +1228,18 @@ func (a *App) doSave(as bool, quiet bool) {
 		if cerr := wc.Close(); err == nil {
 			err = cerr
 		}
-		p := a.path
-		if f, ok := wc.(interface{ Name() string }); ok {
-			p = f.Name()
+		p := pickedPath(wc)
+		if p == "" {
+			if _, ok := wc.(interface{ Name() string }); ok { // Android: saved where the user chose; this notebook stays where it was
+				return func() {
+					if err != nil {
+						a.notify("Save failed: " + err.Error())
+					} else {
+						a.notify("Saved a copy · " + pickedName(wc, ""))
+					}
+				}
+			}
+			p = a.path
 		}
 		return func() { a.saved(p, err, "Saved") }
 	})
