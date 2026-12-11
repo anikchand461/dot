@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !windows && !linux
 
 package update
 
@@ -7,8 +7,7 @@ import (
 	"errors"
 )
 
-// Installing in place is only done on a Mac; elsewhere the app links to the
-// release page.
+// Elsewhere the app links to the release page.
 
 func CanInstall() bool { return false }
 
@@ -22,4 +21,6 @@ func RestartWhenQuit() error { return errors.ErrUnsupported }
 
 func ApplyStaged() bool { return false }
 
-func CleanInstallers(ctx context.Context) (int, error) { return 0, nil }
+func Relaunch() {}
+
+func skipClean() string { return "" }

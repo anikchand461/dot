@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"gioui.org/app"
+	"gioui.org/io/system"
 	"gioui.org/op"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
@@ -136,7 +138,7 @@ func (a *App) getUpdate(rel update.Release) {
 			a.notify("Couldn't restart: " + err.Error() + " · quit and open dot! to update")
 			return
 		}
-		menubar.QuitApp()
+		quitAll()
 		return
 	case !update.CanInstall():
 		openExternal(rel.URL)
@@ -181,6 +183,45 @@ func (a *App) getUpdate(rel update.Release) {
 			a.notify(msg)
 		}
 	})
+}
+
+// liveWindows are the open windows, so all of them can be closed.
+var liveWindows = windowSet{ws: map[*app.Window]bool{}}
+
+type windowSet struct {
+	sync.Mutex
+	ws map[*app.Window]bool
+}
+
+func (l *windowSet) add(w *app.Window) {
+	l.Lock()
+	l.ws[w] = true
+	l.Unlock()
+}
+
+func (l *windowSet) remove(w *app.Window) {
+	l.Lock()
+	delete(l.ws, w)
+	l.Unlock()
+}
+
+// quitAll quits dot!: on a Mac as Quit in the menu does; elsewhere by
+// closing every window, each saving as it closes, and the app ends when
+// the last has gone.
+func quitAll() {
+	if menubar.Native {
+		menubar.QuitApp()
+		return
+	}
+	liveWindows.Lock()
+	ws := make([]*app.Window, 0, len(liveWindows.ws))
+	for w := range liveWindows.ws {
+		ws = append(ws, w)
+	}
+	liveWindows.Unlock()
+	for _, w := range ws {
+		w.Perform(system.ActionClose)
+	}
 }
 
 // updateLabel is what the Update button says: idle as given, then the

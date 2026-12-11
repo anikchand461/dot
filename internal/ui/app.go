@@ -537,6 +537,8 @@ func Run(w *app.Window, path string, opts Options) error {
 	a := newApp(w, th, explorer.NewExplorer(w), input.NewProvider(), opts)
 	in := a.in
 	menu := newMenuWindow(w.Invalidate)
+	liveWindows.add(w)
+	defer liveWindows.remove(w)
 	// Once per run; the backup goes in the notebook folder. A signed-in
 	// account has stats of its own.
 	signedIn, _ := account.Current()

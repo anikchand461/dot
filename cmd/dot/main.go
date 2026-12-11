@@ -68,6 +68,7 @@ func main() {
 	}
 	go func() {
 		windows.Wait()
+		update.Relaunch() // "Restart to update" on Windows and Linux
 		os.Exit(0)
 	}()
 	app.Main()
