@@ -441,8 +441,31 @@ func (a *App) renameNote(n *noteInfo, name string) {
 	}
 	ext := filepath.Ext(n.path)
 	dst := filepath.Join(filepath.Dir(n.path), name+ext)
-	if _, err := os.Stat(dst); err == nil && !strings.EqualFold(dst, n.path) {
-		a.notify("A notebook called “" + name + "” already exists")
+	if target, err := os.Lstat(dst); err == nil {
+		source, sourceErr := os.Lstat(n.path)
+		if sourceErr != nil || !strings.EqualFold(dst, n.path) || !os.SameFile(source, target) {
+			a.notify("A notebook called “" + name + "” already exists")
+			return
+		}
+		// A case-insensitive lookup can reach the same entry. Distinct
+		// directory entries may also share an inode (hard links).
+		entries, err := os.ReadDir(filepath.Dir(n.path))
+		if err != nil {
+			a.notify("Couldn't check the new notebook name")
+			return
+		}
+		matches := 0
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name(), filepath.Base(dst)) {
+				matches++
+			}
+		}
+		if matches != 1 {
+			a.notify("A notebook called “" + name + "” already exists")
+			return
+		}
+	} else if !os.IsNotExist(err) {
+		a.notify("Couldn't check the new notebook name")
 		return
 	}
 	if err := os.Rename(n.path, dst); err != nil {
