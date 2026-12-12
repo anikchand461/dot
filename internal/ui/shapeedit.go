@@ -331,6 +331,13 @@ func (a *App) shapeBar(gtx C, st canvas.SelStyle, actions []layout.FlexChild) D 
 		layout.Rigid(func(gtx C) D { return layout.Flex{Alignment: layout.Middle}.Layout(gtx, actions...) }),
 		row("Outline", oc...),
 	}
+	if touchUI && a.cv.CanCleanInk() {
+		rows = append(rows, layout.Rigid(func(gtx C) D {
+			return layout.Inset{Left: 10, Top: 4}.Layout(gtx, func(gtx C) D {
+				return a.actionChip(gtx, &a.selCleanInk, "Clean ink")
+			})
+		}))
+	}
 	if st.Fills {
 		fill := st.Fill
 		fill.A = 0xff

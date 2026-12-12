@@ -366,6 +366,11 @@ func (a *App) handleClicks(gtx C) {
 	}
 
 	// Selection bar.
+	if touchUI && a.selCleanInk.Clicked(gtx) && cv.CanCleanInk() {
+		if cv.CleanSelectedInk() == 0 {
+			a.notify("No ink needed smoothing")
+		}
+	}
 	if a.selDelete.Clicked(gtx) {
 		cv.DeleteSelection()
 	}

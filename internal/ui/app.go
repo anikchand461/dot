@@ -500,6 +500,7 @@ type App struct {
 	textSizeBtns                                                     [6]widget.Clickable
 	penW, hiW, erW, sensF, smoothF                                   widget.Float
 	taperB, snapB, hlSnapB                                           widget.Bool
+	selCleanInk                                                      widget.Clickable
 	selDelete, selDup, selCopy, selCut                               widget.Clickable
 	selColors                                                        [8]widget.Clickable
 	selectAll                                                        widget.Clickable
