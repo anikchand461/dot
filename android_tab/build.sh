@@ -71,6 +71,6 @@ code=$((major * 10000 + minor * 100 + ${patch:-0}))
 android_tab/build/gogio -target android -arch "$ARCH" -minsdk 28 -targetsdk 34 \
 	-name "dot" -appid app.dot.tablet -version "$VERSION.$code" $sign \
 	-icon android_tab/appicon.png \
-	-ldflags "-s -w -X dot/internal/update.Version=$VERSION" \
+	-ldflags "-s -w -checklinkname=0 -X dot/internal/update.Version=$VERSION" \
 	-o android_tab/build/dot-android-tab.apk ./android_tab
 echo "Built android_tab/build/dot-android-tab.apk ($(du -h android_tab/build/dot-android-tab.apk | cut -f1), $ARCH, v$VERSION)"

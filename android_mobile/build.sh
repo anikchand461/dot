@@ -71,6 +71,6 @@ code=$((major * 10000 + minor * 100 + ${patch:-0}))
 android_mobile/build/gogio -target android -arch "$ARCH" -minsdk 28 -targetsdk 34 \
 	-name "dot" -appid app.dot.mobile -version "$VERSION.$code" $sign \
 	-icon android_mobile/appicon.png \
-	-ldflags "-s -w -X dot/android_mobile/update.Version=$VERSION" \
+	-ldflags "-s -w -checklinkname=0 -X dot/android_mobile/update.Version=$VERSION" \
 	-o android_mobile/build/dot-android-mobile.apk ./android_mobile
 echo "Built android_mobile/build/dot-android-mobile.apk ($(du -h android_mobile/build/dot-android-mobile.apk | cut -f1), $ARCH, v$VERSION)"
