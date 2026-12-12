@@ -91,7 +91,17 @@ func osMain() {
 	select {}
 }
 
+// processDPI declares the process per-monitor DPI aware, once.
+//
+// dot patch: setting it only on the window's thread wasn't enough. With
+// display scaling, a DPI-unaware process gets a mouse's WM_POINTERUPDATE
+// in logical (scaled-down) screen coordinates, while WM_POINTERDOWN/UP
+// stay physical, so a drag's middle came out shrunk towards the screen's
+// top-left corner and only its ends landed under the pointer.
+var processDPI sync.Once
+
 func newWindow(win *callbacks, options []Option) {
+	processDPI.Do(windows.SetProcessDpiAwarenessContext)
 	done := make(chan struct{})
 	go func() {
 		// GetMessage and PeekMessage can filter on a window HWND, but

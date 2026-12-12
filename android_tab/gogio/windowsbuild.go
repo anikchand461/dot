@@ -298,7 +298,8 @@ func (b *windowsBuilder) embedManifest(v windowsManifest) error {
     </trustInfo>
 	<asmv3:application>
 		<asmv3:windowsSettings>
-			<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+			<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+			<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
 		</asmv3:windowsSettings>
 	</asmv3:application>
 </assembly>`)

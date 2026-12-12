@@ -1027,3 +1027,16 @@ func (p *WindowPlacement) Set(Left, Top, Right, Bottom int) {
 	p.rcNormalPosition.Right = int32(Right)
 	p.rcNormalPosition.Bottom = int32(Bottom)
 }
+
+// dot patch.
+var _SetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
+
+// SetProcessDpiAwarenessContext makes the whole process per-monitor DPI
+// aware (dot patch). It fails harmlessly when a manifest or an earlier
+// call has already set the process's awareness.
+func SetProcessDpiAwarenessContext() {
+	if err := _SetProcessDpiAwarenessContext.Find(); err != nil {
+		return // before Windows 10 1703
+	}
+	_SetProcessDpiAwarenessContext.Call(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+}
