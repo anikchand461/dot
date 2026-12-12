@@ -9,6 +9,7 @@ import (
 	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -244,8 +245,21 @@ func (a *App) tooltip(gtx C, text string, anchor image.Point) {
 
 // chip is a pill-shaped text toggle.
 func (a *App) chip(gtx C, c *widget.Clickable, label string, active bool) D {
+	return a.labelledChip(gtx, c, label, active, false)
+}
+
+// actionChip is a text chip that announces a one-shot button action.
+func (a *App) actionChip(gtx C, c *widget.Clickable, label string) D {
+	return a.labelledChip(gtx, c, label, false, true)
+}
+
+func (a *App) labelledChip(gtx C, c *widget.Clickable, label string, active, button bool) D {
 	return layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
 		return c.Layout(gtx, func(gtx C) D {
+			if button {
+				semantic.Button.Add(gtx.Ops)
+				semantic.DescriptionOp(label).Add(gtx.Ops)
+			}
 			l := material.Body2(a.th, label)
 			l.TextSize = unit.Sp(13)
 			hover, press, on := a.motion(gtx, c, active)
