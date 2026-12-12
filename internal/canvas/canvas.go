@@ -1315,3 +1315,32 @@ func onDesk(a uint8) color.NRGBA {
 	}
 	return color.NRGBA{0xff, 0xff, 0xff, a}
 }
+
+// Pointer is where the pointer is over the pages: the page's index and
+// the point on it, in pt (ok false: not over a page).
+func (c *Canvas) Pointer() (page int, at f32.Point, ok bool) {
+	if !c.hovering {
+		return 0, f32.Point{}, false
+	}
+	p, l, ok := c.pageAt(c.hover)
+	if !ok {
+		return 0, f32.Point{}, false
+	}
+	return c.pageIndex(p), l, true
+}
+
+// PageToScreen maps a point on page i (pt) to the canvas, in px.
+func (c *Canvas) PageToScreen(i int, at f32.Point) (f32.Point, bool) {
+	if i < 0 || i >= len(c.Doc.Pages) || i >= len(c.tops) {
+		return f32.Point{}, false
+	}
+	return c.off.Add(c.pageOrigin(i).Add(at).Mul(c.scale)), true
+}
+
+// PxPerPt is how many px a pt of the page is, at the current zoom.
+func (c *Canvas) PxPerPt() float32 { return c.scale }
+
+// PagesChanged lays the pages out again at once, after pages were added,
+// removed or resized without the canvas (by someone else, in a live
+// session), so nothing looks a page up where it no longer is.
+func (c *Canvas) PagesChanged() { c.layoutPages() }

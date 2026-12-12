@@ -26,6 +26,7 @@ type Server struct {
 	google     Google
 	sessionTTL time.Duration
 	now        func() time.Time
+	live       *liveHub // live rooms and their messages, in memory
 }
 
 // maxBody caps request bodies; a year of dashboard data is a few KB.
@@ -58,6 +59,11 @@ func (s *Server) Routes() *gin.Engine {
 	a.GET("/me/stats", s.getStats)
 	a.PUT("/me/stats", s.putStats)
 	a.GET("/leaderboard", s.leaderboard)
+
+	if s.live == nil {
+		s.live = newLiveHub(s.now)
+	}
+	s.liveRoutes(a)
 	return r
 }
 

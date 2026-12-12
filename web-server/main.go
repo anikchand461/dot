@@ -68,6 +68,10 @@ func loadConfig() (config, error) {
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
+	if os.Getenv("DOT_DEV") == "1" {
+		runDev()
+		return
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		log.Fatal(err)

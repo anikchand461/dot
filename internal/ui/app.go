@@ -451,6 +451,8 @@ type App struct {
 	zoomBtn                                widget.Clickable
 	linkUI                                 linkState
 	findUI                                 findState
+	liveUI                                 liveState    // working on the notebook with others
+	liveCopy                               bool         // the notebook is someone else's, from a session: not saved by itself
 	paletteUI                              paletteState // search everything (⌘P)
 	keysUI                                 keysState
 	selLink                                widget.Clickable
@@ -609,8 +611,15 @@ func Run(w *app.Window, path string, opts Options) error {
 			stats.Flush()
 			// Never lose work: save synchronously on close.
 			for _, x := range []*App{a, a.pane} {
-				if x != nil && x.doc.Dirty {
+				if x != nil && x.liveCopy { // someone else's, from a session: kept as one's own
+					path := x.keptPath()
+					x.liveCopy = false
+					x.saveNow(path)
+				} else if x != nil && x.doc.Dirty {
 					x.saveNow(x.savePath())
+				}
+				if x != nil && x.liveUI.s != nil {
+					x.liveUI.s.Leave() // the others carry on
 				}
 			}
 		case app.FrameEvent:
@@ -743,6 +752,7 @@ func (a *App) setDocument(d *document.Document, path string) {
 	a.resetExport()
 	a.dropFind()
 	a.doc, a.path = d, path
+	a.liveCopy = false
 	a.hist = &document.History{Limit: 1000}
 	a.cv.History = a.hist
 	a.cv.SetDocument(d)
@@ -811,7 +821,7 @@ func (a *App) openAsync(path string, then func()) {
 // saveBehind writes the current notebook in the background if it has
 // unsaved changes (before switching to another one).
 func (a *App) saveBehind() {
-	if !a.doc.Dirty || isEmpty(a.doc) {
+	if !a.doc.Dirty || isEmpty(a.doc) || a.liveCopy {
 		return
 	}
 	path, snap := a.savePath(), a.doc.Snapshot()
@@ -1187,6 +1197,10 @@ func (a *App) newExt() string {
 
 // saveNow saves synchronously (used on close and before switching files).
 func (a *App) saveNow(path string) {
+	if a.liveCopy { // someone else's, from a session: kept as one's own copy
+		path = a.keptPath()
+		a.liveCopy = false
+	}
 	data, err := a.encodeFor(path)
 	if err == nil {
 		os.MkdirAll(filepath.Dir(path), 0o755)
@@ -1197,6 +1211,12 @@ func (a *App) saveNow(path string) {
 
 func (a *App) doSave(as bool, quiet bool) {
 	a.lastAutosave = time.Now()
+	if a.liveCopy && !as {
+		if quiet {
+			return
+		}
+		as = true // someone else's notebook: where to keep a copy?
+	}
 	if !as {
 		if a.saving {
 			return // one save at a time; the next autosave catches up
@@ -1282,6 +1302,7 @@ func (a *App) savedUpTo(path string, err error, msg string, edits uint64) {
 		return
 	}
 	a.path = path
+	a.liveCopy = false // saved as one's own now
 	a.doc.Dirty = a.doc.Edits != edits
 	a.cfg.AddRecent(path)
 	a.savedAt = time.Now() // the dot by the menu pulses
@@ -1291,6 +1312,9 @@ func (a *App) savedUpTo(path string, err error, msg string, edits uint64) {
 }
 
 func (a *App) baseName() string {
+	if a.path == "" && a.liveCopy && a.liveUI.title != "" {
+		return a.liveUI.title
+	}
 	if a.path == "" {
 		return "Untitled"
 	}
@@ -1473,10 +1497,12 @@ func (a *App) layout(gtx C) {
 	a.th.Palette.Fg, a.th.Palette.Bg = cText, cSurface
 	a.handleKeys(gtx)
 	a.handleClicks(gtx)
+	a.liveFrame(gtx) // others' edits in, ours out
 	a.updateTitle()
 
-	// Autosave: notebooks are never more than ~20 s behind.
-	if a.doc.Dirty {
+	// Autosave: notebooks are never more than ~20 s behind (someone
+	// else's, from a live session, only once saved as one's own).
+	if a.doc.Dirty && !a.liveCopy {
 		if due := a.lastAutosave.Add(a.autosaveEvery()); gtx.Now.After(due) {
 			a.doSave(false, true)
 		} else {
@@ -1503,9 +1529,11 @@ func (a *App) layout(gtx C) {
 			a.settingsClicks(gtx)
 		}
 		a.homeClicks(gtx)
-		a.handleClicks(gtx) // menu items
+		a.liveHomeClicks(gtx) // Create room, Join room
+		a.handleClicks(gtx)   // menu items
 		a.updateTitle()
 		a.homeView(gtx)
+		a.joinDialog(gtx)
 		a.leaving(gtx) // the notebook shrinking back into Home
 		a.startHomeTour()
 		if a.tourUI.on && a.tourUI.home {
@@ -1627,7 +1655,7 @@ func (a *App) typing(gtx C) bool {
 		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.homeUI.tagEdit.ed) || gtx.Source.Focused(&a.exportUI.from) ||
 		gtx.Source.Focused(&a.exportUI.to) || gtx.Source.Focused(&a.linkUI.field) ||
 		gtx.Source.Focused(&a.exportUI.header) || gtx.Source.Focused(&a.statsUI.confirmEd) ||
-		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || a.searchingShortcuts(gtx)
+		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || a.searchingShortcuts(gtx) || a.liveTyping(gtx)
 }
 
 func (a *App) handleKeys(gtx C) {
@@ -1762,6 +1790,11 @@ func (a *App) handleKeys(gtx C) {
 				a.cv.FindNext(map[bool]int{false: 1, true: -1}[shift])
 				continue
 			}
+		}
+		// The live panel: Esc closes it.
+		if a.liveUI.on && !a.home && e.Name == key.NameEscape {
+			a.toggleLive(gtx)
+			continue
 		}
 		// While typing, only shortcuts with ⌘ (Ctrl) act: plain keys are text.
 		if act != "" && !cmd && a.typing(gtx) {

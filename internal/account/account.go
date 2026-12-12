@@ -112,6 +112,9 @@ func otherProfileWith(id string) (string, bool) {
 
 // Current is who is signed in (ok false: no one).
 func Current() (Session, bool) {
+	if s, ok := devSession(); ok {
+		return s, true
+	}
 	cur.Lock()
 	defer cur.Unlock()
 	if !cur.loaded {
@@ -151,4 +154,19 @@ func setSession(s Session) error {
 		return err
 	}
 	return os.Rename(tmp, p)
+}
+
+// devSession is a pretend sign-in for trying live sessions on one
+// computer, against a web server started in dev mode (DOT_DEV=1): with
+// DOT_DEV_USER=ann and DOT_SERVER_URL pointing at a local server, this
+// copy of dot! is "ann@dev.local". It only works against a dev server,
+// which takes the name as the token; dot!'s real server doesn't.
+func devSession() (Session, bool) {
+	name := strings.ToLower(strings.TrimSpace(os.Getenv("DOT_DEV_USER")))
+	if name == "" || os.Getenv("DOT_SERVER_URL") == "" {
+		return Session{}, false
+	}
+	return Session{Token: "dev:" + name, ExpiresAt: time.Now().Add(24 * time.Hour), User: User{
+		ID: "dev-" + name, Email: name + "@dev.local", Name: strings.ToUpper(name[:1]) + name[1:] + " (test)",
+	}}, true
 }

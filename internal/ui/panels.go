@@ -243,6 +243,7 @@ func (a *App) pageButtonsOn(gtx C, axis layout.Axis) D {
 			return a.iconBtn(gtx, &a.zoomBtn, gZoomWin, a.cv.ZoomWindowOn(), tip("Zoom writing window", actZoomWin))
 		}),
 		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.stickersBtn, gStickers, a.stickerUI.on, "Stickers") }),
+		layout.Rigid(a.liveButton),
 		layout.Rigid(func(gtx C) D {
 			if a.isPane {
 				return D{}
@@ -295,7 +296,9 @@ func (a *App) tabletTopBar(gtx C, edge unit.Dp) (dock, actions image.Rectangle, 
 
 func (a *App) canvasArea(gtx C) D {
 	size := gtx.Constraints.Max
+	a.liveClicks(gtx)                              // before the buttons are drawn: drawing a button uses up its clicks
 	a.cv.Layout(scaled(gtx, 100/float32(uiScale))) // the page keeps its own size
+	a.liveCursors(gtx)                             // where the others are
 
 	if touchUI && !a.showStyle {
 		a.styleFull = false // closed: next time the quick bar again
@@ -371,6 +374,9 @@ func (a *App) canvasArea(gtx C) D {
 		at(gtx, layout.N, layout.Inset{Top: top}, a.stylePanel)
 	})
 	a.findClicks(gtx)
+	a.pop(gtx, &a.liveUI, popOpen(&a.liveUI.on), popSlide(gtx, 28, 0), func(gtx C) {
+		at(gtx, layout.E, layout.Inset{Right: rightPanels, Top: top, Bottom: 70}, a.livePanel)
+	})
 	a.pop(gtx, &a.findUI, popOpen(&a.findUI.on), popSlide(gtx, 0, -14), func(gtx C) {
 		at(gtx, layout.NE, layout.Inset{Top: top, Right: edge}, a.findBar)
 	})

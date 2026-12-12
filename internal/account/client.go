@@ -24,6 +24,15 @@ var httpClient = &http.Client{Timeout: 20 * time.Second}
 // call does one request to the server. etag, if set, is sent as
 // If-None-Match; notModified is then true on a 304.
 func call(ctx context.Context, method, path, token string, body, out any, etag string) (newETag string, notModified bool, err error) {
+	return callOn(ctx, httpClient, method, path, token, body, out, etag)
+}
+
+// callWith is call on another client, without an ETag.
+func callWith(ctx context.Context, c *http.Client, method, path, token string, body, out any) (string, bool, error) {
+	return callOn(ctx, c, method, path, token, body, out, "")
+}
+
+func callOn(ctx context.Context, client *http.Client, method, path, token string, body, out any, etag string) (newETag string, notModified bool, err error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -46,7 +55,7 @@ func call(ctx context.Context, method, path, token string, body, out any, etag s
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
-	resp, err := httpClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", false, err
 	}

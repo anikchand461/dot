@@ -132,6 +132,8 @@ func (a *App) sideTop(rail bool) []sidePart {
 		vgap(6),
 		row("pdf", &h.pdfBtn, gPDF, "Annotate PDF", sideLook{}),
 		row("open", &h.openBtn, iconGlyph(iconsFolder), "Open…", sideLook{}),
+		row("", &a.liveUI.create, gLive, "Create room", a.roomLook()),
+		row("", &a.liveUI.joinRoom, gPeople, "Join room", sideLook{}),
 	}
 	if a.path != "" || !isEmpty(a.doc) {
 		parts = append(parts, row("", &h.backBtn, gUndo, "Back to "+a.baseName(), sideLook{}))
