@@ -254,7 +254,7 @@ func TestPrintFriendly(t *testing.T) {
 	if a.exportKey([]int{0, 1}) == key {
 		t.Error("the toggle doesn't rebuild the PDF")
 	}
-	d := a.exportDoc([]int{0, 1})
+	d := a.exportJob([]int{0, 1}, "").document()
 	for i, p := range d.Pages {
 		if p.Background.Color != document.White {
 			t.Errorf("page %d: paper %v", i, p.Background.Color)

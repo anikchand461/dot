@@ -2,9 +2,11 @@ package ui
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -19,10 +21,11 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"gioui.org/x/explorer"
 
-	"dot/internal/canvas"
 	"dot/internal/document"
 	"dot/internal/export"
+	"dot/internal/stats"
 )
 
 // exportState is the Export as PDF dialog: which pages, a few options,
@@ -41,10 +44,26 @@ type exportState struct {
 	header        widget.Editor  // text along the top of each page
 	cancel, save  widget.Clickable
 
-	key  string // the choices data (or the build in flight) is for
-	busy bool
-	data []byte
-	err  error
+	key        exportKey
+	generation uint64
+	busy       bool
+	data       []byte
+	err        error
+	pending    *exportRequest
+	picking    bool
+}
+
+type exportKey struct {
+	doc     *document.Document
+	edits   uint64
+	options string
+	date    string
+}
+
+type exportRequest struct {
+	key   exportKey
+	name  string
+	count int
 }
 
 const (
@@ -55,18 +74,21 @@ const (
 
 func (a *App) exportPDF() {
 	s := &a.exportUI
-	n := len(a.doc.Pages)
-	if !s.on {
-		s.mode = exportAll
-		for _, e := range []*widget.Editor{&s.from, &s.to} {
-			e.SingleLine, e.Submit, e.Filter = true, true, "0123456789"
-		}
-		s.ruling.Value, s.blank.Value = true, false
-		s.header.SingleLine = true
+	if s.on || s.picking {
+		return
 	}
+	a.cv.FinishText()
+	n := len(a.doc.Pages)
+	s.mode = exportAll
+	for _, e := range []*widget.Editor{&s.from, &s.to} {
+		e.SingleLine, e.Submit, e.Filter = true, true, "0123456789"
+	}
+	s.ruling.Value, s.blank.Value = true, false
+	s.header.SingleLine = true
 	s.from.SetText("1")
 	s.to.SetText(strconv.Itoa(n))
-	s.on, s.key, s.data = true, "", nil
+	s.generation++
+	s.on, s.key, s.data, s.err = true, exportKey{}, nil, nil
 	a.showMenu, a.showHelp, a.showStyle = false, false, false
 }
 
@@ -118,31 +140,45 @@ func blankPage(p *document.Page) bool {
 	return true
 }
 
-// exportDoc is a copy of the chosen pages, safe to write in the background.
-func (a *App) exportDoc(pages []int) *document.Document {
-	snap := a.doc.Snapshot()
-	d := &document.Document{}
+// pdfExportJob owns the selected page snapshots and the options captured on
+// the frame thread. Cropping, print conversion and rendering happen off it.
+type pdfExportJob struct {
+	pages                  []*document.Page
+	ruling, print, numbers bool
+	header, date           string
+	quality                export.Quality
+}
+
+func (a *App) exportJob(pages []int, date string) pdfExportJob {
+	s := &a.exportUI
+	j := pdfExportJob{
+		pages:  make([]*document.Page, 0, len(pages)),
+		ruling: s.ruling.Value, print: s.print.Value, numbers: s.numbers.Value,
+		header: strings.TrimSpace(s.header.Text()), date: date, quality: s.quality,
+	}
 	for _, i := range pages {
-		p := snap.Pages[i].Cropped(36) // unlimited canvases export as what's drawn
-		if !a.exportUI.ruling.Value && p.Background.Type == "solid" {
+		j.pages = append(j.pages, a.doc.Pages[i].Snapshot())
+	}
+	return j
+}
+
+func (j pdfExportJob) document() *document.Document {
+	d := &document.Document{Pages: make([]*document.Page, 0, len(j.pages))}
+	var metrics export.PDFTextMetrics
+	for i, page := range j.pages {
+		p := page.Cropped(36) // unlimited canvases export as what's drawn
+		if !j.ruling && p.Background.Type == "solid" {
 			p.Background.Style = document.StylePlain
 		}
-		if a.exportUI.print.Value {
+		if j.print {
 			p = export.PrintFriendly(p)
 		}
-		d.Pages = append(d.Pages, p)
-	}
-	s := &a.exportUI
-	header, date := strings.TrimSpace(s.header.Text()), ""
-	if s.date.Value {
-		date = time.Now().Format("2 Jan 2006")
-	}
-	for i, p := range d.Pages {
 		num := ""
-		if s.numbers.Value {
+		if j.numbers {
 			num = strconv.Itoa(i + 1)
 		}
-		decorate(p, header, date, num)
+		decorate(p, j.header, j.date, num, &metrics)
+		d.Pages = append(d.Pages, p)
 	}
 	return d
 }
@@ -150,7 +186,7 @@ func (a *App) exportDoc(pages []int) *document.Document {
 // decorate adds a header (top left), date (top right) and page number
 // (bottom centre) to an export copy of a page, small and grey, on a layer
 // of their own.
-func decorate(p *document.Page, header, date, num string) {
+func decorate(p *document.Page, header, date, num string, metrics *export.PDFTextMetrics) {
 	if header == "" && date == "" && num == "" {
 		return
 	}
@@ -167,59 +203,100 @@ func decorate(p *document.Page, header, date, num string) {
 		add(36, edge-size, header)
 	}
 	if date != "" {
-		add(p.Width-36-canvas.MeasureLine("Sans", size, date), edge-size, date)
+		add(p.Width-36-metrics.Width("Sans", size, date), edge-size, date)
 	}
 	if num != "" {
-		add((p.Width-canvas.MeasureLine("Sans", size, num))/2, p.Height-edge, num)
+		add((p.Width-metrics.Width("Sans", size, num))/2, p.Height-edge, num)
 	}
 	p.Layers = append(p.Layers, &document.Layer{Items: items})
 }
 
-// updateExport starts a background build when the choices changed and
-// none is running (typing a range never queues up builds).
+// updateExport starts at most one build at a time. The worker sees only
+// a snapshot and fixed quality, never widgets or live notebook state.
 func (a *App) updateExport(pages []int) {
 	s := &a.exportUI
-	key := a.exportKey(pages)
-	if pages == nil || s.busy || key == s.key {
+	k := a.exportKey(pages)
+	if s.pending != nil && s.pending.key != k {
+		s.pending = nil
+	}
+	if !s.on || a.home || pages == nil || s.picking || s.busy || k == s.key {
 		return
 	}
-	s.key, s.busy, s.data, s.err = key, true, nil, nil
-	d := a.exportDoc(pages)
+	s.key, s.busy, s.data, s.err = k, true, nil, nil
+	generation, job := s.generation, a.exportJob(pages, k.date)
 	a.async(func() func() {
-		var buf bytes.Buffer
-		err := export.FinalPDFQuality(&buf, d, s.quality)
-		return func() {
-			s.busy = false
-			if s.key == key {
-				s.data, s.err = buf.Bytes(), err
-			}
-		}
+		data, err := renderExportPDF(job.document(), job.quality)
+		return func() { a.completeExport(generation, k, data, err) }
 	})
 }
 
-// exportKey identifies the choices a built PDF is for.
-func (a *App) exportKey(pages []int) string {
+func renderExportPDF(d *document.Document, quality export.Quality) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := export.FinalPDFQuality(&buf, d, quality); err != nil {
+		return nil, err
+	}
+	// A cheap completeness check, not a second PDFium load of a large file.
+	// Source/page validity and annotation generation are checked by Merge.
+	data := buf.Bytes()
+	if !bytes.HasPrefix(data, []byte("%PDF-")) || !bytes.HasSuffix(bytes.TrimSpace(data), []byte("%%EOF")) {
+		return nil, errors.New("the PDF is incomplete")
+	}
+	return data, nil
+}
+
+func (a *App) completeExport(generation uint64, k exportKey, data []byte, err error) {
 	s := &a.exportUI
-	return fmt.Sprint(pages, s.ruling.Value, s.print.Value, s.quality, s.numbers.Value, s.date.Value, s.header.Text(), a.doc.Edits)
+	s.busy = false
+	if !s.on || a.home || s.generation != generation || s.key != k {
+		return
+	}
+	pages, _ := a.exportPages()
+	if pages == nil || a.exportKey(pages) != k {
+		if s.pending != nil && s.pending.key == k {
+			s.pending = nil
+		}
+		return
+	}
+	s.data, s.err = data, err
+	if err != nil {
+		s.pending = nil // user can retry the same choices
+	} else if s.pending != nil && s.pending.key == k {
+		a.deliverPDFExport()
+	}
+}
+
+func (a *App) exportKey(pages []int) exportKey {
+	s := &a.exportUI
+	date := ""
+	if s.date.Value {
+		date = time.Now().Format("2 Jan 2006")
+	}
+	return exportKey{doc: a.doc, edits: a.doc.Edits, date: date, options: fmt.Sprintf("%v/%t/%t/%d/%t/%q/%q",
+		pages, s.ruling.Value, s.print.Value, s.quality, s.numbers.Value, date, s.header.Text())}
+}
+
+func (a *App) cancelExport() {
+	if !a.exportUI.picking {
+		a.resetExport() // the native picker has its own Cancel
+	}
+}
+
+func (a *App) resetExport() {
+	s := &a.exportUI
+	s.generation++
+	s.on, s.key, s.data, s.err, s.pending = false, exportKey{}, nil, nil, nil
+	// Do not clear busy: a canceled build still owns the one worker slot
+	// until it returns. The next open will render fresh on a later frame.
 }
 
 func (a *App) saveExport() {
 	s := &a.exportUI
+	if !s.on || a.home || s.pending != nil || s.picking {
+		return
+	}
 	pages, msg := a.exportPages()
 	if pages == nil {
 		a.notify(msg)
-		return
-	}
-	data := s.data
-	if s.busy || s.key != a.exportKey(pages) || data == nil {
-		var buf bytes.Buffer
-		if err := export.FinalPDFQuality(&buf, a.exportDoc(pages), s.quality); err != nil {
-			a.notify("Export failed: " + err.Error())
-			return
-		}
-		data = buf.Bytes()
-	} else if s.err != nil {
-		a.notify("Export failed: " + s.err.Error())
 		return
 	}
 	name := a.baseName() + " (annotated).pdf"
@@ -230,8 +307,55 @@ func (a *App) saveExport() {
 			name = fmt.Sprintf("%s pages %d-%d.pdf", a.baseName(), pages[0]+1, pages[len(pages)-1]+1)
 		}
 	}
-	s.on, s.data = false, nil
-	a.exportBytes(name, data, fmt.Sprintf("Exported %d %s · %s", len(pages), plural(len(pages), "page"), humanSize(len(data))))
+	k := a.exportKey(pages)
+	s.pending = &exportRequest{key: k, name: name, count: len(pages)}
+	if s.key == k && s.err == nil && s.data != nil {
+		a.deliverPDFExport()
+		return
+	}
+	if s.key == k && s.err != nil {
+		s.key = exportKey{} // explicit retry, not a synchronous fallback
+	}
+	a.updateExport(pages)
+}
+
+func (a *App) deliverPDFExport() {
+	s := &a.exportUI
+	request, data, generation := s.pending, s.data, s.generation
+	s.pending, s.picking = nil, true
+	a.async(func() func() {
+		err := saveExportFile(a.exp.CreateFile, request.name, data)
+		return func() {
+			s.picking = false
+			if s.generation != generation {
+				return
+			}
+			if errors.Is(err, explorer.ErrUserDecline) {
+				return // preserve the choices/preview so the user can retry
+			}
+			if err != nil {
+				a.notify("Export failed: " + err.Error())
+				return
+			}
+			stats.Count("export")
+			a.cancelExport()
+			a.notify(fmt.Sprintf("Exported %d %s · %s", request.count, plural(request.count, "page"), humanSize(len(data))))
+		}
+	})
+}
+
+// The writer belongs to the platform picker. Close schedules its final write;
+// a short write or close failure must never be reported as an export.
+func saveExportFile(create func(string) (io.WriteCloser, error), name string, data []byte) error {
+	wc, err := create(name)
+	if err != nil {
+		return err
+	}
+	n, err := wc.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	return errors.Join(err, wc.Close())
 }
 
 func (a *App) exportClicks(gtx C) {
@@ -261,7 +385,7 @@ func (a *App) exportClicks(gtx C) {
 		}
 	}
 	if s.cancel.Clicked(gtx) {
-		s.on, s.data = false, nil
+		a.cancelExport()
 	}
 	if s.save.Clicked(gtx) {
 		a.saveExport()
@@ -382,9 +506,9 @@ func (a *App) exportDialog(gtx C) {
 						layout.Rigid(func(gtx C) D {
 							size := "Calculating…"
 							switch {
-							case s.err != nil:
+							case s.key == a.exportKey(pages) && s.err != nil:
 								size = "Can't export: " + s.err.Error()
-							case s.data != nil:
+							case s.key == a.exportKey(pages) && s.data != nil:
 								size = humanSize(len(s.data))
 							}
 							return a.detailRow(gtx, "File size", size)
@@ -395,7 +519,18 @@ func (a *App) exportDialog(gtx C) {
 					return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx,
 							layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.cancel, "Cancel", false) }),
-							layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.save, "Export…", pages != nil) }),
+							layout.Rigid(func(gtx C) D {
+								label := "Export…"
+								switch {
+								case s.picking:
+									label = "Saving…"
+								case s.pending != nil:
+									label = "Preparing…"
+								case s.key == a.exportKey(pages) && s.err != nil:
+									label = "Retry export…"
+								}
+								return a.chip(gtx, &s.save, label, pages != nil && !s.picking && s.pending == nil)
+							}),
 						)
 					})
 				}),

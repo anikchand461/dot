@@ -91,6 +91,7 @@ type resources struct {
 }
 
 type pdfWriter struct {
+	metrics   PDFTextMetrics
 	q         Quality
 	handFonts map[string]string // "Family|bold" -> resource name
 	w         *bufio.Writer
@@ -344,9 +345,9 @@ func (pw *pdfWriter) textOps(b *bytes.Buffer, e *document.RawElement, rs *resour
 	if bg := e.Attr("inkBg"); bg != "" { // an arrow label: paper behind it hides the line
 		c, _ := document.ParseColor(bg)
 		var w float32
-		lines := textLines(e, size)
+		lines := measuredTextLines(e, size, pw.metrics.Width)
 		for _, ln := range lines {
-			w = max(w, canvas.MeasureLine(e.Attr("font"), size, ln.text))
+			w = max(w, pw.metrics.Width(e.Attr("font"), size, ln.text))
 		}
 		fmt.Fprintf(b, "%s rg %s %s %s %s re f\n", rgb(c), f(x-3), f(y-1), f(w+6), f(float32(len(lines))*size*1.15+2))
 	}
@@ -358,11 +359,11 @@ func (pw *pdfWriter) textOps(b *bytes.Buffer, e *document.RawElement, rs *resour
 	if fam, bold, _ := canvas.ParseFont(e.Attr("font")); canvas.IsHandwriting(fam) {
 		if n, ok := pw.handFonts[handKey(fam, bold)]; ok {
 			res = n
-			rise = canvas.Baseline(e.Attr("font"), size)
+			rise = pw.metrics.baseline(e.Attr("font"), size)
 		}
 	}
 	fmt.Fprintf(b, "BT %s rg /%s %s Tf\n", rgb(e.Color()), res, f(size))
-	for i, ln := range textLines(e, size) {
+	for i, ln := range measuredTextLines(e, size, pw.metrics.Width) {
 		// The text matrix flips y back so glyphs are upright.
 		fmt.Fprintf(b, "1 0 0 -1 %s %s Tm (%s) Tj\n", f(x+ln.dx), f(y+rise+float32(i)*size*1.15), pdfString(ln.text))
 	}
@@ -377,6 +378,10 @@ type textLine struct {
 // textLines splits a text element into lines. Labels inside shapes
 // (inkWidth) are word-wrapped to that width and centred, as on screen.
 func textLines(e *document.RawElement, size float32) []textLine {
+	return measuredTextLines(e, size, canvas.MeasureLine)
+}
+
+func measuredTextLines(e *document.RawElement, size float32, width func(string, float32, string) float32) []textLine {
 	var out []textLine
 	w := e.Float("inkWidth")
 	font := e.Attr("font")
@@ -387,7 +392,7 @@ func textLines(e *document.RawElement, size float32) []textLine {
 		}
 		cur := ""
 		flush := func() {
-			out = append(out, textLine{text: cur, dx: (w - canvas.MeasureLine(font, size, cur)) / 2})
+			out = append(out, textLine{text: cur, dx: (w - width(font, size, cur)) / 2})
 			cur = ""
 		}
 		for _, word := range strings.Fields(para) {
@@ -395,7 +400,7 @@ func textLines(e *document.RawElement, size float32) []textLine {
 			if cur != "" {
 				try = cur + " " + word
 			}
-			if cur != "" && canvas.MeasureLine(font, size, try) > w {
+			if cur != "" && width(font, size, try) > w {
 				flush()
 				cur = word
 			} else {
@@ -593,7 +598,7 @@ func (pw *pdfWriter) embedTrueType(fam string, bold bool) int {
 		}
 		w := float32(0)
 		if r != 0 {
-			w = canvas.MeasureLine(attr, 1000, string(r))
+			w = pw.metrics.Width(attr, 1000, string(r))
 		}
 		fmt.Fprintf(&widths, " %d", int(w+0.5))
 	}

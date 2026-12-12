@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -27,10 +28,14 @@ func FinalPDFQuality(w io.Writer, d *document.Document, q Quality) error {
 	var sources []pdf.Source
 	var overlays []pdf.Overlay
 	hasPDF := false
-	for _, p := range d.Pages {
-		if b := p.Background; b.Type == "pdf" && b.PDFPath != "" {
+	var metrics PDFTextMetrics
+	for i, p := range d.Pages {
+		if b := p.Background; b.Type == "pdf" {
+			if b.PDFPath == "" {
+				return fmt.Errorf("page %d is missing its original PDF", i+1)
+			}
 			sources = append(sources, pdf.Source{Path: b.PDFPath, Page: b.PDFPage})
-			overlays = append(overlays, overlay(p, q))
+			overlays = append(overlays, overlay(p, q, &metrics))
 			hasPDF = true
 		} else {
 			sources = append(sources, pdf.Source{})
@@ -47,7 +52,7 @@ func FinalPDFQuality(w io.Writer, d *document.Document, q Quality) error {
 	return pdf.Merge(w, plain.Bytes(), sources, overlays)
 }
 
-func overlay(p *document.Page, q Quality) pdf.Overlay {
+func overlay(p *document.Page, q Quality, metrics *PDFTextMetrics) pdf.Overlay {
 	var ov pdf.Overlay
 	under, over := p.SplitHighlights(nil)
 	for _, it := range append(under, over...) {
@@ -80,7 +85,7 @@ func overlay(p *document.Page, q Quality) pdf.Overlay {
 				if fam, bold, _ := canvas.ParseFont(it.Attr("font")); canvas.IsHandwriting(fam) {
 					t.FontKey, t.FontData = handKey(fam, bold), canvas.FontFile(fam, bold)
 				}
-				for _, ln := range textLines(it, size) {
+				for _, ln := range measuredTextLines(it, size, metrics.Width) {
 					t.Lines, t.Offsets = append(t.Lines, ln.text), append(t.Offsets, ln.dx)
 				}
 				ov.Texts = append(ov.Texts, t)

@@ -7,13 +7,14 @@ import (
 
 	"dot/internal/canvas"
 	"dot/internal/document"
+	"dot/internal/export"
 	"dot/internal/input"
 	"dot/internal/settings"
 )
 
 func TestDecorateAddsHeaderDateAndNumber(t *testing.T) {
 	p := document.NewPage(595, 842, document.StylePlain, document.White)
-	decorate(p, "Physics", "29 Nov 2026", "3")
+	decorate(p, "Physics", "29 Nov 2026", "3", &export.PDFTextMetrics{})
 	items := p.Layers[len(p.Layers)-1].Items
 	if len(items) != 3 {
 		t.Fatalf("%d items", len(items))
@@ -26,7 +27,7 @@ func TestDecorateAddsHeaderDateAndNumber(t *testing.T) {
 		t.Fatal("date should be top right")
 	}
 	q := document.NewPage(595, 842, document.StylePlain, document.White)
-	decorate(q, "", "", "")
+	decorate(q, "", "", "", &export.PDFTextMetrics{})
 	if len(q.Layers) != 1 {
 		t.Fatal("nothing asked for, nothing added")
 	}

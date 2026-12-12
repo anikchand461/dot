@@ -112,6 +112,7 @@ type homeState struct {
 
 // goHome shows the Home page (saving the open note first).
 func (a *App) goHome() {
+	a.resetExport()
 	if a.doc.Dirty && !isEmpty(a.doc) {
 		a.saveNow(a.savePath())
 	}
