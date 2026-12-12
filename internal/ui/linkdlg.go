@@ -86,6 +86,9 @@ func (a *App) saveLink() {
 
 func (a *App) linkClicks(gtx C) {
 	s := &a.linkUI
+	if !s.on { // closed (it may still be fading): its buttons do nothing
+		return
+	}
 	for {
 		ev, ok := s.field.Update(gtx)
 		if !ok {
@@ -109,11 +112,12 @@ func (a *App) linkClicks(gtx C) {
 }
 
 func (a *App) linkDialog(gtx C) {
-	s := &a.linkUI
 	a.linkClicks(gtx)
-	if !s.on {
-		return
-	}
+	a.pop(gtx, &a.linkUI, popOpen(&a.linkUI.on), popDialog(gtx), a.linkBody)
+}
+
+func (a *App) linkBody(gtx C) {
+	s := &a.linkUI
 	paint.FillShape(gtx.Ops, color.NRGBA{0, 0, 0, 0x70}, clip.Rect{Max: gtx.Constraints.Max}.Op())
 	block(gtx, image.Rectangle{Max: gtx.Constraints.Max}, 0)
 	at(gtx, layout.Center, layout.Inset{}, func(gtx C) D {

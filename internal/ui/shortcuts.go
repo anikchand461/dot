@@ -340,11 +340,12 @@ func (a *App) keyCap(gtx C, text string, active, dim bool) D {
 // shortcutsSheet draws the sheet when it is open (and tidies up after it
 // closes).
 func (a *App) shortcutsSheet(gtx C) {
-	s := &a.keysUI
 	a.shortcutClicks(gtx)
-	if !a.showHelp {
-		return
-	}
+	a.pop(gtx, &a.keysUI, popOpen(&a.showHelp), popDialog(gtx), a.shortcutsBody)
+}
+
+func (a *App) shortcutsBody(gtx C) {
+	s := &a.keysUI
 	s.list.Axis = layout.Vertical
 	a.overlayBackdrop(gtx, true)
 	full := gtx.Constraints.Max

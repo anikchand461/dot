@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -168,6 +169,8 @@ type boardState struct {
 	loading   bool
 	err       string
 	refreshAt time.Time // the last refresh asked for, to space them out
+	inKey     string    // what's shown: when it changes, the rows come in again
+	inAt      time.Time // (from then, one after another)
 
 	refreshBtn, signInBtn widget.Clickable
 	tabAll, tabWeek       widget.Clickable
@@ -304,9 +307,13 @@ func (a *App) boardView(gtx C) D {
 		}
 	}
 	rows = append(rows, func(gtx C) D { return D{Size: image.Pt(0, gtx.Dp(40))} })
+	if key := fmt.Sprint(b.period, b.at.UnixNano(), b.have, b.loading, b.err, len(rows)); key != b.inKey {
+		b.inKey, b.inAt = key, gtx.Now
+	}
 	return a.scroll(&b.list).Layout(gtx, len(rows), func(gtx C, i int) D {
 		// The header spans the page, like Analytics'; the players are a
 		// column at most 820 wide, in the middle.
+		defer a.rowIn(gtx, i)()
 		full := gtx.Constraints.Max.X
 		w := full - 2*gtx.Dp(padDp)
 		if i > 0 {
@@ -600,6 +607,10 @@ func (a *App) boardRow(gtx C, e account.Entry, first, last bool) D {
 	paint.FillShape(gtx.Ops, cardBG, rr.Op(gtx.Ops))
 	if e.IsMe {
 		paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x2c), rr.Op(gtx.Ops))
+		if g := a.meGlow(gtx); g > 0 { // your row lights up once the rows are in
+			paint.FillShape(gtx.Ops, withAlpha(cAccent, uint8(0x50*g)), rr.Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, withAlpha(cAccent, uint8(0xe0*g)), clip.Stroke{Path: rr.Path(gtx.Ops), Width: float32(gtx.Dp(2))}.Op())
+		}
 	}
 	if !first { // a line between rows
 		ln := image.Rect(gtx.Dp(20), 0, r.Max.X-gtx.Dp(20), max(1, gtx.Dp(1)))
@@ -681,4 +692,47 @@ func updatedAgo(now, t time.Time) string {
 		return fmt.Sprintf("%d h ago", int(d.Hours()))
 	}
 	return t.Format("2 Jan")
+}
+
+// ---- the rows coming in ----
+
+const (
+	rowInFor   = 300 * time.Millisecond
+	rowInDelay = 45 * time.Millisecond
+	meGlowAt   = 650 * time.Millisecond
+	meGlowFor  = 1100 * time.Millisecond
+)
+
+// rowIn slides row i up into place and fades it in, a little after the
+// one above it; the func returned ends it.
+func (a *App) rowIn(gtx C, i int) func() {
+	if i == 0 || motionOff { // the header stays put
+		return func() {}
+	}
+	el := gtx.Now.Sub(a.boardUI.inAt) - time.Duration(min(i, 12))*rowInDelay
+	if el >= rowInFor {
+		return func() {}
+	}
+	gtx.Execute(op.InvalidateCmd{})
+	e := float32(ease(float64(max(0, el)) / float64(rowInFor)))
+	o := paint.PushOpacity(gtx.Ops, e)
+	t := op.Offset(image.Pt(0, int(float32(gtx.Dp(18))*(1-e)))).Push(gtx.Ops)
+	return func() { t.Pop(); o.Pop() }
+}
+
+// meGlow is how much the user's own row glows: once, after the rows are in.
+func (a *App) meGlow(gtx C) float32 {
+	el := gtx.Now.Sub(a.boardUI.inAt) - meGlowAt
+	if motionOff || el < 0 {
+		if el < 0 && !motionOff {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(-el)})
+		}
+		return 0
+	}
+	if el >= meGlowFor {
+		return 0
+	}
+	gtx.Execute(op.InvalidateCmd{})
+	k := float64(el) / float64(meGlowFor)
+	return float32(math.Sin(k * math.Pi)) // up and back down
 }

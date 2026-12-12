@@ -203,13 +203,23 @@ var (
 
 // iconBtn is a square, rounded icon button with an optional tooltip.
 func (a *App) iconBtn(gtx C, c *widget.Clickable, g glyph, active bool, tip string) D {
+	return a.iconBtnOn(gtx, c, g, active, tip, false)
+}
+
+// iconBtnOn is iconBtn; with marked, the accent behind it when chosen is
+// drawn by its row (a marker that slides from one to the next).
+func (a *App) iconBtnOn(gtx C, c *widget.Clickable, g glyph, active bool, tip string, marked bool) D {
 	sz := gtx.Dp(36)
 	return c.Layout(gtx, func(gtx C) D {
 		rect := image.Rectangle{Max: image.Pt(sz, sz)}
 		hover, press, on := a.motion(gtx, c, active)
 		defer pressed(gtx, rect.Max, press).Pop()
-		if hover > 0 || on > 0 {
-			bg := blend(faded(cSurface2, hover), cAccent, on)
+		fill := on
+		if marked {
+			fill = 0
+		}
+		if hover > 0 || fill > 0 {
+			bg := blend(faded(cSurface2, hover), cAccent, fill)
 			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, gtx.Dp(9)).Op(gtx.Ops))
 		}
 		col := blend(cText, cWhite, on)

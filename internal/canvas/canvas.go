@@ -251,7 +251,11 @@ type Canvas struct {
 	editing  *textEdit
 	editRect image.Rectangle
 
-	skip map[document.Item]bool
+	skip    map[document.Item]bool
+	pfx     pageFX        // pages coming and going (pagefx.go)
+	flashes []changeFlash // what an undo or redo changed, lit up
+	puffs   []puff        // erased ink going (itemfx.go)
+	bnc     *bounce       // a sticker or picture dropping in
 	// grown: page version an unlimited page was last checked for room at;
 	// centreOn: a spot to bring to the middle of the view next frame.
 	grown    map[*document.Page]uint64
@@ -346,6 +350,7 @@ func (c *Canvas) SetDocument(d *document.Document) {
 	c.pan = f32.Point{}
 	clear(c.caches)
 	clear(c.skip)
+	c.bnc, c.puffs, c.flashes = nil, nil, nil // another notebook
 	clear(c.grown)
 	if len(d.Pages) > 0 && d.Pages[0].Infinite { // open an unlimited canvas on its content
 		c.CentreOn(d.Pages[0], unlimitedHome(d.Pages[0]))
@@ -711,6 +716,9 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 		c.updateTransform(gtx)
 		gtx.Execute(op.InvalidateCmd{}) // the glide to the match
 	}
+	c.trackPages(gtx)
+	c.expireFlashes(gtx)
+	c.updateItemFX(gtx)
 
 	defer clip.Rect{Max: c.view}.Push(gtx.Ops).Pop()
 	paint.Fill(gtx.Ops, DeskColor)
@@ -724,12 +732,14 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 		if dist := float32(math.Abs(float64(o.Y + p.Height/2 - mid))); dist < bestDist {
 			bestDist, c.current = dist, i
 		}
+		o.Y += c.pageShift(i) // gliding to its place after a page came or went
 		x0, y0 := c.off.X+o.X*c.scale, c.off.Y+o.Y*c.scale
 		x1, y1 := x0+p.Width*c.scale, y0+p.Height*c.scale
 		if y1 < 0 || y0 > float32(c.view.Y) || x1 < 0 || x0 > float32(c.view.X) {
 			continue // virtualised: off-screen pages cost nothing
 		}
 		visible = append(visible, p)
+		in := c.pageIn(gtx, p, x0, y0, x1, y1)
 		if !p.Infinite { // an unlimited canvas has no sheet edge to shade
 			r := gtx.Dp(3)
 			sh := clip.UniformRRect(image.Rect(int(x0)-1, int(y0)+2, int(x1)+1, int(y1)+5), r).Op(gtx.Ops)
@@ -760,9 +770,13 @@ func (c *Canvas) Layout(gtx layout.Context) layout.Dimensions {
 		cl := pushBox(gtx.Ops, 0, 0, p.Width, p.Height)
 		c.drawFound(gtx, p)
 		c.drawOverlay(gtx, p)
+		c.drawFlashes(gtx, p)
+		c.drawItemFX(gtx, p)
 		cl.Pop()
 		t.Pop()
+		in()
 	}
+	c.drawGhosts(gtx)
 	c.drawAddPage(gtx)
 	c.drawSelectionChrome(gtx)
 	c.drawSproutHandles(gtx)

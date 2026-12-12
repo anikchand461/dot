@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"gioui.org/io/system"
 	"image"
 	"path/filepath"
 
@@ -59,6 +60,12 @@ func (a *App) homeApp(act action) bool {
 		a.homeUI.searchFocus = true
 	case actNewWindow:
 		a.newWindow("")
+	case actCloseWindow:
+		perform(a.w, system.ActionClose) // it saves as it closes
+	case actNextWindow:
+		a.nextWindow()
+	case actCloseSide:
+		a.closeThisSide()
 	case actNew:
 		a.homeUI.newBtn.Click()
 	case actOpen:

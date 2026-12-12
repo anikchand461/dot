@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"gioui.org/io/system"
 	"image"
 	"image/color"
 	"image/png"
@@ -402,6 +403,13 @@ type App struct {
 	boardUI                                             boardState    // the Leaderboard page
 	settingsUI                                          settingsState // the Settings page
 	moves                                               map[*widget.Clickable]move
+	enter                                               enterFX           // the editor coming in (enterfx.go)
+	leave                                               leaveFX           // and going (leavefx.go)
+	popFX                                               map[any]*popState // dialogs and panels easing in and out (popfx.go)
+	savedAt                                             time.Time         // the last save, for the dot that pulses (statusfx.go)
+	focusV                                              float32           // how much focus mode's corner buttons show
+	focusT, splitAt                                     time.Time         // and when the split view opened
+	pageDrag                                            pageDrag          // a page thumbnail being dragged (pagedrag.go)
 	slides                                              map[any]slide
 	signCancel                                          context.CancelFunc // set while waiting for a Google sign-in
 	pops                                                []stats.Badge      // badges sliding in, oldest first
@@ -467,6 +475,9 @@ type App struct {
 	swapBtn                                                          widget.Clickable // the ⇄ on the middle bar
 	splitBtn                                                         widget.Clickable
 	closeSide                                                        widget.Clickable    // closes this side of a split view
+	wantClose                                                        bool                // close this side (the keyboard)
+	shot                                                             sideShot            // what this side drew last (split.go)
+	gone                                                             *goneSide           // a closed side breaking apart over this one
 	inSplit                                                          bool                // this app is one side of a split view
 	promote                                                          *App                // the other side, taking over the window
 	lastDock                                                         image.Rectangle     // where the toolbar was last frame
@@ -573,7 +584,7 @@ func Run(w *app.Window, path string, opts Options) error {
 	// another one has the window, so frames are clocked here.
 	idle := a
 	go idle.releaseMemoryWhenIdle()
-	var ops op.Ops
+	var frames frameFX // two in turn: the theme cross-fades (themefx.go)
 	for {
 		if a.promote != nil { // the left side was closed, or the sides swapped
 			next := a.promote
@@ -605,14 +616,18 @@ func Run(w *app.Window, path string, opts Options) error {
 		case app.FrameEvent:
 			idle.lastFrame.Store(time.Now().UnixNano())
 			t0 := time.Now()
-			gtx := app.NewContext(&ops, e)
+			gtx := app.NewContext(frames.next(), e)
 			a.drainResults()
 			if a.pane != nil {
 				a.pane.drainResults()
 			}
+			m := op.Record(gtx.Ops)
 			menu.run(gtx, a)
 			menu.layout(scaled(gtx, float32(uiScale)/100), a, menuBarShown(a))
 			menu.note(gtx, a)
+			call := m.Stop()
+			call.Add(gtx.Ops)
+			frames.finish(gtx, call)
 			t1 := time.Now()
 			e.Frame(gtx.Ops)
 			if os.Getenv("DOT_DEBUG") != "" {
@@ -857,7 +872,7 @@ func (a *App) drainResults() {
 }
 
 func (a *App) updateTitle() {
-	if a.isPane { // the window's title belongs to the left side
+	if a.isPane || a.w == nil { // the window's title belongs to the left side
 		return
 	}
 	name := a.baseName()
@@ -1269,6 +1284,7 @@ func (a *App) savedUpTo(path string, err error, msg string, edits uint64) {
 	a.path = path
 	a.doc.Dirty = a.doc.Edits != edits
 	a.cfg.AddRecent(path)
+	a.savedAt = time.Now() // the dot by the menu pulses
 	if msg != "" {
 		a.notify(msg + " · " + filepath.Base(path))
 	}
@@ -1424,9 +1440,11 @@ func (a *App) onDark() bool {
 
 func (a *App) undo() {
 	a.cv.ClearSelection()
-	dark := a.onDark()
+	dark, before := a.onDark(), a.cv.ItemsNow()
 	if !a.hist.Undo(a.doc) {
 		a.notify("Nothing to undo")
+	} else {
+		a.cv.FlashChanges(before) // light up what it changed
 	}
 	if a.onDark() != dark { // the paper changed: so does the pen
 		a.matchInk(a.doc.Pages[min(a.cv.Current(), len(a.doc.Pages)-1)])
@@ -1435,9 +1453,11 @@ func (a *App) undo() {
 
 func (a *App) redo() {
 	a.cv.ClearSelection()
-	dark := a.onDark()
+	dark, before := a.onDark(), a.cv.ItemsNow()
 	if !a.hist.Redo(a.doc) {
 		a.notify("Nothing to redo")
+	} else {
+		a.cv.FlashChanges(before) // light up what it changed
 	}
 	if a.onDark() != dark { // the paper changed: so does the pen
 		a.matchInk(a.doc.Pages[min(a.cv.Current(), len(a.doc.Pages)-1)])
@@ -1447,6 +1467,7 @@ func (a *App) redo() {
 // ---- frame ----
 
 func (a *App) layout(gtx C) {
+	canvas.NoMotion = motionOff // Settings can change it any time
 	a.pageChanges()
 	// Each window has its own material theme: keep it on the app's theme.
 	a.th.Palette.Fg, a.th.Palette.Bg = cText, cSurface
@@ -1470,6 +1491,9 @@ func (a *App) layout(gtx C) {
 	defer a.notices(gtx)
 	defer a.watchUse(gtx)
 	if a.home {
+		if a.enter.seen && !a.enter.home && a.loading == "" { // just left the notebook
+			a.captureEditor(gtx)
+		}
 		switch { // the page beside the sidebar
 		case a.boardUI.on:
 			a.boardClicks(gtx)
@@ -1482,6 +1506,7 @@ func (a *App) layout(gtx C) {
 		a.handleClicks(gtx) // menu items
 		a.updateTitle()
 		a.homeView(gtx)
+		a.leaving(gtx) // the notebook shrinking back into Home
 		a.startHomeTour()
 		if a.tourUI.on && a.tourUI.home {
 			drainBlocker(gtx)
@@ -1490,14 +1515,25 @@ func (a *App) layout(gtx C) {
 		}
 		a.shortcutsSheet(gtx)
 		a.palette(gtx)
+		a.enter.home, a.enter.seen = true, true
 		return
 	}
 	if a.loading != "" {
 		paint.Fill(gtx.Ops, canvas.DeskColor)
 		at(gtx, layout.Center, layout.Inset{}, func(gtx C) D {
-			return a.text(gtx, "Opening "+a.loading+"…", cMuted, 15)
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx C) D { return spinner(gtx, gtx.Dp(34), cAccent) }),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return a.text(gtx, "Opening "+a.loading+"…", cMuted, 15) })
+				}),
+			)
 		})
 		return
+	}
+	if k, fresh, ok := a.entering(gtx); ok {
+		defer a.enterCover(gtx, k)
+		paint.Fill(gtx.Ops, canvas.DeskColor)
+		defer op.Affine(enterTransform(gtx, k, fresh)).Push(gtx.Ops).Pop()
 	}
 	a.startTour()
 	if a.settingsUI.over {
@@ -1515,8 +1551,9 @@ func (a *App) layout(gtx C) {
 	event.Op(gtx.Ops, &a.pointerAt)
 	area.Pop()
 	pass.Pop()
-	if a.showMenu {
-		a.menu(gtx)
+	{
+		full := gtx.Constraints.Max // the menu unfolds from the ☰ button
+		a.pop(gtx, &a.showMenu, popOpen(&a.showMenu), popFrom(f32.Pt(float32(gtx.Dp(30)), float32(full.Y-gtx.Dp(40)))), a.menu)
 	}
 	a.settingsOver(gtx)
 	a.shortcutsSheet(gtx)
@@ -1864,6 +1901,12 @@ func (a *App) runAction(gtx C, act action) {
 		a.doOpen()
 	case actNewWindow:
 		a.newWindow("")
+	case actCloseWindow:
+		perform(a.w, system.ActionClose) // it saves as it closes
+	case actNextWindow:
+		a.nextWindow()
+	case actCloseSide:
+		a.closeThisSide()
 	case actNew:
 		a.newNotebook()
 	case actExport:

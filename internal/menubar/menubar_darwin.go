@@ -32,7 +32,8 @@ static DotMenus *mb_del;
 
 // The menus show the shortcuts but mustn't take the keys: the window does,
 // so that typing, and shortcuts people have changed, work. Only what the
-// system does by itself is taken here.
+// system does by itself is taken here (⌘W is dot!'s own, and can be
+// changed, so the window gets it too).
 @interface DotMenuBar : NSMenu
 @end
 
@@ -43,7 +44,6 @@ static DotMenus *mb_del;
 	NSString *k = e.charactersIgnoringModifiers;
 	NSWindow *w = NSApp.keyWindow;
 	if ([k isEqualToString:@"q"]) { [NSApp terminate:nil]; return YES; }
-	if (w != nil && [k isEqualToString:@"w"]) { [w performClose:nil]; return YES; }
 	if (w != nil && [k isEqualToString:@"m"]) { [w performMiniaturize:nil]; return YES; }
 	return NO;
 }
@@ -127,6 +127,17 @@ static void mb_install(char *titles) {
 		NSApp.mainMenu = bar;
 		NSApp.windowsMenu = window;
 		NSApp.helpMenu = help;
+		// AppKit keeps Control-Tab (and Control-Shift-Tab) for moving
+		// between controls, so the window never sees them. dot! has no such
+		// controls, and people may use the keys as shortcuts (to switch
+		// windows, say): hand them to the window's view like any other key.
+		[NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskKeyDown | NSEventMaskKeyUp) handler:^NSEvent *(NSEvent *e) {
+			if (e.keyCode != 48 || !(e.modifierFlags & NSEventModifierFlagControl)) return e; // 48: Tab
+			NSResponder *r = e.window.firstResponder;
+			if (r == nil || r == e.window) return e;
+			if (e.type == NSEventTypeKeyDown) [r keyDown:e]; else [r keyUp:e];
+			return nil;
+		}];
 	});
 }
 // mb_quit quits the app as Quit in the menu does.

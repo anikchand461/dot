@@ -99,7 +99,7 @@ func (m *menuWindow) run(gtx C, a *App) {
 			case "act:" + string(actSplit): // the whole window's
 				a.splitBtn.Click()
 			case menubar.Close:
-				a.w.Perform(system.ActionClose)
+				perform(a.w, system.ActionClose)
 			default:
 				a.active().runMenu(gtx, id, m.bar.editor)
 			}
@@ -200,10 +200,14 @@ func menus(st menuState, native bool) []menubar.Menu {
 		act("Save", actSave), act("Save As…", actSaveAs), sep,
 		act("Export as PDF…", actExport), act("Export Page as PNG…", actExportPNG), sep,
 		fixed("backup", "Back Up Notebooks…", binding{}, false), sep}
+	file = append(file, act("Next Window", actNextWindow))
+	if st.split {
+		file = append(file, act("Close This Side", actCloseSide))
+	}
 	if native {
-		file = append(file, mac(menubar.Close, "Close Window", kb(kSC, "W")))
+		file = append(file, act("Close Window", actCloseWindow))
 	} else {
-		file = append(file, settings, sep, menubar.Item{ID: menubar.Close, Label: "Close Window"})
+		file = append(file, settings, sep, act("Close Window", actCloseWindow))
 	}
 
 	write := st.home // nothing on a page to edit

@@ -52,6 +52,7 @@ func (c *Canvas) InsertImage(data []byte) error {
 	y := max(0, min(page.Height-h, center.Y-h/2))
 	el := newImage(data, document.Rect{Min: f32.Pt(x, y), Max: f32.Pt(x+w, y+h)})
 	c.addAndSelect(page, el)
+	c.bounceIn(page, []document.Item{el})
 	return nil
 }
 

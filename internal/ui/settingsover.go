@@ -12,10 +12,11 @@ import (
 // settingsOver is Settings in a panel over the notebook, which stays open
 // behind it. Esc, ✕ or a click outside closes it.
 func (a *App) settingsOver(gtx C) {
+	a.pop(gtx, &a.settingsUI, popOpen(&a.settingsUI.over), popDialog(gtx), a.settingsOverBody)
+}
+
+func (a *App) settingsOverBody(gtx C) {
 	s := &a.settingsUI
-	if !s.over {
-		return
-	}
 	full := gtx.Constraints.Max
 	s.dimmer.Layout(gtx, func(gtx C) D {
 		paint.FillShape(gtx.Ops, color.NRGBA{0, 0, 0, 0x70}, clip.Rect{Max: full}.Op())

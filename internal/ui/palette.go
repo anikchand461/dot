@@ -182,7 +182,8 @@ var paletteSettings = []paletteSetting{
 // picked on Home first, are a page it lists as a section, or repeat another.
 // tabletPaletteSkip are actions a tablet doesn't offer: focus mode is left
 // with a key, and there are no windows or keyboard.
-var tabletPaletteSkip = map[action]bool{actFocus: true, actHelp: true, actNewWindow: true, actNoteWindow: true, actNoteReveal: true}
+var tabletPaletteSkip = map[action]bool{actFocus: true, actHelp: true, actNewWindow: true, actNoteWindow: true, actNoteReveal: true,
+	actCloseWindow: true, actNextWindow: true}
 
 var paletteSkip = map[action]bool{
 	actPalette: true, actRedoAlt: true, actHome: true, actSettings: true, actHelp: true,
@@ -193,21 +194,24 @@ var paletteSkip = map[action]bool{
 
 // paletteWords are other words that find an action.
 var paletteWords = map[action]string{
-	actTheme:      "dark mode light mode brightness night",
-	actFocus:      "distraction free",
-	actSplit:      "side by side two notebooks",
-	actExport:     "pdf",
-	actZoomWin:    "magnify",
-	actFitWidth:   "fit fill page full width zoom",
-	actEyedropper: "colour picker color pick",
-	actLaser:      "pointer presentation",
-	actHand:       "move scroll hand",
-	actStyle:      "color colour thickness width",
-	actSelect:     "lasso",
-	actFind:       "search",
-	actPages:      "thumbnails overview",
-	actSetup:      "paper background size template",
-	actAnnotate:   "pdf",
+	actTheme:       "dark mode light mode brightness night",
+	actFocus:       "distraction free",
+	actSplit:       "side by side two notebooks",
+	actCloseWindow: "close tab quit window",
+	actNextWindow:  "switch windows next other window cycle",
+	actCloseSide:   "close split side pane half",
+	actExport:      "pdf",
+	actZoomWin:     "magnify",
+	actFitWidth:    "fit fill page full width zoom",
+	actEyedropper:  "colour picker color pick",
+	actLaser:       "pointer presentation",
+	actHand:        "move scroll hand",
+	actStyle:       "color colour thickness width",
+	actSelect:      "lasso",
+	actFind:        "search",
+	actPages:       "thumbnails overview",
+	actSetup:       "paper background size template",
+	actAnnotate:    "pdf",
 }
 
 // paletteAll is everything the palette can find, where you are now.

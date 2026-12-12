@@ -50,6 +50,7 @@ func (a *App) homeView(gtx C) D {
 	query := strings.ToLower(strings.TrimSpace(h.search.Text()))
 	var shown []*noteInfo
 	shown, h.pinned = a.notesToShow(query)
+	a.watchOrder(gtx, shown)
 
 	// The sidebar; then, beside it, a bar that stays and the rest scrolling.
 	rail := gtx.Constraints.Max.X < gtx.Dp(820)
@@ -70,13 +71,11 @@ func (a *App) homeView(gtx C) D {
 	sg := gtx
 	sg.Constraints = layout.Exact(image.Pt(side, size.Y))
 	a.homeSidebar(sg, rail)
-	if h.confirmDelete != nil {
-		a.deleteDialog(gtx)
-	} else if h.tagEdit.path != "" {
-		a.tagDialog(gtx)
-	} else if h.noteMenu.path != "" && a.homePage() == "notebooks" {
-		a.noteMenuView(gtx)
-	}
+	a.pop(gtx, &h.confirmDelete, func() bool { return h.confirmDelete != nil }, popDialog(gtx), a.deleteDialog)
+	a.pop(gtx, &h.tagEdit, func() bool { return h.confirmDelete == nil && h.tagEdit.path != "" }, popDialog(gtx), a.tagDialog)
+	a.pop(gtx, &h.noteMenu, func() bool {
+		return h.confirmDelete == nil && h.tagEdit.path == "" && h.noteMenu.path != "" && a.homePage() == "notebooks"
+	}, popFrom(h.noteMenu.at), a.noteMenuView)
 	// A pass-through layer sees where the pointer is pressed, for the menu.
 	pass := pointer.PassOp{}.Push(gtx.Ops)
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -435,6 +434,9 @@ func (a *App) homeButton(gtx C, c *widget.Clickable, g glyph, label string, acce
 func thumbHeight(w int) int { return w * 13 / 10 }
 
 func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
+	if !n.dying.IsZero() {
+		return a.shatterCard(gtx, n, w) // moved to the Trash
+	}
 	h := &a.homeUI
 	th := thumbHeight(w)
 	total := th + gtx.Dp(50)
@@ -473,7 +475,13 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 			t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s)).Offset(pos).Scale(f32.Pt(float32(w)/2, float32(th)/2), f32.Pt(z, z))).Push(gtx.Ops)
 			n.thumb.Filter = paint.FilterLinear
 			n.thumb.Add(gtx.Ops)
-			paint.PaintOp{}.Add(gtx.Ops)
+			if k := a.thumbIn(gtx, n); k < 1 { // just arrived: fades in
+				o := paint.PushOpacity(gtx.Ops, k)
+				paint.PaintOp{}.Add(gtx.Ops)
+				o.Pop()
+			} else {
+				paint.PaintOp{}.Add(gtx.Ops)
+			}
 			t.Pop()
 		}
 		cl.Pop()

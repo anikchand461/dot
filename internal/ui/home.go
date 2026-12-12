@@ -46,11 +46,33 @@ type noteInfo struct {
 	area                 bool                            // a tag: presses anywhere on its card
 	tagBtns              [marks.MaxTags]widget.Clickable // its tags
 	asked                bool                            // its preview is being made
+
+	// Moved to the Trash: it breaks apart on Home from dying on, then goes
+	// (home_trashfx.go). pos is where its card is drawn while the others
+	// slide into the gap.
+	dying  time.Time
+	pos    f32.Point
+	posAt  time.Time
+	placed bool
+	// drawn is the frame its card was last drawn on; bornAt when it came
+	// into view among the others, thumbAt when its picture arrived (each
+	// fades in).
+	drawn           int
+	bornAt, thumbAt time.Time
 }
 
 type homeState struct {
 	notes []*noteInfo // the open folder's notebooks and PDFs
 	all   []*noteInfo // every one under the notebook folder (for search)
+	// fading are trashed notebooks still breaking apart; reflowAt is when
+	// the last one went, so the cards after it slide into its place.
+	fading   []*noteInfo
+	reflowAt time.Time
+	// order is the cards shown last frame, where: when it changes (a pin,
+	// a sort, a search, a rename) they glide to their new places.
+	order, orderAt string
+	frame          int
+	known          map[string]bool // notebooks seen on Home this run
 	// dir is the folder being looked at ("" for the notebook folder
 	// itself); folders are the folders in it.
 	dir     string
@@ -249,6 +271,7 @@ func (a *App) loadThumbs(gen int64, todo []*noteInfo) {
 				n.loaded, n.pages, n.pdf = true, t.pages, t.pdf
 				if t.img != nil {
 					n.thumb, n.thumbSize = paint.NewImageOp(t.img), t.img.Bounds().Size()
+					n.thumbAt = time.Now()
 				} else {
 					n.failed = true
 				}
@@ -265,6 +288,7 @@ func (a *App) loadThumbs(gen int64, todo []*noteInfo) {
 }
 
 func (a *App) homeClicks(gtx C) {
+	a.reapTrashed(gtx)
 	h := &a.homeUI
 	a.templateClicks(gtx)
 	// Clicks are read before Home is drawn: drawing a button uses up its
@@ -505,13 +529,12 @@ func (a *App) trashNote(n *noteInfo) {
 	}
 	h := &a.homeUI
 	delete(h.cache, n.path)
-	for i, m := range h.notes {
-		if m == n {
-			h.notes = append(h.notes[:i], h.notes[i+1:]...)
-			break
-		}
+	if motionOff {
+		a.dropNote(n)
+	} else { // it breaks apart first, then goes (home_trashfx.go)
+		n.dying = time.Now()
+		h.fading = append(h.fading, n)
 	}
-	h.all = slices.DeleteFunc(slices.Clone(h.all), func(m *noteInfo) bool { return m == n })
 	if a.path == n.path { // it was open: don't let autosave bring it back
 		a.setDocument(newFromDefaults(a.cfg), "")
 	}
@@ -524,6 +547,13 @@ func (a *App) trashNote(n *noteInfo) {
 	a.cfg.Recent = recent
 	settings.Save(a.collectSettings())
 	a.notify("Moved “" + n.name + "” to the Trash")
+}
+
+// dropNote takes a trashed notebook off Home.
+func (a *App) dropNote(n *noteInfo) {
+	h := &a.homeUI
+	h.notes = slices.DeleteFunc(slices.Clone(h.notes), func(m *noteInfo) bool { return m == n })
+	h.all = slices.DeleteFunc(slices.Clone(h.all), func(m *noteInfo) bool { return m == n })
 }
 
 // folderInfo is a folder on Home, with what's inside it.

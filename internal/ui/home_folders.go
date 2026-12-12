@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"gioui.org/f32"
 	"image"
 	"path/filepath"
 	"runtime"
@@ -102,6 +103,7 @@ func (a *App) homeFiles(gtx C, shown []*noteInfo, query string, above int) D {
 	cols := max(1, (avail+gap)/(minW+gap))
 	w := min((avail-(cols-1)*gap)/cols, gtx.Dp(big))
 	now := time.Now()
+	a.homeUI.frame++
 	sel := &a.homeUI.sel
 	sel.grid = sel.grid[:0]
 	at := above // how far down the next row is
@@ -139,8 +141,12 @@ func (a *App) homeFiles(gtx C, shown []*noteInfo, query string, above int) D {
 			tagged := slices.ContainsFunc(row, func(n *noteInfo) bool { return len(marks.Of(n.path).Tags) > 0 })
 			rows = append(rows, layout.Rigid(func(gtx C) D {
 				for k, n := range row {
-					t := offset(gtx, k*(w+gap), 0)
+					x := k * (w + gap)
+					d := a.cardShift(gtx, n, f32.Pt(float32(x), float32(at)))
+					t := offset(gtx, x+d.X, d.Y)
+					in := a.cardIn(gtx, n, w)
 					a.noteCard(gtx, n, w)
+					in()
 					t.Pop()
 				}
 				y := thumbHeight(w) + gtx.Dp(50) + gtx.Dp(14)

@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"image/color"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,8 +37,9 @@ var updates = struct {
 	newer    bool
 	told     string // the version a card was shown for
 
-	getting  bool    // downloading the new version
-	got      string  // the version downloaded, ready for a restart
+	getting  bool   // downloading the new version
+	got      string // the version downloaded, ready for a restart
+	gotAt    time.Time
 	progress float32 // how far the download is, 0 to 1
 	shown    float32 // how far the button's bar shows: it eases after progress
 }{started: time.Now()}
@@ -177,7 +180,7 @@ func (a *App) getUpdate(rel update.Release) {
 		updates.Lock()
 		updates.getting = false
 		if err == nil {
-			updates.got = rel.Version
+			updates.got, updates.gotAt = rel.Version, time.Now()
 		}
 		updates.Unlock()
 		cleaned := 0
@@ -203,23 +206,36 @@ func (a *App) getUpdate(rel update.Release) {
 }
 
 // liveWindows are the open windows, so all of them can be closed.
-var liveWindows = windowSet{ws: map[*app.Window]bool{}}
+var liveWindows windowSet
 
+// windowSet is the open windows, in the order they opened.
 type windowSet struct {
 	sync.Mutex
-	ws map[*app.Window]bool
+	ws []*app.Window
 }
 
 func (l *windowSet) add(w *app.Window) {
 	l.Lock()
-	l.ws[w] = true
+	l.ws = append(l.ws, w)
 	l.Unlock()
 }
 
 func (l *windowSet) remove(w *app.Window) {
 	l.Lock()
-	delete(l.ws, w)
+	l.ws = slices.DeleteFunc(l.ws, func(x *app.Window) bool { return x == w })
 	l.Unlock()
+}
+
+// after is the window after w (round to the first), or nil if w is the
+// only one.
+func (l *windowSet) after(w *app.Window) *app.Window {
+	l.Lock()
+	defer l.Unlock()
+	if len(l.ws) < 2 {
+		return nil
+	}
+	i := slices.Index(l.ws, w)
+	return l.ws[(i+1)%len(l.ws)]
 }
 
 // quitAll quits dot!: on a Mac as Quit in the menu does; elsewhere by
@@ -231,13 +247,10 @@ func quitAll() {
 		return
 	}
 	liveWindows.Lock()
-	ws := make([]*app.Window, 0, len(liveWindows.ws))
-	for w := range liveWindows.ws {
-		ws = append(ws, w)
-	}
+	ws := slices.Clone(liveWindows.ws)
 	liveWindows.Unlock()
 	for _, w := range ws {
-		w.Perform(system.ActionClose)
+		perform(w, system.ActionClose)
 	}
 }
 
@@ -291,7 +304,15 @@ func updateProgress(gtx C) (float32, bool) {
 func updateGlyph(rel update.Release) glyph {
 	updates.Lock()
 	ready := !updates.getting && updates.got == rel.Version
+	since := time.Since(updates.gotAt)
 	updates.Unlock()
+	if ready && since < tickFor+time.Second && !motionOff { // a tick draws itself: it's here
+		tick := tickGlyph(float32(since) / float32(tickFor))
+		return func(gtx C, sz int, col color.NRGBA) {
+			gtx.Execute(op.InvalidateCmd{})
+			tick(gtx, sz, col)
+		}
+	}
 	if ready {
 		return iconGlyph(icons.NavigationRefresh)
 	}

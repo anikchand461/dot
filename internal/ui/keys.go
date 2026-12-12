@@ -20,6 +20,9 @@ const (
 	actFind        action = "find"
 	actNew         action = "new"
 	actNewWindow   action = "newWindow"
+	actCloseWindow action = "closeWindow"
+	actNextWindow  action = "nextWindow"
+	actCloseSide   action = "closeSplitSide"
 	actOpen        action = "open"
 	actSave        action = "save"
 	actSaveAs      action = "saveAs"
@@ -116,7 +119,7 @@ func scopeOf(id action) scope {
 	for _, d := range actionDefs {
 		if d.id == id {
 			switch d.group {
-			case "Notebooks", "View":
+			case "Notebooks", "View", "Windows": // windows: on Home too
 				return inBoth
 			case "Home":
 				return inHome
@@ -224,6 +227,10 @@ var actionDefs = []actionDef{
 	{actMenu, "Insert & export", "Open the menu", kb(0, "M")},
 	{actSplit, "Insert & export", "Split view", kb(kSC, "\\")},
 
+	{actCloseWindow, "Windows", "Close this window", kb(kSC, "W")},
+	{actNextWindow, "Windows", "Switch to the next window", nextWindowKey()},
+	{actCloseSide, "Windows", "Close the chosen side of a split view", kb(key.ModAlt, "W")},
+
 	{actZoomWin, "View", "Zoom writing window", kb(0, "Z")},
 	{actFitWidth, "View", "Fit the page to the width", kb(0, "W")},
 	{actFocus, "View", "Focus mode", kb(0, "F")},
@@ -253,6 +260,15 @@ var fixedKeys = []fixedKey{
 	{[]binding{kb(0, key.NameReturn), kb(kSC, "G"), kb(kSC|kShift, "G")}, "Next / previous match while the find bar is open"},
 }
 
+// nextWindowKey switches between dot!'s windows: Option-Tab on a Mac;
+// Ctrl-Tab elsewhere, where Alt-Tab is the system's for switching apps.
+func nextWindowKey() binding {
+	if runtime.GOOS == "darwin" {
+		return kb(key.ModAlt, key.NameTab)
+	}
+	return kb(key.ModCtrl, key.NameTab)
+}
+
 // reserved says what a key is kept for, or "" if it is free to use.
 func reserved(b binding) string {
 	m, n := b.Mods, b.Name
@@ -276,10 +292,14 @@ func reserved(b binding) string {
 	case m == 0 && (n == key.NameSpace || n == key.NameEscape || n == key.NameReturn || n == key.NameEnter || n == key.NameTab):
 		return map[key.Name]string{key.NameSpace: "Pan", key.NameEscape: "Close / cancel", key.NameReturn: "Confirm",
 			key.NameEnter: "Confirm", key.NameTab: "Moving between fields"}[n]
-	case n == key.NameTab || n == key.NameSpace && m == kSC:
+	case n == key.NameTab && b == nextWindowKey():
+		return "" // switching dot!'s windows: the default for it
+	case runtime.GOOS != "darwin" && n == key.NameTab && m == key.ModAlt:
+		return "Switching apps"
+	case n == key.NameTab && m&(key.ModAlt|key.ModCtrl) == 0 || n == key.NameSpace && m == kSC: // Tab alone, Shift-Tab, ⌘-Tab
 		return "the system"
-	case runtime.GOOS == "darwin" && m == key.ModCommand && (n == "Q" || n == "W" || n == "M" || n == "`"):
-		return map[key.Name]string{"Q": "Quit", "W": "Close window", "M": "Minimise", "`": "Switch windows"}[n]
+	case runtime.GOOS == "darwin" && m == key.ModCommand && (n == "Q" || n == "M" || n == "`"):
+		return map[key.Name]string{"Q": "Quit", "M": "Minimise", "`": "Switch windows"}[n]
 	case runtime.GOOS != "darwin" && m == key.ModAlt && n == key.NameF4:
 		return "Close window"
 	}

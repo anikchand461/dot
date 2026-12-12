@@ -385,8 +385,10 @@ func (c *Canvas) eraseAt(pt f32.Point) {
 					continue
 				}
 				cmd = &document.Splice{Page: page, Layer: l, Old: s, New: pieces}
+				c.puffStroke(page, s, pt, false)
 			} else {
 				cmd = &document.RemoveItem{Page: page, Layer: l, Item: s}
+				c.puffStroke(page, s, pt, true)
 			}
 			cmd.Apply(c.Doc)
 			c.erased = append(c.erased, cmd)

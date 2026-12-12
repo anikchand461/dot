@@ -360,6 +360,9 @@ func saveExportFile(create func(string) (io.WriteCloser, error), name string, da
 
 func (a *App) exportClicks(gtx C) {
 	s := &a.exportUI
+	if !s.on { // closed (it may still be fading): its buttons do nothing
+		return
+	}
 	for i := range s.modes {
 		if s.modes[i].Clicked(gtx) {
 			s.mode = i
@@ -393,11 +396,12 @@ func (a *App) exportClicks(gtx C) {
 }
 
 func (a *App) exportDialog(gtx C) {
-	s := &a.exportUI
 	a.exportClicks(gtx)
-	if !s.on {
-		return
-	}
+	a.pop(gtx, &a.exportUI, popOpen(&a.exportUI.on), popDialog(gtx), a.exportBody)
+}
+
+func (a *App) exportBody(gtx C) {
+	s := &a.exportUI
 	n := len(a.doc.Pages)
 	pages, problem := a.exportPages()
 	a.updateExport(pages)
@@ -518,6 +522,12 @@ func (a *App) exportDialog(gtx C) {
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx,
+							layout.Rigid(func(gtx C) D {
+								if !s.picking && s.pending == nil {
+									return D{}
+								}
+								return layout.Inset{Right: 10, Top: 4}.Layout(gtx, func(gtx C) D { return spinner(gtx, gtx.Dp(20), cAccent) })
+							}),
 							layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.cancel, "Cancel", false) }),
 							layout.Rigid(func(gtx C) D {
 								label := "Export…"

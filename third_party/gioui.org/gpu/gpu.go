@@ -1130,7 +1130,11 @@ loop:
 			if bounds.Min == (image.Point{}) && bounds.Max == d.viewport && rect && mat.opaque && (mat.material == materialColor) && len(d.opacityStack) == 0 {
 				// The image is a uniform opaque color and takes up the whole screen.
 				// Scrap images up to and including this image and set clear color.
+				// The opacity layers so far (all closed: none is open here)
+				// held only those images, so they go too; left, they would
+				// point at images no longer there and draw an empty texture.
 				d.imageOps = d.imageOps[:0]
+				d.layers = d.layers[:0]
 				d.clearColor = mat.color.Opaque()
 				d.clear = true
 				continue

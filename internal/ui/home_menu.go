@@ -94,6 +94,18 @@ func (a *App) noteMenuClicks(gtx C) {
 		}
 	}
 	a.followPointer()
+	// A press outside the menu closes it first: a right click elsewhere then
+	// opens a new one.
+	m := &h.noteMenu
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &m.away, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if _, ok := ev.(pointer.Event); ok {
+			m.path = ""
+		}
+	}
 	kinds := pointer.Press
 	if touchUI {
 		kinds |= pointer.Drag | pointer.Release | pointer.Cancel
@@ -119,16 +131,6 @@ func (a *App) noteMenuClicks(gtx C) {
 	if touchUI && h.hold.n != nil && gtx.Now.Sub(h.hold.since) >= holdFor {
 		a.openNoteMenu(h.hold.n)
 		h.hold.fired, h.hold.n = h.hold.n, nil
-	}
-	m := &h.noteMenu
-	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &m.away, Kinds: pointer.Press})
-		if !ok {
-			break
-		}
-		if _, ok := ev.(pointer.Event); ok {
-			m.path = ""
-		}
 	}
 	if m.path == "" {
 		return

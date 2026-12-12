@@ -120,6 +120,11 @@ func (c *Canvas) InsertItems(items []document.Item) {
 	c.History.Do(c.Doc, batch)
 	c.Tool = Select
 	c.sel = newSelection(page, sel)
+	var put []document.Item
+	for _, si := range sel {
+		put = append(put, si.item)
+	}
+	c.bounceIn(page, put) // drops in
 }
 
 // ---- locking ----

@@ -331,7 +331,9 @@ func (a *App) canvasArea(gtx C) D {
 		}
 	}
 	rightPanels := unit.Dp(edge) // where panels on the right stand off the edge
-	if !a.focus {
+	fv := a.focusShown(gtx)      // focus mode slides the corner buttons away (statusfx.go)
+	if fv > 0 {
+		done := focusSlide(gtx, fv, -1)
 		if topRight && !oneRow && touchUI {
 			// A tablet without room for one row: a slim column at the right.
 			rail := atRect(gtx, layout.NE, layout.Inset{Top: actionsTop, Right: edge}, a.tabletRail)
@@ -341,14 +343,16 @@ func (a *App) canvasArea(gtx C) D {
 			a.tourUI.actions = atRect(gtx, layout.NE, layout.Inset{Top: actionsTop, Right: edge}, a.actionsPill)
 			a.actionsW = a.tourUI.actions.Dx()
 		}
-		if a.showPages {
+		a.pop(gtx, &a.showPages, popOpen(&a.showPages), popSlide(gtx, -28, 0), func(gtx C) {
 			at(gtx, layout.W, layout.Inset{Left: edge, Top: top, Bottom: 70}, a.pagesPanel)
-		}
-		if a.showSetup {
+		})
+		a.pop(gtx, &a.showSetup, popOpen(&a.showSetup), popSlide(gtx, 28, 0), func(gtx C) {
 			at(gtx, layout.E, layout.Inset{Right: rightPanels, Top: top, Bottom: 70}, a.setupPanel)
-		} else if a.stickerUI.on {
+		})
+		a.pop(gtx, &a.stickerUI, func() bool { return !a.showSetup && a.stickerUI.on }, popSlide(gtx, 28, 0), func(gtx C) {
 			at(gtx, layout.E, layout.Inset{Right: rightPanels, Top: top, Bottom: 70}, a.stickerPanel)
-		}
+		})
+		done()
 	}
 	dock := dockRect
 	if !oneRow {
@@ -359,18 +363,21 @@ func (a *App) canvasArea(gtx C) D {
 	sx := dock.Max.X - gtx.Dp(6) - a.favRowW
 	a.tourUI.style = image.Rect(sx-gtx.Dp(36), dock.Min.Y+gtx.Dp(4), sx, dock.Max.Y-gtx.Dp(4))
 	a.tourUI.favs = image.Rect(sx, dock.Min.Y+gtx.Dp(4), max(sx+gtx.Dp(40), dock.Max.X-gtx.Dp(6)), dock.Max.Y-gtx.Dp(4))
-	if a.showStyle && a.quickFor() {
+	quick := a.quickFor()
+	a.pop(gtx, "quickbar", func() bool { return a.showStyle && quick }, popSlide(gtx, 0, -10), func(gtx C) {
 		at(gtx, layout.N, layout.Inset{Top: top}, a.quickBar)
-	} else if a.showStyle {
+	})
+	a.pop(gtx, &a.showStyle, func() bool { return a.showStyle && !quick }, popSlide(gtx, 0, -10), func(gtx C) {
 		at(gtx, layout.N, layout.Inset{Top: top}, a.stylePanel)
-	}
+	})
 	a.findClicks(gtx)
-	if a.findUI.on {
+	a.pop(gtx, &a.findUI, popOpen(&a.findUI.on), popSlide(gtx, 0, -14), func(gtx C) {
 		at(gtx, layout.NE, layout.Inset{Top: top, Right: edge}, a.findBar)
-	}
+	})
 	a.selectionBar(gtx)
 	a.zoomBar(gtx)
-	if !a.focus {
+	if fv > 0 {
+		done := focusSlide(gtx, fv, 1)
 		a.tourUI.menu = atRect(gtx, layout.SW, layout.UniformInset(edge), func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(a.menuPill),
@@ -391,6 +398,7 @@ func (a *App) canvasArea(gtx C) D {
 		if !touchUI || a.cfg.KeepButtons { // a tablet shows zoom with the rest, from the eye button
 			a.tourUI.zoom = atRect(gtx, layout.SE, layout.UniformInset(edge), a.zoomPill)
 		}
+		done()
 	}
 	a.focusHintView(gtx)
 	return D{Size: size}
@@ -400,18 +408,38 @@ func (a *App) dock(gtx C) D {
 	tips := []string{tip("Select (lasso)", actSelect), tip("Pen", actPen), tip("Highlighter", actHighlighter), tip("Eraser", actEraser), tip("Shapes (square, circle, star…)", actShapes), tip("Fill", actFill), tip("Text", actText), tip("Laser pointer", actLaser), tip("Pan", actHand) + " · hold Space"}
 	glyphs := []glyph{gSelect, gPen, gHighlight, gEraser, gShape, gFill, gText, gLaser, gHand}
 	return pill(gtx, func(gtx C) D {
+		// The chosen tool's accent is one marker, sliding from tool to tool.
+		slot, chosen := gtx.Dp(36)+2*gtx.Dp(2), -1
+		arrow := a.arrowSel && a.cv.Tool == canvas.Select
+		for i := range toolOrder {
+			if a.toolActive(toolOrder[i]) && !(i == 0 && arrow) {
+				chosen = i
+				if i > 0 {
+					chosen++ // after the arrow
+				}
+				break
+			}
+		}
+		if arrow {
+			chosen = 1
+		}
+		if chosen >= 0 {
+			x, _ := a.slideTo(gtx, &a.tools, chosen*slot+gtx.Dp(2), gtx.Dp(36))
+			r := image.Rect(x, 0, x+gtx.Dp(36), gtx.Dp(36))
+			paint.FillShape(gtx.Ops, cAccent, clip.UniformRRect(r, gtx.Dp(9)).Op(gtx.Ops))
+		}
 		var children []layout.FlexChild
 		for i := range toolOrder {
 			i := i
 			children = append(children, layout.Rigid(func(gtx C) D {
 				return layout.Inset{Left: 2, Right: 2}.Layout(gtx, func(gtx C) D {
-					return a.iconBtn(gtx, &a.tools[i], glyphs[i], a.toolActive(toolOrder[i]), tips[i])
+					return a.iconBtnOn(gtx, &a.tools[i], glyphs[i], a.toolActive(toolOrder[i]) && !(i == 0 && arrow), tips[i], true)
 				})
 			}))
 			if i == 0 { // the arrow sits beside the lasso
 				children = append(children, layout.Rigid(func(gtx C) D {
 					return layout.Inset{Left: 2, Right: 2}.Layout(gtx, func(gtx C) D {
-						return a.iconBtn(gtx, &a.arrowBtn, gArrow, a.arrowSel && a.cv.Tool == canvas.Select, tip("Select objects", actArrow))
+						return a.iconBtnOn(gtx, &a.arrowBtn, gArrow, arrow, tip("Select objects", actArrow), true)
 					})
 				}))
 			}
@@ -976,6 +1004,7 @@ func floating(gtx C, w unit.Dp) C {
 
 func (a *App) pagesPanel(gtx C) D {
 	gtx = floating(gtx, 184)
+	a.pageDragEvents(gtx)
 	if len(a.thumbClicks) != len(a.doc.Pages) {
 		a.thumbClicks = make([]widget.Clickable, len(a.doc.Pages))
 	}
@@ -995,7 +1024,7 @@ func (a *App) pagesPanel(gtx C) D {
 	)
 }
 
-func (a *App) thumb(gtx C, i int) D {
+func (a *App) thumbBody(gtx C, i int) D {
 	p := a.doc.Pages[i]
 	current := i == a.cv.Current()
 	return layout.Inset{Top: 6, Bottom: 6, Left: 16, Right: 16}.Layout(gtx, func(gtx C) D {
@@ -1651,6 +1680,7 @@ func (a *App) menuPill(gtx C) D {
 		if a.menuBtn.Hovered() && !a.showMenu {
 			a.tooltip(gtx, "Menu", image.Pt(box/2, -gtx.Dp(30)))
 		}
+		a.savePulse(gtx, image.Pt(box-gtx.Dp(5), gtx.Dp(5))) // just saved
 		return D{Size: image.Pt(box, box)}
 	})
 }
