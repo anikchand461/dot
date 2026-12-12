@@ -135,6 +135,9 @@ func TestThreePeopleOverWebRTC(t *testing.T) {
 	c := join(cat)
 	all = append(all, c)
 	until(t, "cat gets the notebook", all, func() bool { return strokes(c.tr) == 1 })
+	if b.s.needsServer() || c.s.needsServer() {
+		t.Error("guests who are in still ask the server")
+	}
 
 	// Everyone draws; everyone sees all of it (bob's and cat's pass
 	// through the host).
@@ -201,5 +204,42 @@ func TestNoRoomNoRequests(t *testing.T) {
 	polling.Unlock()
 	if on || usesServer() {
 		t.Error("polling the server for a room that doesn't use it")
+	}
+}
+
+// A room no one writes in for restAfter rests: its host stops needing the
+// server. The next edit opens it again, with the same code.
+func TestRoomRests(t *testing.T) {
+	now := time.Now()
+	clock = func() time.Time { return now }
+	defer func() { clock = time.Now }()
+	ann := Person{ID: "ann", Name: "Ann", Email: "ann@example.com"}
+	srv := NewLocal()
+	s, err := Open(context.Background(), ann, "Maths", srv.As(ann), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.End()
+	code := s.Code()
+	if !s.needsServer() {
+		t.Fatal("a fresh room doesn't listen for people joining")
+	}
+	now = now.Add(9 * time.Minute)
+	s.Send(Msg{T: "cursor", Page: "p1"}) // moving the pointer isn't writing
+	now = now.Add(2 * time.Minute)
+	if s.needsServer() || !s.Resting() {
+		t.Fatal("11 quiet minutes, and the room still asks the server")
+	}
+	srv.Forget(code) // the server lets it go
+	s.Send(Msg{T: "items", Page: "p1", Add: []string{"<stroke/>"}})
+	deadline := time.Now().Add(5 * time.Second)
+	for len(srv.Opened()) < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if s.Resting() || !s.needsServer() {
+		t.Error("writing didn't wake the room")
+	}
+	if o := srv.Opened(); len(o) != 2 || o[1] != code || s.Code() != code {
+		t.Errorf("opened again as %v, code now %q (was %q)", o, s.Code(), code)
 	}
 }

@@ -28,11 +28,11 @@ func signedIn(err error) error {
 	return err
 }
 
-func (Server) open(ctx context.Context, room, title string) (string, error) {
+func (Server) open(ctx context.Context, room, title, code string) (string, error) {
 	var out struct {
 		Room Room `json:"room"`
 	}
-	err := account.Call(ctx, http.MethodPost, "/live/room", map[string]string{"room": room, "title": title}, &out)
+	err := account.Call(ctx, http.MethodPost, "/live/room", map[string]string{"room": room, "title": title, "code": code}, &out)
 	return out.Room.Code, signedIn(err)
 }
 
@@ -89,9 +89,9 @@ var polling struct {
 	on bool
 }
 
-// startPolling asks the server for this computer's messages while it's in
-// a room (register calls it); with no room, it stops, and nothing more is
-// sent.
+// startPolling asks the server for this computer's messages while a room
+// here needs it (see needsServer); when none does, it stops, and nothing
+// more is sent.
 func startPolling() {
 	polling.Lock()
 	defer polling.Unlock()
@@ -102,16 +102,22 @@ func startPolling() {
 	go poll()
 }
 
-// usesServer: some room here talks through dot!'s server (not a test's).
+// usesServer: some room here needs to hear from dot!'s server now (not a
+// test's rooms, which don't use it).
 func usesServer() bool {
 	rooms.Lock()
-	defer rooms.Unlock()
+	var ss []*Session
 	for _, s := range rooms.m {
 		if _, ok := s.sig.(Server); ok {
-			return true
+			ss = append(ss, s)
 		}
 	}
-	return false
+	rooms.Unlock()
+	need := false
+	for _, s := range ss {
+		need = s.needsServer() || need // each is asked: a quiet one starts resting
+	}
+	return need
 }
 
 // poll asks the server, again and again, for messages for the rooms here.

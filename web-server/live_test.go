@@ -152,3 +152,30 @@ func TestLiveICE(t *testing.T) {
 		t.Errorf("%+v", out)
 	}
 }
+
+// A room that rested (no one wrote, so its host stopped asking) opens
+// again with the same code; someone else can't take a code that's in use.
+func TestLiveRoomReopens(t *testing.T) {
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	h := liveRouter(func() time.Time { return now })
+	var made roomOut
+	liveCall(t, h, "ann", "POST", "/live/room", `{"room":"r1","title":"A"}`, &made)
+	code := made.Room.Code
+	var other roomOut
+	liveCall(t, h, "bob", "POST", "/live/room", `{"room":"r9","title":"B","code":"`+code+`"}`, &other)
+	if other.Room.Code == code {
+		t.Fatal("bob took ann's code")
+	}
+	now = now.Add(20 * time.Minute) // resting: gone from the server
+	if c := liveCall(t, h, "cat", "POST", "/live/join", `{"code":"`+code+`"}`, nil); c != 404 {
+		t.Fatalf("a resting room still answers: %d", c)
+	}
+	var again roomOut
+	liveCall(t, h, "ann", "POST", "/live/room", `{"room":"r1","title":"A","code":"`+code+`"}`, &again)
+	if again.Room.Code != code {
+		t.Fatalf("reopened as %q, not %q", again.Room.Code, code)
+	}
+	if c := liveCall(t, h, "cat", "POST", "/live/join", `{"code":"`+code+`"}`, nil); c != 200 {
+		t.Errorf("the reopened room's code doesn't work: %d", c)
+	}
+}

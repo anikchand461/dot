@@ -201,10 +201,12 @@ func cleanCode(s string) string {
 	return string(b[:4]) + "-" + string(b[4:])
 }
 
-// liveOpen: POST /live/room {room, title}: a room hosted by the caller.
-// It answers with the room, and its code.
+// liveOpen: POST /live/room {room, title, code}: a room hosted by the
+// caller. It answers with the room, and its code: code, when given and
+// still free (a room that rested while no one wrote, opening again), else
+// a new one.
 func (s *Server) liveOpen(c *gin.Context) {
-	var in struct{ Room, Title string }
+	var in struct{ Room, Title, Code string }
 	if err := c.ShouldBindJSON(&in); err != nil || in.Room == "" || len(in.Room) > roomIDLimit {
 		fail(c, http.StatusBadRequest, "send {room, title}", nil)
 		return
@@ -227,19 +229,21 @@ func (s *Server) liveOpen(c *gin.Context) {
 			mine++
 		}
 	}
+	code := cleanCode(in.Code)
+	if r := h.rooms[code]; r != nil && r.Host.ID == me.ID && r.Room == in.Room {
+		r.seen = h.now() // still here: it's this room again
+		c.JSON(http.StatusOK, gin.H{"room": r})
+		return
+	}
 	if mine >= maxRooms {
 		fail(c, http.StatusTooManyRequests, "too many rooms open", nil)
 		return
 	}
-	var code string
-	for {
+	for code == "" || h.rooms[code] != nil && (h.rooms[code].Host.ID != me.ID || h.rooms[code].Room != in.Room) {
 		var err error
 		if code, err = newCode(); err != nil {
 			fail(c, http.StatusInternalServerError, "could not make a code", err)
 			return
-		}
-		if h.rooms[code] == nil {
-			break
 		}
 	}
 	r := &liveRoom{Code: code, Room: in.Room, Title: title, Host: me, members: map[string]bool{}, seen: h.now()}
@@ -260,7 +264,7 @@ func (s *Server) liveJoin(c *gin.Context) {
 	h.prune()
 	r := h.rooms[code]
 	if code == "" || r == nil {
-		fail(c, http.StatusNotFound, "no room has that code: check it, or the room may have ended", nil)
+		fail(c, http.StatusNotFound, "no room has that code: check it. The room may have ended, or be resting because no one has written for a while: ask its host to write something, then try again", nil)
 		return
 	}
 	if r.Host.ID == me.ID {

@@ -541,6 +541,9 @@ func (a *App) livePanel(gtx C) D {
 			func(gtx C) D { return a.flatButton(gtx, &s.end, gClose, "Cancel", false) })
 	case on:
 		parts = append(parts, a.codeCard(gtx), gap(14))
+		if s.s.Hosting() && s.s.Resting() {
+			parts = append(parts, words("Resting: no one has written for 10 minutes, so dot!'s server isn't being asked anything. You carry on as usual; new people can join again as soon as anyone writes.", cMuted), gap(12))
+		}
 		parts = append(parts, a.peopleList(s.s.People())...)
 		parts = append(parts, gap(8), rule, gap(12))
 		if s.s.Hosting() {

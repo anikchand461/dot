@@ -26,7 +26,7 @@ type Signal struct {
 // straight between sessions in one process (Local).
 type Signaler interface {
 	send(ctx context.Context, to, room, kind, data string) error
-	open(ctx context.Context, room, title string) (code string, err error)
+	open(ctx context.Context, room, title, code string) (string, error)
 	join(ctx context.Context, code string) (Room, error)
 	claim(ctx context.Context, room string) error
 	end(ctx context.Context, room string)
@@ -52,6 +52,8 @@ type Session struct {
 	people   []Person         // the host first
 	invited  map[string]bool  // host: lower-case emails of those who came with the code
 	code     string           // the room's code
+	active   time.Time        // when anyone last changed the notebook
+	resting  bool             // host: no one has, for a while, so the server isn't asked
 	in       []Msg            // received, for the UI goroutine
 	notes    []string         // things to tell the user
 	cursors  map[string]Msg   // person ID → where their pointer is
@@ -138,11 +140,11 @@ func Open(ctx context.Context, me Person, title string, sig signaler, ice []webr
 	me.Host, me.State, me.Color = true, "here", 0
 	s := &Session{Room: "r" + NewID()[1:], Title: title, hosting: true, Me: me, host: me, sig: sig, ice: ice,
 		links: map[string]*link{}, people: []Person{me}, invited: map[string]bool{}, cursors: map[string]Msg{}, state: Live}
-	code, err := sig.open(ctx, s.Room, title)
+	code, err := sig.open(ctx, s.Room, title, "")
 	if err != nil {
 		return nil, err
 	}
-	s.code = code
+	s.code, s.active = code, clock()
 	register(s)
 	if r, ok := sig.(interface{ register(*Session) }); ok {
 		r.register(s)
@@ -160,7 +162,7 @@ func JoinCode(ctx context.Context, me Person, code string, sig signaler, ice []w
 		return nil, err
 	}
 	r.Host.Host, r.Host.State, r.Host.Color = true, "here", 0
-	s := &Session{Room: r.Room, Title: r.Title, Me: me, host: r.Host, sig: sig, ice: ice, code: r.Code,
+	s := &Session{Room: r.Room, Title: r.Title, Me: me, host: r.Host, sig: sig, ice: ice, code: r.Code, active: clock(),
 		links: map[string]*link{}, people: []Person{r.Host, me}, cursors: map[string]Msg{}, state: Connecting}
 	register(s)
 	if rg, ok := sig.(interface{ register(*Session) }); ok {
@@ -168,6 +170,80 @@ func JoinCode(ctx context.Context, me Person, code string, sig signaler, ice []w
 	}
 	s.dial(r.Host, 1, 45*time.Second, "couldn't connect to "+r.Host.First()+". Their network, or yours, may block it")
 	return s, nil
+}
+
+// restAfter is how long a room goes without anyone changing the notebook
+// before it rests: its host stops asking dot!'s server for news, so the
+// server can sleep. People in it carry on (their computers talk directly);
+// new people can't join until someone writes again.
+const restAfter = 10 * time.Minute
+
+// clock is the time (tests move it).
+var clock = time.Now
+
+// Resting says whether the room is resting (see restAfter).
+func (s *Session) Resting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resting
+}
+
+// wokeBy: someone changed the notebook (or came to join). A resting room
+// opens again, with its code. With mu held.
+func (s *Session) wokeBy() {
+	s.active = clock()
+	if !s.resting {
+		return
+	}
+	s.resting = false
+	s.note("The room is open to new people again")
+	go func() {
+		s.reopen()
+		startPolling()
+	}()
+}
+
+// reopen tells the server the room is here again, with the same code if
+// it can (a new one if someone else took it meanwhile).
+func (s *Session) reopen() {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second) // the server may be asleep
+	defer cancel()
+	s.mu.Lock()
+	old := s.code
+	s.mu.Unlock()
+	code, err := s.sig.open(ctx, s.Room, s.Title, old)
+	if err != nil || code == "" {
+		return
+	}
+	s.mu.Lock()
+	if code != old {
+		s.code = code
+		s.note("The room's code is now %s", code)
+	}
+	s.mu.Unlock()
+	s.wake()
+}
+
+// needsServer says whether this session has anything to hear from dot!'s
+// server: someone connecting, or a host whose room isn't resting. Being
+// asked turns a quiet host's room to resting.
+func (s *Session) needsServer() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.state == Ended:
+		return false
+	case s.state == Connecting || s.state == Moving:
+		return true
+	case !s.hosting || s.resting:
+		return false
+	case clock().Sub(s.active) > restAfter:
+		s.resting = true
+		s.note("No one has written for %d minutes: the room rests, and dot!'s server isn't asked anything. You carry on; it opens to new people again when anyone writes", int(restAfter/time.Minute))
+		go s.wake()
+		return false
+	}
+	return true
 }
 
 // Code is the room's code, to give friends.
@@ -280,6 +356,7 @@ func (s *Session) signal(sg Signal) {
 	switch sg.Kind {
 	case "knock": // someone came with the code (the server says who)
 		s.mu.Lock()
+		s.wokeBy()
 		if s.hosting {
 			s.invited[strings.ToLower(sg.From.Email)] = true
 			s.setPerson(sg.From, "joining")
@@ -378,6 +455,9 @@ func (s *Session) received(l *link, b []byte) {
 	s.mu.Lock()
 	defer s.wake()
 	defer s.mu.Unlock()
+	if m.T != "cursor" && m.T != "peers" {
+		s.wokeBy()
+	}
 	if s.state == Ended {
 		return
 	}
@@ -517,14 +597,19 @@ func (s *Session) moveOn() {
 		}
 		s.state = Live
 		s.note("%s left. You're hosting now", old.First())
+		s.resting, s.active = false, clock()
 		go func() { // the room's code leads to me now
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			s.sig.claim(ctx, s.Room)
+			if s.sig.claim(ctx, s.Room) != nil { // it had rested away: open it again
+				s.reopen()
+			}
+			startPolling()
 		}()
 		return
 	}
 	s.state = Moving
+	go startPolling() // to hear the new host's answer
 	s.note("%s left. %s is hosting now", old.First(), next.First())
 	s.dial(*next, 10, 4*time.Second, "couldn't reconnect to "+next.First())
 }
@@ -630,6 +715,7 @@ func (s *Session) Send(ms ...Msg) {
 	for _, m := range ms {
 		m.From = s.Me.ID
 		if m.T != "cursor" {
+			s.wokeBy()
 			s.sent = append(s.sent, sentMsg{now, m})
 		}
 		b, _ := json.Marshal(m)

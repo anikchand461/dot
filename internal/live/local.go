@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -16,6 +17,7 @@ type Local struct {
 	sessions map[string]*Session // person ID →
 	rooms    map[string]*Room    // code →
 	n        int
+	opened   []string
 }
 
 // NewLocal is a Local.
@@ -52,13 +54,30 @@ func (v localVia) send(_ context.Context, to, room, kind, data string) error {
 	return nil
 }
 
-func (v localVia) open(_ context.Context, room, title string) (string, error) {
+func (v localVia) open(_ context.Context, room, title, code string) (string, error) {
 	v.l.mu.Lock()
 	defer v.l.mu.Unlock()
 	v.l.n++
-	code := strings.ToUpper(room[1:5]) + "-TEST"
+	if code == "" || v.l.rooms[code] != nil && v.l.rooms[code].Room != room {
+		code = strings.ToUpper(room[1:5]) + "-TEST"
+	}
 	v.l.rooms[code] = &Room{Code: code, Room: room, Title: title, Host: v.me}
+	v.l.opened = append(v.l.opened, code)
 	return code, nil
+}
+
+// Opened are the codes rooms were opened (or opened again) with.
+func (l *Local) Opened() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.opened)
+}
+
+// Forget drops a room, as the server does when its host goes quiet.
+func (l *Local) Forget(code string) {
+	l.mu.Lock()
+	delete(l.rooms, code)
+	l.mu.Unlock()
 }
 
 func (v localVia) join(_ context.Context, code string) (Room, error) {
