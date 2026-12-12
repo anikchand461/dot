@@ -25,6 +25,7 @@ import (
 
 	"dot/internal/document"
 	"dot/internal/export"
+	"dot/internal/stats"
 )
 
 // exportState is the Export as PDF dialog: which pages, a few options,
@@ -336,6 +337,7 @@ func (a *App) deliverPDFExport() {
 				a.notify("Export failed: " + err.Error())
 				return
 			}
+			stats.Count("export")
 			a.cancelExport()
 			a.notify(fmt.Sprintf("Exported %d %s · %s", request.count, plural(request.count, "page"), humanSize(len(data))))
 		}
