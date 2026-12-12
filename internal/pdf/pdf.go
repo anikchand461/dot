@@ -134,6 +134,9 @@ func open(path string) (pdfium.Pdfium, references.FPDF_DOCUMENT, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	if len(data) == 0 {
+		return nil, "", fmt.Errorf("empty PDF file")
+	}
 	res, err := inst.OpenDocument(&requests.OpenDocument{File: &data})
 	if err != nil {
 		return nil, "", fmt.Errorf("open %s: %w", filepath.Base(path), err)
@@ -288,13 +291,13 @@ func Merge(w io.Writer, plain []byte, pages []Source, overlays []Overlay) error 
 		if src.Path != "" {
 			_, sdoc, err := open(src.Path)
 			if err != nil {
-				return err
+				return fmt.Errorf("page %d: original PDF unavailable: %w", i+1, err)
 			}
 			from, idx = sdoc, src.Page
 		}
 		if _, err := inst.FPDF_ImportPagesByIndex(&requests.FPDF_ImportPagesByIndex{
 			Source: from, Destination: dst, PageIndices: []int{idx}, Index: i}); err != nil {
-			return err
+			return fmt.Errorf("page %d: cannot copy the original page: %w", i+1, err)
 		}
 	}
 	for i, src := range pages {
@@ -304,6 +307,13 @@ func Merge(w io.Writer, plain []byte, pages []Source, overlays []Overlay) error 
 		if err := stamp(inst, dst, i, overlays[i]); err != nil {
 			return fmt.Errorf("page %d: %w", i+1, err)
 		}
+	}
+	count, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: dst})
+	if err != nil {
+		return err
+	}
+	if count.PageCount != len(pages) {
+		return fmt.Errorf("incomplete PDF: got %d pages, expected %d", count.PageCount, len(pages))
 	}
 	_, err = inst.FPDF_SaveAsCopy(&requests.FPDF_SaveAsCopy{Document: dst, FileWriter: w})
 	return err

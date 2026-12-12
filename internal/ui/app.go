@@ -724,6 +724,7 @@ func (a *App) notify(msg string) {
 }
 
 func (a *App) setDocument(d *document.Document, path string) {
+	a.resetExport()
 	a.dropFind()
 	a.doc, a.path = d, path
 	a.hist = &document.History{Limit: 1000}
@@ -1679,7 +1680,7 @@ func (a *App) handleKeys(gtx C) {
 			case key.NameReturn, key.NameEnter:
 				a.saveExport()
 			case key.NameEscape:
-				a.exportUI.on, a.exportUI.data = false, nil
+				a.cancelExport()
 			}
 			continue
 		}

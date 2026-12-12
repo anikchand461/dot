@@ -60,7 +60,7 @@ func TestExportPages(t *testing.T) {
 	}
 	// Turning the ruling off changes only the exported copy.
 	s.ruling.Value = false
-	d := a.exportDoc([]int{2})
+	d := a.exportJob([]int{2}, "").document()
 	if d.Pages[0].Background.Style != document.StylePlain || a.doc.Pages[2].Background.Style == document.StylePlain {
 		t.Fatalf("ruling: export %q, doc %q", d.Pages[0].Background.Style, a.doc.Pages[2].Background.Style)
 	}
