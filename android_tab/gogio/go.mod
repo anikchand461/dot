@@ -1,13 +1,13 @@
 module dot.local/gogio
 
-go 1.24.1
+go 1.25.0
 
 require (
 	github.com/akavel/rsrc v0.10.1
-	golang.org/x/image v0.26.0
-	golang.org/x/sync v0.19.0
-	golang.org/x/text v0.32.0
-	golang.org/x/tools v0.39.0
+	golang.org/x/image v0.41.0
+	golang.org/x/sync v0.20.0
+	golang.org/x/text v0.37.0
+	golang.org/x/tools v0.44.0
 )
 
-require golang.org/x/mod v0.30.0 // indirect
+require golang.org/x/mod v0.35.0 // indirect
