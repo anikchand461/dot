@@ -106,11 +106,21 @@ func (a *App) handleClicks(gtx C) {
 			t := toolOrder[i]
 			if a.toolActive(t) {
 				a.showStyle = !a.showStyle // tap the active tool for its options
+				if compactWidth(gtx) && t == canvas.Pen && a.showStyle {
+					a.quickState.penStage = 0
+				}
 			} else {
 				cv.SetTool(t)
 				a.arrowSel, cv.SelectBox = false, false
 				// Shapes and Fill need a choice first: show their panel.
 				a.showStyle = t == canvas.Shape || t == canvas.Fill
+				if compactWidth(gtx) && t == canvas.Pen {
+					// On a phone, Pen opens the pen picker first.
+					a.showStyle, a.quickState.penStage = true, 0
+				}
+			}
+			if compactWidth(gtx) && a.phone.workspaceDrawer {
+				a.phone.workspaceDrawer = false
 			}
 		}
 	}
@@ -119,6 +129,9 @@ func (a *App) handleClicks(gtx C) {
 			a.showStyle = !a.showStyle
 		} else {
 			a.pickArrow()
+		}
+		if compactWidth(gtx) && a.phone.workspaceDrawer {
+			a.phone.workspaceDrawer = false
 		}
 	}
 	if a.styleBtn.Clicked(gtx) {
@@ -231,6 +244,9 @@ func (a *App) handleClicks(gtx C) {
 	for i := range a.penStyles {
 		if a.penStyles[i].Clicked(gtx) {
 			cv.PenStyle = ink.Style(i)
+			if compactWidth(gtx) && cv.Tool == canvas.Pen && a.showStyle && a.quickFor() {
+				a.quickState.penStage = 1
+			}
 		}
 	}
 	for i := range a.shapeKinds {
@@ -325,6 +341,9 @@ func (a *App) handleClicks(gtx C) {
 		if a.fmtColors[i].Clicked(gtx) {
 			a.applyToolColor(a.selPalette()[i], true)
 		}
+	}
+	if a.fmtDone.Clicked(gtx) && cv.Editing() {
+		cv.FinishText()
 	}
 	if a.penW.Update(gtx) {
 		cv.PenWidth = logMap(a.penW.Value, 0.2, 12)

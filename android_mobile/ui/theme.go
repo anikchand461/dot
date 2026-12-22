@@ -202,17 +202,35 @@ var (
 
 // iconBtn is a square, rounded icon button with an optional tooltip.
 func (a *App) iconBtn(gtx C, c *widget.Clickable, g glyph, active bool, tip string) D {
+	phone := compactWidth(gtx)
 	sz := gtx.Dp(36)
+	iconSize := unit.Dp(20)
+	if phone {
+		sz = gtx.Dp(m3TouchTarget)
+		iconSize = 24
+	}
 	return c.Layout(gtx, func(gtx C) D {
 		rect := image.Rectangle{Max: image.Pt(sz, sz)}
 		hover, press, on := a.motion(gtx, c, active)
 		defer pressed(gtx, rect.Max, press).Pop()
-		if hover > 0 || on > 0 {
-			bg := blend(faded(cSurface2, hover), cAccent, on)
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, gtx.Dp(9)).Op(gtx.Ops))
+		if hover > 0 || press > 0 || on > 0 {
+			bg := blend(cSurface2, m3PrimaryContainer(), on)
+			if phone {
+				bg = m3StateLayer(bg, hover, press)
+			} else {
+				bg = blend(faded(cSurface2, hover), cAccent, on)
+			}
+			rad := gtx.Dp(9)
+			if phone {
+				rad = gtx.Dp(m3RadiusExtraLarge)
+			}
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(rect, rad).Op(gtx.Ops))
 		}
 		col := blend(cText, cWhite, on)
-		isz := gtx.Dp(20)
+		if phone {
+			col = blend(cMuted, cText, on)
+		}
+		isz := gtx.Dp(iconSize)
 		off := (sz - isz) / 2
 		t := op.Offset(image.Pt(off, off)).Push(gtx.Ops)
 		g(gtx, isz, col)
@@ -265,18 +283,24 @@ func (a *App) chip(gtx C, c *widget.Clickable, label string, active bool) D {
 
 // swatch is a colour dot; active ones get an accent ring.
 func (a *App) swatch(gtx C, c *widget.Clickable, col color.NRGBA, active bool) D {
+	phone := compactWidth(gtx)
 	return layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
 		return c.Layout(gtx, func(gtx C) D {
 			d := gtx.Dp(26)
-			r := image.Rectangle{Max: image.Pt(d, d)}
+			target := d
+			if phone {
+				target = gtx.Dp(m3TouchTarget)
+			}
+			r := image.Rectangle{Max: image.Pt(target, target)}
+			dot := image.Rectangle{Max: image.Pt(d, d)}.Add(image.Pt((target-d)/2, (target-d)/2))
 			if active {
-				paint.FillShape(gtx.Ops, cAccent, clip.Ellipse(r).Op(gtx.Ops))
-				paint.FillShape(gtx.Ops, cSurface, clip.Ellipse(r.Inset(gtx.Dp(2))).Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, cAccent, clip.Ellipse(dot).Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, cSurface, clip.Ellipse(dot.Inset(gtx.Dp(2))).Op(gtx.Ops))
 			}
 			fill := col
 			fill.A = 0xff
-			paint.FillShape(gtx.Ops, cBorder, clip.Ellipse(r.Inset(gtx.Dp(4)-1)).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, fill, clip.Ellipse(r.Inset(gtx.Dp(4))).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, cBorder, clip.Ellipse(dot.Inset(gtx.Dp(4)-1)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, fill, clip.Ellipse(dot.Inset(gtx.Dp(4))).Op(gtx.Ops))
 			return D{Size: r.Max}
 		})
 	})
@@ -327,8 +351,12 @@ func card(gtx C, w layout.Widget) D {
 // pill is a compact floating bar (zoom, page indicator).
 func pill(gtx C, w layout.Widget) D {
 	gtx.Constraints.Min = image.Point{}
+	padY, padX := unit.Dp(4), unit.Dp(6)
+	if compactWidth(gtx) {
+		padY, padX = unit.Dp(2), unit.Dp(4)
+	}
 	m := op.Record(gtx.Ops)
-	dims := layout.Inset{Top: 4, Bottom: 4, Left: 6, Right: 6}.Layout(gtx, w)
+	dims := layout.Inset{Top: padY, Bottom: padY, Left: padX, Right: padX}.Layout(gtx, w)
 	call := m.Stop()
 	// Fully round ends on one row; a taller bar is a rounded box.
 	surface(gtx, image.Rectangle{Max: dims.Size}, min(dims.Size.Y/2, gtx.Dp(24)))

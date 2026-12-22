@@ -101,7 +101,7 @@ func (a *App) noteRow(gtx C, n *noteInfo, w int) D {
 	defer clip.Rect{Min: image.Pt(-edge, -edge), Max: image.Pt(w+edge, total+edge)}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &n.area)
 	renaming := h.renaming == n
-	hover := n.hovered()
+	hover := n.hovered() && !touchUI
 	body := func(gtx C) D { return a.noteRowBody(gtx, n, w, total, hover, renaming) }
 	var dims D
 	if renaming {
@@ -141,6 +141,9 @@ func (a *App) noteRowBody(gtx C, n *noteInfo, w, total int, hover, renaming bool
 	base := gtx.Dp(listRowBase)
 	r := image.Rect(0, 0, w, total)
 	rad := gtx.Dp(10)
+	if compactWidth(gtx) {
+		rad = gtx.Dp(m3RadiusLarge)
+	}
 	in, press, _ := a.motion(gtx, &n.click, false)
 	defer pressed(gtx, image.Pt(w, base), press*0.4).Pop()
 	bg := cardBG

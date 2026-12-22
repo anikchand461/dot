@@ -51,7 +51,13 @@ func (a *App) homeView(gtx C) D {
 	var shown []*noteInfo
 	shown, h.pinned = a.notesToShow(query)
 
-	if compactWidth(gtx) { // a phone: a bottom bar instead of the sidebar (phone.go)
+	phone := compactWidth(gtx)
+	if !phone && (a.phone.drawer || a.phone.drawerAlpha > 0.001) {
+		// A phone drawer has no wider-layout representation. Do not leave
+		// its scrim or click blocker latent after a resize.
+		a.phone.drawer, a.phone.drawerAlpha = false, 0
+	}
+	if phone { // a phone: a bottom bar instead of the sidebar (phone.go)
 		h.geo = map[string]image.Rectangle{}
 		a.phoneHome(gtx, shown, query)
 		return a.homeOverlays(gtx)
@@ -126,6 +132,10 @@ func (a *App) homeShow(gtx C, shown []*noteInfo, query string, rail bool) {
 		gtx.Execute(op.InvalidateCmd{})
 		defer offset(gtx, 0, int(float32(gtx.Dp(12))*(1-k))).Pop()
 		defer paint.PushOpacity(gtx.Ops, k).Pop()
+	}
+	if compactWidth(gtx) && (page == "notebooks" || page == "templates") {
+		a.phoneHomeMain(gtx, shown, query)
+		return
 	}
 	switch page {
 	case "leaderboard":
@@ -254,7 +264,13 @@ type segment struct {
 // choice.
 func segmented(gtx C, a *App, segs []segment) D {
 	gtx.Constraints.Min = image.Point{}
+	phone := compactWidth(gtx)
 	pad := gtx.Dp(3)
+	textSize := float32(13)
+	padX, padY := unit.Dp(11), unit.Dp(5)
+	if phone {
+		textSize, padX, padY = 11, 9, 6
+	}
 	x, height := pad, 0
 	var calls []op.CallOp
 	mark := image.Rectangle{}
@@ -262,10 +278,18 @@ func segmented(gtx C, a *App, segs []segment) D {
 		m := op.Record(gtx.Ops)
 		t := offset(gtx, x, pad)
 		d := s.c.Layout(gtx, func(gtx C) D {
-			return layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 11}.Layout(gtx, func(gtx C) D {
-				hover, _, on := a.motion(gtx, s.c, s.on)
-				return a.text(gtx, s.label, blend(cMuted, cText, max(hover*0.6, on)), 13)
-			})
+			content := func(gtx C) D {
+				return layout.Inset{Top: padY, Bottom: padY, Left: padX, Right: padX}.Layout(gtx, func(gtx C) D {
+					hover, _, on := a.motion(gtx, s.c, s.on)
+					return a.text(gtx, s.label, blend(cMuted, cText, max(hover*0.6, on)), textSize)
+				})
+			}
+			if phone {
+				// Keep a finger-sized target without enlarging the label.
+				gtx.Constraints.Min.Y = gtx.Dp(m3TouchTarget)
+				return layout.Center.Layout(gtx, content)
+			}
+			return content(gtx)
 		})
 		t.Pop()
 		calls = append(calls, m.Stop())
@@ -276,15 +300,25 @@ func segmented(gtx C, a *App, segs []segment) D {
 		height = max(height, d.Size.Y)
 	}
 	size := image.Pt(x+pad, height+2*pad)
-	paint.FillShape(gtx.Ops, trackBG, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, cardLine, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Path(gtx.Ops), Width: 1}.Op())
+	trackColor, lineColor := trackBG, cardLine
+	trackRad, markRad := gtx.Dp(8), gtx.Dp(6)
+	if phone {
+		trackColor, lineColor = m3SurfaceContainerHigh(), cBorder
+		trackRad, markRad = gtx.Dp(m3RadiusExtraLarge), gtx.Dp(m3RadiusLarge)
+	}
+	paint.FillShape(gtx.Ops, trackColor, clip.UniformRRect(image.Rectangle{Max: size}, trackRad).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, lineColor, clip.Stroke{Path: clip.UniformRRect(image.Rectangle{Max: size}, trackRad).Path(gtx.Ops), Width: 1}.Op())
 	if !mark.Empty() {
 		mx, mw := a.slideTo(gtx, segs[0].c, mark.Min.X, mark.Dx())
 		mark.Min.X, mark.Max.X = mx, mx+mw
 		if lightTheme { // raised, not just another shade
-			paint.FillShape(gtx.Ops, cShadow, clip.UniformRRect(mark.Add(image.Pt(0, max(1, gtx.Dp(1)))), gtx.Dp(6)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, cShadow, clip.UniformRRect(mark.Add(image.Pt(0, max(1, gtx.Dp(1)))), markRad).Op(gtx.Ops))
 		}
-		paint.FillShape(gtx.Ops, markBG, clip.UniformRRect(mark, gtx.Dp(6)).Op(gtx.Ops))
+		markColor := markBG
+		if phone {
+			markColor = m3PrimaryContainer()
+		}
+		paint.FillShape(gtx.Ops, markColor, clip.UniformRRect(mark, markRad).Op(gtx.Ops))
 	}
 	for _, c := range calls {
 		c.Add(gtx.Ops)
@@ -300,20 +334,29 @@ func (a *App) formatSwitch(gtx C) D {
 }
 
 func (a *App) homeEmpty(gtx C, query string) D {
+	phone := compactWidth(gtx)
 	msg, sub := "No notebooks yet", "Click New notebook, or pick one of the Templates, to start writing."
+	if phone && query == "" {
+		sub = "Tap New or choose a template to start writing."
+	}
 	if query != "" {
 		msg, sub = "Nothing matches “"+query+"”", "Try a different name or #tag."
 	}
-	return layout.Inset{Top: 20}.Layout(gtx, func(gtx C) D {
+	top, iconSize, glyphSize := unit.Dp(20), unit.Dp(72), unit.Dp(34)
+	titleSize, subSize := float32(17), float32(13)
+	if phone {
+		top, iconSize, glyphSize, titleSize, subSize = 12, 52, 24, 15, 12
+	}
+	return layout.Inset{Top: top}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
 				// A soft, coloured notebook mark.
-				sz := gtx.Dp(72)
+				sz := gtx.Dp(iconSize)
 				r := image.Rectangle{Max: image.Pt(sz, sz)}
-				paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x22), clip.Ellipse(r.Inset(-gtx.Dp(8))).Op(gtx.Ops))
+				paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x22), clip.Ellipse(r.Inset(-gtx.Dp(6))).Op(gtx.Ops))
 				gradient(gtx, r, hueViolet, huePink, clip.Ellipse(r).Op(gtx.Ops))
-				isz := gtx.Dp(34)
+				isz := gtx.Dp(glyphSize)
 				t := offset(gtx, (sz-isz)/2, (sz-isz)/2)
 				g := gSetup
 				if query != "" {
@@ -321,17 +364,21 @@ func (a *App) homeEmpty(gtx C, query string) D {
 				}
 				g(gtx, isz, cWhite)
 				t.Pop()
-				return layout.Inset{Bottom: 18}.Layout(gtx, func(gtx C) D { return D{Size: r.Max} })
+				bottom := unit.Dp(18)
+				if phone {
+					bottom = 12
+				}
+				return layout.Inset{Bottom: bottom}.Layout(gtx, func(gtx C) D { return D{Size: r.Max} })
 			}),
 			layout.Rigid(func(gtx C) D {
 				l := material.Body1(a.th, msg)
-				l.Font.Weight, l.Color, l.TextSize, l.Alignment = font.SemiBold, cText, unit.Sp(17), text.Middle
+				l.Font.Weight, l.Color, l.TextSize, l.Alignment = font.SemiBold, cText, unit.Sp(titleSize), text.Middle
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
 					l := material.Body2(a.th, sub)
-					l.Color, l.TextSize, l.Alignment = cMuted, unit.Sp(13), text.Middle
+					l.Color, l.TextSize, l.Alignment = cMuted, unit.Sp(subSize), text.Middle
 					return l.Layout(gtx)
 				})
 			}),
@@ -352,29 +399,48 @@ func greeting() string {
 }
 
 func (a *App) searchBox(gtx C) D {
+	phone := compactWidth(gtx)
 	w := min(gtx.Dp(240), gtx.Constraints.Max.X*3/5)
+	if phone {
+		w = gtx.Constraints.Max.X
+	}
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	m := op.Record(gtx.Ops)
-	dims := layout.Inset{Top: 7, Bottom: 7, Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D {
-				sz := gtx.Dp(16)
-				gSearch(gtx, sz, cMuted)
-				return D{Size: image.Pt(sz, sz)}
-			}),
-			layout.Flexed(1, func(gtx C) D {
-				return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-					ed := material.Editor(a.th, &a.homeUI.search, "Search names or #tags")
-					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
-					return ed.Layout(gtx)
-				})
-			}),
-		)
-	})
+	content := func(gtx C) D {
+		return layout.Inset{Top: 7, Bottom: 7, Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					sz := gtx.Dp(16)
+					if phone {
+						sz = gtx.Dp(20)
+					}
+					gSearch(gtx, sz, cMuted)
+					return D{Size: image.Pt(sz, sz)}
+				}),
+				layout.Flexed(1, func(gtx C) D {
+					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
+						ed := material.Editor(a.th, &a.homeUI.search, "Search names or #tags")
+						ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
+						return ed.Layout(gtx)
+					})
+				}),
+			)
+		})
+	}
+	layoutContent := content
+	if phone {
+		gtx.Constraints.Min.Y = gtx.Dp(m3TouchTarget)
+		layoutContent = func(gtx C) D { return layout.Center.Layout(gtx, content) }
+	}
+	dims := layoutContent(gtx)
 	call := m.Stop()
 	r := image.Rectangle{Max: dims.Size}
-	paint.FillShape(gtx.Ops, buttonBG, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
-	paint.FillShape(gtx.Ops, buttonLine, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(8)).Path(gtx.Ops), Width: 1}.Op())
+	bg, line, rad := buttonBG, buttonLine, gtx.Dp(8)
+	if phone {
+		bg, line, rad = m3SurfaceContainerHigh(), cBorder, gtx.Dp(m3RadiusExtraLarge)
+	}
+	paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
 	call.Add(gtx.Ops)
 	if h := &a.homeUI; h.searchFocus {
 		gtx.Execute(key.FocusCmd{Tag: &h.search})
@@ -397,38 +463,75 @@ func (a *App) flatButton(gtx C, c *widget.Clickable, g glyph, label string, prim
 // quiet outlined look when fill is transparent.
 func (a *App) filledButton(gtx C, c *widget.Clickable, g glyph, label string, fill color.NRGBA) D {
 	primary := fill.A > 0
+	phone := compactWidth(gtx)
+	padY, padLeft, padRight, iconSize := unit.Dp(8), unit.Dp(12), unit.Dp(14), unit.Dp(16)
+	textSize := float32(13.5)
+	if phone {
+		padY, padLeft, padRight, iconSize, textSize = 7, 10, 12, 14, 12
+	}
 	return c.Layout(gtx, func(gtx C) D {
 		m := op.Record(gtx.Ops)
-		dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 14}.Layout(gtx, func(gtx C) D {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					sz := gtx.Dp(16)
-					col := cMuted
-					if primary {
-						col = cWhite
-					}
-					g(gtx, sz, col)
-					return D{Size: image.Pt(sz, sz)}
-				}),
-				layout.Rigid(func(gtx C) D {
-					col := cText
-					if primary {
-						col = cWhite
-					}
-					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, col, 13.5) })
-				}),
-			)
-		})
+		content := func(gtx C) D {
+			return layout.Inset{Top: padY, Bottom: padY, Left: padLeft, Right: padRight}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						sz := gtx.Dp(iconSize)
+						col := cMuted
+						if primary {
+							col = cWhite
+							if phone {
+								col = m3OnPrimary(fill)
+							}
+						} else if phone {
+							col = cAccent
+						}
+						g(gtx, sz, col)
+						return D{Size: image.Pt(sz, sz)}
+					}),
+					layout.Rigid(func(gtx C) D {
+						col := cText
+						if primary {
+							col = cWhite
+							if phone {
+								col = m3OnPrimary(fill)
+							}
+						} else if phone {
+							col = cAccent
+						}
+						return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, col, textSize) })
+					}),
+				)
+			})
+		}
+		layoutContent := content
+		if phone {
+			gtx.Constraints.Min.Y = gtx.Dp(m3TouchTarget)
+			layoutContent = func(gtx C) D { return layout.Center.Layout(gtx, content) }
+		}
+		dims := layoutContent(gtx)
 		call := m.Stop()
 		r := image.Rectangle{Max: dims.Size}
 		rad := gtx.Dp(8)
+		if phone {
+			rad = gtx.Dp(m3RadiusExtraLarge)
+		}
 		hover, press, _ := a.motion(gtx, c, false)
 		defer pressed(gtx, dims.Size, press).Pop()
 		if primary {
-			paint.FillShape(gtx.Ops, blend(fill, lighten(fill), hover), clip.UniformRRect(r, rad).Op(gtx.Ops))
+			bg := blend(fill, lighten(fill), hover)
+			if phone {
+				bg = m3StateLayer(fill, hover, press)
+			}
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
 		} else {
-			paint.FillShape(gtx.Ops, blend(buttonBG, cardHover, hover), clip.UniformRRect(r, rad).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, blend(buttonLine, cardLineHi, hover), clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
+			bg := blend(buttonBG, cardHover, hover)
+			line := blend(buttonLine, cardLineHi, hover)
+			if phone {
+				bg = m3StateLayer(m3SurfaceContainerHigh(), hover, press)
+				line = cBorder
+			}
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, line, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
 		}
 		call.Add(gtx.Ops)
 		return dims
@@ -445,6 +548,7 @@ func thumbHeight(w int) int { return w * 13 / 10 }
 
 func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 	h := &a.homeUI
+	phone := compactWidth(gtx)
 	th := thumbHeight(w)
 	total := th + gtx.Dp(50)
 	mark := marks.Of(n.path)
@@ -457,11 +561,14 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 	defer clip.Rect{Min: image.Pt(-edge, -edge), Max: image.Pt(w+edge, reach+edge)}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &n.area)
 	renaming := h.renaming == n
-	hover := n.hovered()
+	hover := n.hovered() && !touchUI
 
 	body := func(gtx C) D {
 		r := image.Rect(0, 0, w, total)
 		rad := gtx.Dp(8)
+		if phone {
+			rad = gtx.Dp(m3RadiusLarge)
+		}
 		// The first page fills the tile, from its top; a wide page is shown
 		// whole, in the middle.
 		in, press, _ := a.motion(gtx, &n.click, false)
@@ -683,16 +790,36 @@ func (a *App) deleteDialog(gtx C) {
 }
 
 func (a *App) dangerButton(gtx C, c *widget.Clickable, label string) D {
+	phone := compactWidth(gtx)
 	return c.Layout(gtx, func(gtx C) D {
 		m := op.Record(gtx.Ops)
-		dims := layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 14}.Layout(gtx, func(gtx C) D {
-			return a.text(gtx, label, cWhite, 13.5)
-		})
+		content := func(gtx C) D {
+			return layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 14}.Layout(gtx, func(gtx C) D {
+				textSize := float32(13.5)
+				if phone {
+					textSize = 14
+				}
+				return a.text(gtx, label, cWhite, textSize)
+			})
+		}
+		layoutContent := content
+		if phone {
+			gtx.Constraints.Min.Y = gtx.Dp(m3TouchTarget)
+			layoutContent = func(gtx C) D { return layout.Center.Layout(gtx, content) }
+		}
+		dims := layoutContent(gtx)
 		call := m.Stop()
+		rad := gtx.Dp(8)
+		if phone {
+			rad = gtx.Dp(m3RadiusExtraLarge)
+		}
 		hover, press, _ := a.motion(gtx, c, false)
 		defer pressed(gtx, dims.Size, press).Pop()
 		bg := blend(danger, color.NRGBA{0xf0, 0x5a, 0x5f, 0xff}, hover)
-		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
+		if phone {
+			bg = m3StateLayer(danger, hover, press)
+		}
+		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, rad).Op(gtx.Ops))
 		call.Add(gtx.Ops)
 		return dims
 	})

@@ -111,8 +111,14 @@ func TestPhoneSnapshot(t *testing.T) {
 		a.cfg.KeepButtons = true // the eye button tapped
 		shot("notebook-buttons")
 		a.cfg.KeepButtons = false
+		a.phone.workspaceDrawer = true
+		shot("workspace")
+		a.phone.workspaceDrawer = false
 		a.cv.Tool, a.showStyle = canvas.Pen, true // the floating pen bar
 		shot("pen-bar")
+		a.quickState.penStage = 1 // colors and width after choosing a pen
+		shot("pen-style")
+		a.quickState.penStage = 0
 		a.showStyle = false
 		a.showMenu = true
 		shot("menu")

@@ -24,11 +24,23 @@ import (
 )
 
 const (
-	editPlaceholder = "Type something…"
-	richSyntaxTip   = "Tip:  **bold**  *italic*  __underline__  ~~strike~~  `code`  [link](url)  - list  [ ] task  # title  ## subtitle  / commands"
+	editPlaceholder        = "Type something…"
+	editPlaceholderCompact = "Type here…"
+	richSyntaxTip          = "Tip:  **bold**  *italic*  __underline__  ~~strike~~  `code`  [link](url)  - list  [ ] task  # title  ## subtitle  / commands"
+	richSyntaxTipCompact   = "Tip: **bold**  *italic*  __underline__"
 )
 
 var richHintColor = color.NRGBA{0x90, 0x90, 0x98, 0xa8}
+
+func richHintColorFor(bg color.NRGBA, compact bool) color.NRGBA {
+	if !compact {
+		return richHintColor
+	}
+	if document.IsDark(bg) {
+		return color.NRGBA{0xd8, 0xd8, 0xe0, 0xff}
+	}
+	return color.NRGBA{0x5f, 0x5f, 0x68, 0xff}
+}
 
 // layoutRichEditor lays out, draws and handles pointer input for the
 // formatted text box being edited. The widget.Editor still supplies key,
@@ -62,6 +74,11 @@ func (c *Canvas) layoutRichEditor(gtx layout.Context, te *textEdit, at f32.Point
 		unit.Sp(te.size*c.scale/gtx.Metric.PxPerSp), noText, noSel)
 
 	txt := c.editor.Text()
+	placeholder, placeholderSize := editPlaceholder, te.size
+	if c.CompactText {
+		placeholder = editPlaceholderCompact
+		placeholderSize = min(te.size, 18)
+	}
 	if txt != before { // typing or editing the rich box's markdown
 		c.typedAt = gtx.Now
 	}
@@ -77,7 +94,7 @@ func (c *Canvas) layoutRichEditor(gtx layout.Context, te *textEdit, at f32.Point
 
 	dispW, dispH := lay.W, lay.H
 	if txt == "" {
-		pw, ph := measureText(fontAttr, te.size, editPlaceholder)
+		pw, ph := measureText(fontAttr, placeholderSize, placeholder)
 		if pw > dispW {
 			dispW = pw
 		}
@@ -139,7 +156,7 @@ func (c *Canvas) layoutRichEditor(gtx layout.Context, te *textEdit, at f32.Point
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(c.scale, c.scale)).Offset(at)).Push(gtx.Ops)
 	drawRichLayout(gtx.Ops, lay.RichLayout, te.size, fontAttr, te.color, sh)
 	if txt == "" {
-		drawPtLabel(gtx.Ops, sh, fontAttr, te.size, editPlaceholder, richHintColor)
+		drawPtLabel(gtx.Ops, sh, fontAttr, placeholderSize, placeholder, richHintColorFor(te.page.Background.Color, c.CompactText))
 	}
 	t.Pop()
 
@@ -155,9 +172,13 @@ func (c *Canvas) layoutRichEditor(gtx layout.Context, te *textEdit, at f32.Point
 	}
 
 	// Focus outline around the box.
+	outlineWidth := float32(1)
+	if c.CompactText {
+		outlineWidth = float32(gtx.Dp(2))
+	}
 	paint.FillShape(gtx.Ops, Accent, clip.Stroke{
 		Path:  clip.UniformRRect(c.editRect, gtx.Dp(3)).Path(gtx.Ops),
-		Width: 1,
+		Width: outlineWidth,
 	}.Op())
 
 	// The syntax hints live in a small tip below the empty box instead of
@@ -372,6 +393,17 @@ func (c *Canvas) richEditorPointer(gtx layout.Context, te *textEdit, at f32.Poin
 // rich text box.
 func (c *Canvas) drawRichSyntaxTip(gtx layout.Context, te *textEdit, at f32.Point, dispH float32) {
 	tipPx := float32(gtx.Dp(13))
+	tipText := richSyntaxTip
+	maxWidth := 1 << 20
+	wrap := text.WrapHeuristically
+	radius := unit.Dp(6)
+	if c.CompactText {
+		tipPx = float32(gtx.Dp(13))
+		tipText = richSyntaxTipCompact
+		maxWidth = max(1, c.view.X-2*gtx.Dp(8))
+		wrap = text.WrapWords
+		radius = 8
+	}
 	size := unit.Sp(tipPx / gtx.Metric.PxPerSp)
 	sh := Shaper()
 	font := GioFont("Sans", false, false)
@@ -389,13 +421,17 @@ func (c *Canvas) drawRichSyntaxTip(gtx layout.Context, te *textEdit, at f32.Poin
 	lgtx := layout.Context{
 		Ops:         gtx.Ops,
 		Metric:      gtx.Metric,
-		Constraints: layout.Constraints{Max: image.Pt(1<<20, 1<<20)},
+		Constraints: layout.Constraints{Max: image.Pt(maxWidth, 1<<20)},
 	}
 	m := op.Record(gtx.Ops)
-	dims := widget.Label{LineHeightScale: 1.2}.Layout(lgtx, sh, font, size, richSyntaxTip, col)
+	label := widget.Label{LineHeightScale: 1.2, WrapPolicy: wrap}
+	dims := label.Layout(lgtx, sh, font, size, tipText, col)
 	call := m.Stop()
 
 	padX, padY := gtx.Dp(10), gtx.Dp(6)
+	if c.CompactText {
+		padX, padY = gtx.Dp(8), gtx.Dp(5)
+	}
 	w, h := dims.Size.X+2*padX, dims.Size.Y+2*padY
 	x := int(at.X)
 	y := int(at.Y + dispH*c.scale + float32(gtx.Dp(8)))
@@ -409,17 +445,25 @@ func (c *Canvas) drawRichSyntaxTip(gtx layout.Context, te *textEdit, at f32.Poin
 	// More visible background with a subtle border.
 	tipBg := color.NRGBA{0x00, 0x00, 0x00, 0x1a}
 	tipBorder := color.NRGBA{0x00, 0x00, 0x00, 0x2a}
-	if isDark {
+	if c.CompactText {
+		if isDark {
+			tipBg = color.NRGBA{0x20, 0x20, 0x28, 0xf0}
+			tipBorder = color.NRGBA{0xff, 0xff, 0xff, 0x38}
+		} else {
+			tipBg = color.NRGBA{0xff, 0xff, 0xff, 0xe8}
+			tipBorder = color.NRGBA{0x00, 0x00, 0x00, 0x24}
+		}
+	} else if isDark {
 		tipBg = color.NRGBA{0xff, 0xff, 0xff, 0x20}
 		tipBorder = color.NRGBA{0xff, 0xff, 0xff, 0x30}
 	}
 	rect := image.Rect(0, 0, w, h)
 	off := op.Offset(image.Pt(x, y)).Push(gtx.Ops)
 	// Background
-	paint.FillShape(gtx.Ops, tipBg, clip.UniformRRect(rect, gtx.Dp(6)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, tipBg, clip.UniformRRect(rect, gtx.Dp(radius)).Op(gtx.Ops))
 	// Border
 	paint.FillShape(gtx.Ops, tipBorder, clip.Stroke{
-		Path:  clip.UniformRRect(rect, gtx.Dp(6)).Path(gtx.Ops),
+		Path:  clip.UniformRRect(rect, gtx.Dp(radius)).Path(gtx.Ops),
 		Width: float32(gtx.Dp(1)),
 	}.Op())
 	inner := op.Offset(image.Pt(padX, padY)).Push(gtx.Ops)

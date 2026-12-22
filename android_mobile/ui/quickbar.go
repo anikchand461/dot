@@ -43,6 +43,17 @@ func (a *App) quickBar(gtx C) D {
 	}
 	gtx.Constraints.Max.X -= gtx.Dp(20)
 	gtx.Constraints.Min = image.Point{}
+	if compactWidth(gtx) && a.cv.Tool == canvas.Pen {
+		if a.quickState.penStage == 0 {
+			return pill(gtx, a.phonePenChoices)
+		}
+		return pill(gtx, a.phonePenStyle)
+	}
+	if compactWidth(gtx) {
+		return pill(gtx, func(gtx C) D {
+			return phoneHorizontalList(gtx, &a.quickList, a.quickItemWidgets())
+		})
+	}
 	a.quickList.Axis = layout.Horizontal
 	rec := recordWidget(gtx, func(gtx C) D {
 		return a.quickList.Layout(gtx, 1, func(gtx C, _ int) D { return pill(gtx, a.quickItems) })
@@ -50,6 +61,41 @@ func (a *App) quickBar(gtx C) D {
 	defer clip.UniformRRect(image.Rectangle{Max: rec.dims.Size}, rec.dims.Size.Y/2).Push(gtx.Ops).Pop()
 	rec.call.Add(gtx.Ops)
 	return rec.dims
+}
+
+// phonePenChoices is the first phone pen panel: all pen types wrap into a
+// compact grid instead of requiring a horizontal swipe.
+func (a *App) phonePenChoices(gtx C) D {
+	items := make([]layout.Widget, 0, len(ink.StyleOrder))
+	for _, st := range ink.StyleOrder {
+		st := st
+		items = append(items, func(gtx C) D { return a.quickPenType(gtx, st) })
+	}
+	return flow(gtx, items...)
+}
+
+// phonePenStyle is the second phone pen panel: colors wrap if necessary and
+// the width slider gets the whole row, so nothing is hidden off the right edge.
+func (a *App) phonePenStyle(gtx C) D {
+	cur := a.cv.PenColor
+	cur.A = 0xff
+	colors := make([]layout.Widget, 0, quickColours)
+	for i, c := range penPalette[:min(quickColours, len(penPalette))] {
+		i, c := i, c
+		cc := c
+		cc.A = 0xff
+		colors = append(colors, func(gtx C) D {
+			return a.phoneSwatch(gtx, &a.colors[i], c, cc == cur)
+		})
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { return flow(gtx, colors...) }),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D {
+				return a.phoneBarSlider(gtx, &a.penW, "Width", fmt.Sprintf("%.1f pt", a.cv.PenWidth))
+			})
+		}),
+	)
 }
 
 func (a *App) quickItems(gtx C) D {
@@ -103,12 +149,71 @@ func (a *App) quickItems(gtx C) D {
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
 }
 
+// quickItemWidgets is the quick bar's contents as independent swipe items.
+// It mirrors quickItems for phones without changing the tablet layout.
+func (a *App) quickItemWidgets() []layout.Widget {
+	cv := a.cv
+	var items []layout.Widget
+	if cv.Tool == canvas.Pen {
+		for _, st := range ink.StyleOrder {
+			st := st
+			items = append(items, func(gtx C) D { return a.quickPenType(gtx, st) })
+		}
+	} else {
+		for i, k := range ink.Gallery {
+			i, k := i, k
+			items = append(items, func(gtx C) D {
+				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+					return a.shapeTile(gtx, &a.shapeKinds[i], k, cv.ShapeKind == k)
+				})
+			})
+		}
+	}
+	items = append(items, vsep, layout.Spacer{Width: 4}.Layout)
+	cur := cv.PenColor
+	cur.A = 0xff
+	for i, c := range penPalette[:min(quickColours, len(penPalette))] {
+		i, c := i, c
+		cc := c
+		cc.A = 0xff
+		items = append(items, func(gtx C) D {
+			return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+				return a.swatch(gtx, &a.colors[i], c, cc == cur)
+			})
+		})
+	}
+	if cv.Tool == canvas.Pen {
+		items = append(items, vsep, func(gtx C) D {
+			return layout.Inset{Left: 6, Right: 4}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(130), gtx.Dp(130)
+						return material.Slider(a.th, &a.penW).Layout(gtx)
+					}),
+					layout.Rigid(func(gtx C) D {
+						return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D {
+							return a.text(gtx, fmt.Sprintf("%.1f", cv.PenWidth), cMuted, 12)
+						})
+					}),
+				)
+			})
+		})
+	}
+	items = append(items, vsep, func(gtx C) D {
+		return a.iconBtn(gtx, &a.quickMore, iconGlyph(icons.NavigationMoreHoriz), false, "More: colours, line, feel and the rest")
+	})
+	return items
+}
+
 // quickPenType is a pen type as its nib, ringed when it's the one in use.
 func (a *App) quickPenType(gtx C, st ink.Style) D {
 	c := &a.penStyles[st]
 	return layout.Inset{Left: 2, Right: 2}.Layout(gtx, func(gtx C) D {
 		return c.Layout(gtx, func(gtx C) D {
 			sz := gtx.Dp(40)
+			if compactWidth(gtx) {
+				sz = gtx.Dp(m3TouchTarget)
+			}
 			r := image.Rectangle{Max: image.Pt(sz, sz)}
 			if a.cv.PenStyle == st {
 				paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x50), clip.UniformRRect(r, gtx.Dp(10)).Op(gtx.Ops))
@@ -126,4 +231,5 @@ type quickState struct {
 	quickMore widget.Clickable
 	quickList widget.List
 	styleFull bool // More was tapped: the full panel shows
+	penStage  int  // phone: 0 choose a pen, 1 choose color and width
 }

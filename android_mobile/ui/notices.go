@@ -109,6 +109,14 @@ func (a *App) notices(gtx C) {
 		a.popAt = gtx.Now
 		return
 	}
+	if compactWidth(gtx) { // update cards belong in More, not over a phone menu
+		for len(a.pops) > 0 && a.pops[0].Kind == "update" {
+			a.pops = a.pops[1:]
+		}
+	}
+	if len(a.pops) == 0 {
+		return
+	}
 	el := gtx.Now.Sub(a.popAt)
 	if el >= noticeIn+popHold+noticeOut {
 		a.pops = a.pops[1:]

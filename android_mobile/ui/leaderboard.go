@@ -259,6 +259,7 @@ func (a *App) boardClicks(gtx C) {
 
 func (a *App) boardView(gtx C) D {
 	b := &a.boardUI
+	phone := compactWidth(gtx)
 	paint.Fill(gtx.Ops, homeBG)
 	b.list.Axis = layout.Vertical
 	padDp := pagePad(gtx)
@@ -286,14 +287,26 @@ func (a *App) boardView(gtx C) D {
 		for _, e := range es {
 			meShown = meShown || e.IsMe
 		}
-		rows = append(rows, a.boardPodium) // the top three
-		rest := es[min(3, len(es)):]
-		for i, e := range rest {
-			i, e := i, e
-			rows = append(rows, func(gtx C) D { return a.boardRow(gtx, e, i == 0, i == len(rest)-1) })
+		if phone {
+			// A three-column podium truncates names and scores on a phone.
+			// Use full-width ranked cards instead, with room for long names.
+			for _, e := range es {
+				e := e
+				rows = append(rows, func(gtx C) D { return a.phoneBoardRow(gtx, e) })
+			}
+		} else {
+			rows = append(rows, a.boardPodium) // the top three
+			rest := es[min(3, len(es)):]
+			for i, e := range rest {
+				i, e := i, e
+				rows = append(rows, func(gtx C) D { return a.boardRow(gtx, e, i == 0, i == len(rest)-1) })
+			}
 		}
 		if me := b.board.Me; me != nil && !meShown { // the user, further down
 			rows = append(rows, func(gtx C) D {
+				if phone {
+					return a.phoneBoardRow(gtx, *me)
+				}
 				return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return a.boardRow(gtx, *me, true, true) })
 			})
 		}
@@ -607,6 +620,91 @@ func (a *App) boardRow(gtx C, e account.Entry, first, last bool) D {
 	}
 	call.Add(gtx.Ops)
 	return dims
+}
+
+// phoneBoardRow is the phone leaderboard's full-width player card. Unlike
+// the desktop podium, it gives long names and levels room to wrap instead of
+// ellipsizing them into unreadable fragments.
+func (a *App) phoneBoardRow(gtx C, e account.Entry) D {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	rankCol := cMuted
+	switch e.Rank {
+	case 1:
+		rankCol = podiumGold
+	case 2:
+		rankCol = podiumBlue
+	case 3:
+		rankCol = podiumGreen
+	}
+	return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
+		m := op.Record(gtx.Ops)
+		dims := layout.Inset{Top: 10, Bottom: 10, Left: 10, Right: 12}.Layout(gtx, func(gtx C) D {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx C) D {
+					sz := gtx.Dp(28)
+					r := image.Rectangle{Max: image.Pt(sz, sz)}
+					paint.FillShape(gtx.Ops, withAlpha(rankCol, 0x28), clip.Ellipse(r).Op(gtx.Ops))
+					cg := gtx
+					cg.Constraints = layout.Exact(r.Max)
+					layout.Center.Layout(cg, func(gtx C) D {
+						l := material.Body2(a.th, fmt.Sprint(e.Rank))
+						l.Font.Weight, l.Color, l.TextSize = font.Bold, rankCol, unit.Sp(12)
+						return l.Layout(gtx)
+					})
+					return D{Size: r.Max}
+				}),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
+						return a.playerDot(gtx, e, gtx.Dp(40))
+					})
+				}),
+				layout.Flexed(1, func(gtx C) D {
+					return layout.Inset{Left: 10, Right: 8}.Layout(gtx, func(gtx C) D {
+						name := e.Name
+						if e.IsMe {
+							name += " (you)"
+						}
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx C) D {
+								l := material.Body2(a.th, name)
+								l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(14), 2
+								return l.Layout(gtx)
+							}),
+							layout.Rigid(func(gtx C) D {
+								l := material.Body2(a.th, fmt.Sprintf("Level %d · %s", e.Level, stats.LevelName(e.Level)))
+								l.Color, l.TextSize, l.MaxLines = cMuted, unit.Sp(12), 2
+								return l.Layout(gtx)
+							}),
+						)
+					})
+				}),
+				layout.Rigid(func(gtx C) D {
+					scoreCol := cText
+					if e.Rank <= 3 {
+						scoreCol = rankCol
+					}
+					l := material.Body2(a.th, a.score(e))
+					l.Font.Weight, l.Color, l.TextSize, l.MaxLines, l.Alignment = font.Bold, scoreCol, unit.Sp(14), 1, text.End
+					cg := gtx
+					scoreW := min(gtx.Dp(90), gtx.Constraints.Max.X)
+					cg.Constraints.Min.X = min(gtx.Dp(68), scoreW)
+					cg.Constraints.Max.X = scoreW
+					return l.Layout(cg)
+				}),
+			)
+		})
+		call := m.Stop()
+		r := image.Rectangle{Max: dims.Size}
+		rr := clip.UniformRRect(r, gtx.Dp(m3RadiusLarge))
+		paint.FillShape(gtx.Ops, m3SecondaryContainer(), rr.Op(gtx.Ops))
+		if e.IsMe {
+			paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x2c), rr.Op(gtx.Ops))
+		} else if e.Rank <= 3 {
+			paint.FillShape(gtx.Ops, withAlpha(rankCol, 0x0c), rr.Op(gtx.Ops))
+		}
+		call.Add(gtx.Ops)
+		return dims
+	})
 }
 
 // playerDot is a player's picture: the user's own (as on Home), others'

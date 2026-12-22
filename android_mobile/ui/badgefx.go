@@ -105,32 +105,56 @@ func medal(gtx C, b stats.Badge, sz int, earned bool) D {
 
 // gradientButton is a bright call-to-action button (Analytics on Home).
 func (a *App) gradientButton(gtx C, c *widget.Clickable, g glyph, label string, c1, c2 color.NRGBA) D {
+	phone := compactWidth(gtx)
 	return c.Layout(gtx, func(gtx C) D {
 		m := op.Record(gtx.Ops)
-		dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 14}.Layout(gtx, func(gtx C) D {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx C) D {
-					sz := gtx.Dp(16)
-					g(gtx, sz, cWhite)
-					return D{Size: image.Pt(sz, sz)}
-				}),
-				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
-						l := material.Body2(a.th, label)
-						l.Color, l.TextSize, l.Font.Weight = cWhite, unit.Sp(13.5), font.SemiBold
-						return l.Layout(gtx)
-					})
-				}),
-			)
-		})
+		content := func(gtx C) D {
+			return layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 14}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						sz := gtx.Dp(16)
+						if phone {
+							sz = gtx.Dp(18)
+						}
+						g(gtx, sz, cWhite)
+						return D{Size: image.Pt(sz, sz)}
+					}),
+					layout.Rigid(func(gtx C) D {
+						return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
+							l := material.Body2(a.th, label)
+							textSize := float32(13.5)
+							if phone {
+								textSize = 14
+							}
+							l.Color, l.TextSize, l.Font.Weight = cWhite, unit.Sp(textSize), font.SemiBold
+							return l.Layout(gtx)
+						})
+					}),
+				)
+			})
+		}
+		layoutContent := content
+		if phone {
+			gtx.Constraints.Min.Y = gtx.Dp(m3TouchTarget)
+			layoutContent = func(gtx C) D { return layout.Center.Layout(gtx, content) }
+		}
+		dims := layoutContent(gtx)
 		call := m.Stop()
 		r := image.Rectangle{Max: dims.Size}
 		rad := gtx.Dp(8)
+		if phone {
+			rad = gtx.Dp(m3RadiusExtraLarge)
+		}
 		hover, press, _ := a.motion(gtx, c, false)
 		defer pressed(gtx, dims.Size, press).Pop()
 		c1, c2 := blend(c1, lighten(c1), hover), blend(c2, lighten(c2), hover)
-		glow := r.Inset(-gtx.Dp(3))
-		paint.FillShape(gtx.Ops, withAlpha(c2, 0x38), clip.UniformRRect(glow, rad+gtx.Dp(3)).Op(gtx.Ops))
+		if phone {
+			c1 = m3StateLayer(c1, hover, press)
+			c2 = m3StateLayer(c2, hover, press)
+		} else {
+			glow := r.Inset(-gtx.Dp(3))
+			paint.FillShape(gtx.Ops, withAlpha(c2, 0x38), clip.UniformRRect(glow, rad+gtx.Dp(3)).Op(gtx.Ops))
+		}
 		gradient(gtx, r, c1, c2, clip.UniformRRect(r, rad).Op(gtx.Ops))
 		call.Add(gtx.Ops)
 		return dims

@@ -761,19 +761,24 @@ func (a *App) pageList(gtx C, l *widget.List, parts []layout.Widget) D {
 // pageTitle heads a page: its name, a quiet line, and (right may be nil)
 // what it can do, on the right or below.
 func (a *App) pageTitle(gtx C, name, sub string, right layout.Widget) D {
-	return layout.Inset{Top: 16, Bottom: 14}.Layout(gtx, func(gtx C) D {
+	top, bottom := unit.Dp(16), unit.Dp(14)
+	titleSize, subSize := float32(20), float32(12.5)
+	if compactWidth(gtx) {
+		top, bottom, titleSize, subSize = 10, 10, 20, 12
+	}
+	return layout.Inset{Top: top, Bottom: bottom}.Layout(gtx, func(gtx C) D {
 		words := func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
 					l := material.Body1(a.th, name)
-					l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(20), 1
+					l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(titleSize), 1
 					return l.Layout(gtx)
 				}),
 				layout.Rigid(func(gtx C) D {
 					if sub == "" {
 						return D{}
 					}
-					return a.text(gtx, sub, cMuted, 12.5)
+					return a.text(gtx, sub, cMuted, subSize)
 				}),
 			)
 		}

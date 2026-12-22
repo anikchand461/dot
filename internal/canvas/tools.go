@@ -1534,7 +1534,7 @@ func (c *Canvas) layoutEditor(gtx layout.Context) {
 	ed.Font = GioFont(te.family, te.bold, te.italic)
 	ed.TextSize = unit.Sp(te.size * c.scale / gtx.Metric.PxPerSp)
 	ed.Color = te.color
-	ed.HintColor = richHintColor
+	ed.HintColor = richHintColorFor(te.page.Background.Color, c.CompactText)
 	ed.SelectionColor = color.NRGBA{Accent.R, Accent.G, Accent.B, 0x60}
 	ed.LineHeightScale = 1.15
 	m := op.Record(gtx.Ops)

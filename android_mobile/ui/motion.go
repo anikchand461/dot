@@ -24,8 +24,8 @@ var motionOff bool
 const (
 	hoverFor  = 140 * time.Millisecond
 	pressFor  = 80 * time.Millisecond
-	chooseFor = 180 * time.Millisecond
-	pageFor   = 200 * time.Millisecond
+	chooseFor = 220 * time.Millisecond
+	pageFor   = 280 * time.Millisecond
 	// A frame after a still spell moves things by at most this much time.
 	maxStep = 34 * time.Millisecond
 )
@@ -51,8 +51,16 @@ func (a *App) motion(gtx C, c *widget.Clickable, chosen bool) (hover, press, on 
 		return 0
 	}
 	th, tp, tn := to(c.Hovered()), to(c.Pressed()), to(chosen)
+	phone := touchUI && compactWidth(gtx)
+	if phone {
+		th = 0 // a finger has no hover state
+	}
 	if motionOff {
 		return th, tp, tn
+	}
+	hoverTime, pressTime, chooseTime := hoverFor, pressFor, chooseFor
+	if phone {
+		hoverTime, pressTime, chooseTime = 80*time.Millisecond, 60*time.Millisecond, 160*time.Millisecond
 	}
 	m, ok := a.moves[c]
 	if !ok {
@@ -66,7 +74,7 @@ func (a *App) motion(gtx C, c *widget.Clickable, chosen bool) (hover, press, on 
 		d := float32(dt) / float32(over)
 		return v + max(-d, min(d, target-v))
 	}
-	m.hover, m.press, m.on = step(m.hover, th, hoverFor), step(m.press, tp, pressFor), step(m.on, tn, chooseFor)
+	m.hover, m.press, m.on = step(m.hover, th, hoverTime), step(m.press, tp, pressTime), step(m.on, tn, chooseTime)
 	m.at = gtx.Now
 	if a.moves == nil {
 		a.moves = map[*widget.Clickable]move{}

@@ -134,6 +134,10 @@ type Canvas struct {
 	Input   *input.Provider
 	Theme   *material.Theme
 
+	// CompactText enables the phone's high-contrast, bounded rich-text hints.
+	// It is set by the Android phone app; desktop and tablet canvases leave it false.
+	CompactText bool
+
 	Tool             Tool
 	PenColor         color.NRGBA
 	PenWidth         float32 // pt

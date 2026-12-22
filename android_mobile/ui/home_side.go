@@ -398,15 +398,28 @@ type sideLook struct {
 
 // sideRow is an icon and a label; on a rail, just the icon.
 func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bool, look sideLook) D {
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(32))
+	phone := compactWidth(gtx)
+	rowHeight, iconSize := unit.Dp(32), unit.Dp(16)
+	textSize := float32(13)
+	if phone {
+		rowHeight, iconSize = unit.Dp(56), unit.Dp(24)
+		textSize = 14
+	}
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(rowHeight))
 	filled := look.c1.A > 0
 	d := c.Layout(gtx, func(gtx C) D {
 		r := image.Rectangle{Max: size}
 		rad := gtx.Dp(7)
+		if phone {
+			rad = gtx.Dp(m3RadiusExtraLarge)
+		}
 		shape := clip.UniformRRect(r, rad).Op(gtx.Ops)
 		hover, press, on := a.motion(gtx, c, look.on)
 		defer pressed(gtx, size, press*0.6).Pop()
 		iconCol, textCol := blend(blend(cMuted, cText, hover), cAccent, on), cText
+		if phone {
+			iconCol = blend(cMuted, cText, on)
+		}
 		if look.bar {
 			// An empty box in the colour's shade, filled from the left.
 			paint.FillShape(gtx.Ops, withAlpha(look.c1, 0x30), shape)
@@ -421,12 +434,16 @@ func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bo
 			gradient(gtx, r, blend(look.c1, lighten(look.c1), hover), blend(look.c2, lighten(look.c2), hover), shape)
 			iconCol, textCol = cWhite, cWhite
 		} else if hover > 0 || on > 0 {
-			paint.FillShape(gtx.Ops, blend(faded(withAlpha(cText, 0x12), hover), sideTint(0x2c, 0.2), on), shape)
+			bg := blend(faded(withAlpha(cText, 0x12), hover), sideTint(0x2c, 0.2), on)
+			if phone {
+				bg = m3StateLayer(blend(m3SecondaryContainer(), m3PrimaryContainer(), on), hover, press)
+			}
+			paint.FillShape(gtx.Ops, bg, shape)
 		}
 		if look.icon.A > 0 {
 			iconCol = look.icon
 		}
-		isz := gtx.Dp(16)
+		isz := gtx.Dp(iconSize)
 		x := gtx.Dp(10)
 		t := offset(gtx, x, (size.Y-isz)/2)
 		g(gtx, isz, iconCol)
@@ -472,7 +489,7 @@ func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bo
 		lg.Constraints.Max.X = max(0, end-x)
 		m := recordWidget(lg, func(gtx C) D {
 			l := material.Body2(a.th, label)
-			l.Color, l.TextSize, l.MaxLines = textCol, unit.Sp(13), 1
+			l.Color, l.TextSize, l.MaxLines = textCol, unit.Sp(textSize), 1
 			if filled {
 				l.Font.Weight = font.SemiBold
 			}

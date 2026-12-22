@@ -500,7 +500,9 @@ type App struct {
 	selCrop, cropDone, cropCancel                                    widget.Clickable
 	panelFont, fmtFont                                               fontDrop
 	boldBtn, italicBtn, fmtBold, fmtItalic, fmtSmaller, fmtBigger    widget.Clickable
+	fmtDone                                                          widget.Clickable // phone: finish text editing
 	fmtColors                                                        [6]widget.Clickable
+	fmtColorList                                                     widget.List // phone text-color row
 	recent                                                           [8]widget.Clickable
 	colors                                                           [16]widget.Clickable
 	penStyles                                                        [9]widget.Clickable
@@ -667,6 +669,7 @@ func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input
 		fillPicker:   newColorPicker(),
 		paperPicker:  newColorPicker(),
 	}
+	a.cv.CompactText = true // phone rich-text hints stay readable and inside the screen
 	a.thumbs.Axis, a.setupList.Axis, a.styleList.Axis = layout.Vertical, layout.Vertical, layout.Vertical
 	for _, e := range []*widget.Editor{&a.customW, &a.customH} {
 		e.SingleLine, e.Filter = true, "0123456789."
@@ -1506,7 +1509,7 @@ func (a *App) layout(gtx C) {
 		event.Op(gtx.Ops, &a.pointerAt)
 		area.Pop()
 		pass.Pop()
-		if a.showMenu {
+		if a.showMenu || (compactWidth(gtx) && a.phone.menuAlpha > 0.001) {
 			a.menu(gtx)
 		}
 		a.settingsOver(gtx)
@@ -1607,6 +1610,7 @@ func (a *App) handleKeys(gtx C) {
 		key.Filter{Required: sc, Name: "0"},
 		key.Filter{Required: sc, Optional: key.ModShift, Name: "G"}, // find: next / previous
 		key.Filter{Name: key.NameEscape},
+		key.Filter{Name: key.NameBack},
 		key.Filter{Name: key.NamePageDown},
 		key.Filter{Name: key.NamePageUp},
 		key.Filter{Name: key.NameSpace},
@@ -1658,6 +1662,10 @@ func (a *App) handleKeys(gtx C) {
 			continue
 		}
 		if e.State != key.Press {
+			continue
+		}
+		if e.Name == key.NameBack {
+			a.phoneBack(gtx)
 			continue
 		}
 		cmd := e.Modifiers.Contain(sc)
@@ -1841,6 +1849,9 @@ func (a *App) runAction(gtx C, act action) {
 		a.cv.SetTool(t)
 		a.arrowSel, a.cv.SelectBox = false, false
 		a.showStyle = t == canvas.Shape || t == canvas.Fill
+		if compactWidth(gtx) && t == canvas.Pen {
+			a.showStyle, a.quickState.penStage = true, 0
+		}
 		return
 	}
 	switch act {

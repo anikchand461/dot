@@ -90,16 +90,21 @@ func (a *App) homeChips() []layout.Widget {
 
 // sectionTitle is a small heading with a coloured mark before it.
 func (a *App) sectionTitle(gtx C, s string, c1, c2 color.NRGBA) D {
+	markW, markH, gap := unit.Dp(4), unit.Dp(16), unit.Dp(9)
+	textSize := float32(14)
+	if compactWidth(gtx) {
+		markW, markH, gap, textSize = 3, 14, 7, 12
+	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			r := image.Rectangle{Max: image.Pt(gtx.Dp(4), gtx.Dp(16))}
+			r := image.Rectangle{Max: image.Pt(gtx.Dp(markW), gtx.Dp(markH))}
 			gradient(gtx, r, c1, c2, clip.UniformRRect(r, gtx.Dp(2)).Op(gtx.Ops))
 			return D{Size: r.Max}
 		}),
 		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Left: 9}.Layout(gtx, func(gtx C) D {
+			return layout.Inset{Left: gap}.Layout(gtx, func(gtx C) D {
 				l := material.Body2(a.th, s)
-				l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(14)
+				l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(textSize)
 				return l.Layout(gtx)
 			})
 		}),

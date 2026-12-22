@@ -286,7 +286,19 @@ func (a *App) tabletTopBar(gtx C, edge unit.Dp) (dock, actions image.Rectangle, 
 
 func (a *App) canvasArea(gtx C) D {
 	size := gtx.Constraints.Max
-	a.cv.Layout(scaled(gtx, 100/float32(uiScale))) // the page keeps its own size
+	layoutCanvas := func() {
+		a.cv.Layout(scaled(gtx, 100/float32(uiScale))) // the page keeps its own size
+	}
+	if compactWidth(gtx) && a.focus && a.doc != nil {
+		// The canvas paints its own desk colour. Use the paper colour for this
+		// phone focus frame only, then restore the normal desk immediately.
+		oldDesk := canvas.DeskColor
+		canvas.DeskColor = a.doc.Pages[a.cv.Current()].Background.Color
+		layoutCanvas()
+		canvas.DeskColor = oldDesk
+	} else {
+		layoutCanvas()
+	}
 	if touchUI && !a.showStyle {
 		a.styleFull = false // closed: next time the quick bar again
 	}
@@ -860,6 +872,11 @@ func (a *App) selectionBar(gtx C) {
 		})
 		return
 	}
+	if compactWidth(gtx) {
+		st, _ := a.cv.SelectionStyle()
+		a.floatBar(gtx, r, func(gtx C) D { return a.phoneSelectionBar(gtx, st) })
+		return
+	}
 	a.floatBar(gtx, r, func(gtx C) D {
 		ch := []layout.FlexChild{
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.selDelete, gDelete, false, "Delete  Del") }),
@@ -903,6 +920,10 @@ func (a *App) floatBar(gtx C, r image.Rectangle, w layout.Widget) {
 	m := op.Record(gtx.Ops)
 	cgtx := gtx
 	cgtx.Constraints.Min = image.Point{}
+	if compactWidth(gtx) {
+		// Leave room for the floating margins and the pill's own padding.
+		cgtx.Constraints.Max.X = max(0, cgtx.Constraints.Max.X-gtx.Dp(28))
+	}
 	dims := pill(cgtx, w)
 	call := m.Stop()
 	x := (r.Min.X+r.Max.X)/2 - dims.Size.X/2
@@ -1358,6 +1379,10 @@ func (a *App) overlayBackdrop(gtx C, dim bool) {
 }
 
 func (a *App) menu(gtx C) {
+	if compactWidth(gtx) {
+		a.phoneMenu(gtx)
+		return
+	}
 	a.overlayBackdrop(gtx, false)
 	full := gtx.Constraints.Max
 	gtx.Constraints.Min = image.Point{}
@@ -1468,17 +1493,23 @@ func (a *App) menuCard(gtx C) D {
 }
 
 func (a *App) menuRow(gtx C, c *widget.Clickable, g glyph, label, key string) D {
+	padY, iconSize := unit.Dp(8), unit.Dp(18)
+	textSize := float32(14)
+	if compactWidth(gtx) {
+		padY, iconSize = unit.Dp(12), unit.Dp(20)
+		textSize = 14
+	}
 	return c.Layout(gtx, func(gtx C) D {
 		m := op.Record(gtx.Ops)
-		dims := layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+		dims := layout.Inset{Top: padY, Bottom: padY, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					sz := gtx.Dp(18)
+					sz := gtx.Dp(iconSize)
 					g(gtx, sz, cMuted)
 					return D{Size: image.Pt(sz, sz)}
 				}),
 				layout.Flexed(1, func(gtx C) D {
-					return layout.Inset{Left: 12}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, 14) })
+					return layout.Inset{Left: 12}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, textSize) })
 				}),
 				layout.Rigid(func(gtx C) D { return a.text(gtx, key, cMuted, 12) }),
 			)
@@ -1551,21 +1582,47 @@ func (a *App) fontRow(dd *fontDrop, bold, italic, underline *widget.Clickable) l
 
 // fontChip is a chip whose label is drawn in the font it stands for.
 func (a *App) fontChip(gtx C, c *widget.Clickable, label string, f font.Font, active bool) D {
+	phone := compactWidth(gtx)
 	return layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
 		return c.Layout(gtx, func(gtx C) D {
 			l := material.Body2(a.th, label)
-			l.Font, l.TextSize, l.Color = f, unit.Sp(15), cText
+			textSize := float32(15)
+			if phone {
+				textSize = 16
+			}
+			l.Font, l.TextSize, l.Color = f, unit.Sp(textSize), cText
 			bg := cSurface2
 			if active {
 				bg, l.Color = cAccent, cWhite
 			} else if c.Hovered() {
 				bg = cBorder
 			}
+			if phone {
+				bg = m3SurfaceContainerHigh()
+				if active {
+					bg, l.Color = m3PrimaryContainer(), cText
+				} else if c.Hovered() {
+					bg = m3StateLayer(bg, 1, 0)
+				}
+			}
 			m := op.Record(gtx.Ops)
 			gtx.Constraints.Min = image.Point{}
-			dims := layout.Inset{Top: 4, Bottom: 4, Left: 11, Right: 11}.Layout(gtx, l.Layout)
+			content := func(gtx C) D {
+				return layout.Inset{Top: 4, Bottom: 4, Left: 11, Right: 11}.Layout(gtx, l.Layout)
+			}
+			layoutContent := content
+			if phone {
+				gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(m3TouchTarget), gtx.Dp(m3TouchTarget)
+				gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = gtx.Dp(m3TouchTarget), gtx.Dp(m3TouchTarget)
+				layoutContent = func(gtx C) D { return layout.Center.Layout(gtx, content) }
+			}
+			dims := layoutContent(gtx)
 			call := m.Stop()
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
+			rad := gtx.Dp(8)
+			if phone {
+				rad = gtx.Dp(m3RadiusLarge)
+			}
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, rad).Op(gtx.Ops))
 			call.Add(gtx.Ops)
 			return dims
 		})
@@ -1575,6 +1632,9 @@ func (a *App) fontChip(gtx C, c *widget.Clickable, label string, f font.Font, ac
 // formatBar floats above the text being typed: font, bold, italic, underline,
 // size and colour — everything one click away while writing.
 func (a *App) formatBar(gtx C) D {
+	if compactWidth(gtx) {
+		return a.phoneFormatBar(gtx)
+	}
 	_, _, _, size, col := a.cv.TextStyle()
 	ch := []layout.FlexChild{
 		layout.Rigid(func(gtx C) D {
@@ -1593,6 +1653,57 @@ func (a *App) formatBar(gtx C) D {
 		}))
 	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
+}
+
+// phoneFormatBar is a bounded two-row text toolbar. The desktop's single
+// row is too wide for a phone; colors scroll horizontally instead of being
+// clipped off the right edge.
+func (a *App) phoneFormatBar(gtx C) D {
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	fam, bold, italic, size, col := a.cv.TextStyle()
+	first := func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx C) D { return a.fontDropdown(gtx, &a.fmtFont, fam) }),
+			layout.Rigid(func(gtx C) D {
+				return a.fontChip(gtx, &a.fmtBold, "B", canvas.GioFont(fam, true, false), bold)
+			}),
+			layout.Rigid(func(gtx C) D {
+				return a.fontChip(gtx, &a.fmtItalic, "I", canvas.GioFont(fam, false, true), italic)
+			}),
+			layout.Rigid(func(gtx C) D {
+				return a.fontChip(gtx, &a.fmtUnderline, "U", canvas.GioFont(fam, false, false), a.cv.UnderlineActive())
+			}),
+			layout.Rigid(func(gtx C) D {
+				return a.iconBtn(gtx, &a.fmtDone, gDone, true, "Done")
+			}),
+		)
+	}
+	second := func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.fmtSmaller, gZoomOut, false, "Smaller") }),
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx C) D {
+					return a.text(gtx, strconv.Itoa(int(size)), cText, 13)
+				})
+			}),
+			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.fmtBigger, gZoomIn, false, "Bigger") }),
+			layout.Rigid(vsep),
+			layout.Flexed(1, func(gtx C) D {
+				colors := make([]layout.Widget, 0, len(a.fmtColors))
+				for i, c := range a.selPalette()[:len(a.fmtColors)] {
+					i, c := i, c
+					colors = append(colors, func(gtx C) D {
+						return a.swatch(gtx, &a.fmtColors[i], c, c == col)
+					})
+				}
+				return phoneHorizontalList(gtx, &a.fmtColorList, colors)
+			}),
+		)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(first),
+		layout.Rigid(func(gtx C) D { return layout.Inset{Top: 4}.Layout(gtx, second) }),
+	)
 }
 
 // shapeTile is a gallery button that previews the shape it makes.
@@ -1731,31 +1842,48 @@ func (a *App) menuPill(gtx C) D {
 // font, each written in its own typeface. The menu is drawn on top of
 // everything (op.Defer) so it can overflow its bar.
 func (a *App) fontDropdown(gtx C, dd *fontDrop, cur string) D {
+	phone := compactWidth(gtx)
 	d := layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
 		return dd.btn.Layout(gtx, func(gtx C) D {
 			m := op.Record(gtx.Ops)
-			dims := layout.Inset{Top: 4, Bottom: 4, Left: 12, Right: 8}.Layout(gtx, func(gtx C) D {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						gtx.Constraints.Min.X = gtx.Dp(104)
-						gtx.Constraints.Max.X = gtx.Dp(130)
-						l := material.Body2(a.th, cur)
-						l.Font, l.TextSize, l.Color, l.MaxLines = canvas.GioFont(cur, false, false), unit.Sp(15), cText, 1
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx C) D {
-						sz := gtx.Dp(18)
-						gChevron(gtx, sz, cMuted)
-						return D{Size: image.Pt(sz, sz)}
-					}),
-				)
-			})
+			content := func(gtx C) D {
+				return layout.Inset{Top: 4, Bottom: 4, Left: 12, Right: 8}.Layout(gtx, func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx C) D {
+							gtx.Constraints.Min.X = gtx.Dp(104)
+							gtx.Constraints.Max.X = gtx.Dp(130)
+							l := material.Body2(a.th, cur)
+							l.Font, l.TextSize, l.Color, l.MaxLines = canvas.GioFont(cur, false, false), unit.Sp(15), cText, 1
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx C) D {
+							sz := gtx.Dp(18)
+							gChevron(gtx, sz, cMuted)
+							return D{Size: image.Pt(sz, sz)}
+						}),
+					)
+				})
+			}
+			layoutContent := content
+			if phone {
+				gtx.Constraints.Min.Y = gtx.Dp(m3TouchTarget)
+				layoutContent = func(gtx C) D { return layout.Center.Layout(gtx, content) }
+			}
+			dims := layoutContent(gtx)
 			call := m.Stop()
 			bg := cSurface2
 			if dd.open || dd.btn.Hovered() {
 				bg = cBorder
 			}
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(8)).Op(gtx.Ops))
+			rad := gtx.Dp(8)
+			if phone {
+				bg = m3SurfaceContainerHigh()
+				if dd.open {
+					bg = m3PrimaryContainer()
+				}
+				rad = gtx.Dp(m3RadiusExtraLarge)
+			}
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, rad).Op(gtx.Ops))
 			call.Add(gtx.Ops)
 			return dims
 		})
