@@ -582,7 +582,7 @@ var windowSeq atomic.Int64
 // has its own document, undo history and tools.
 func Run(w *app.Window, path string, opts Options) error {
 	th := material.NewTheme()
-	th.Shaper = canvas.Shaper() // includes the text-tool fonts (Sans, Serif, Mono)
+	th.Shaper = canvas.NewShaper() // includes the text-tool fonts (Sans, Serif, Mono)
 	th.Palette = material.Palette{Fg: cText, Bg: cSurface, ContrastBg: cAccent, ContrastFg: cWhite}
 	a := newApp(w, th, explorer.NewExplorer(w), input.NewProvider(), opts)
 	defer a.cancelSignIn() // a late OAuth callback must not touch a closed window

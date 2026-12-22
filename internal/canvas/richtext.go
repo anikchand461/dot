@@ -486,15 +486,14 @@ func drawRichLayout(ops *op.Ops, lay RichLayout, size float32, fontAttr string, 
 		paint.ColorOp{Color: col}.Add(ops)
 		c := m.Stop()
 		at := op.Affine(f32.AffineId().Offset(f32.Pt(r.X, r.Y))).Push(ops)
-		widget.Label{LineHeightScale: 1.15}.Layout(gtx, sh, GioFont(rfam, rb, ri), unit.Sp(rsize), r.Text, c)
+		d := widget.Label{LineHeightScale: 1.15}.Layout(gtx, sh, GioFont(rfam, rb, ri), unit.Sp(rsize), r.Text, c)
 		at.Pop()
+		w := float32(d.Size.X)
 		if r.Done || r.Strike { // struck through
-			w := MeasureLine(fa, rsize, r.Text)
 			ly := r.Y + rlineh*0.52
 			paint.FillShape(ops, col, clip.Rect{Min: image.Pt(int(r.X), int(ly)), Max: image.Pt(int(r.X+w), int(ly+max(1, rsize*0.07)))}.Op())
 		}
 		if r.Underline || r.Link != "" { // explicit underline and links
-			w := MeasureLine(fa, rsize, r.Text)
 			ly := r.Y + rlineh*0.88
 			paint.FillShape(ops, col, clip.Rect{Min: image.Pt(int(r.X), int(ly)), Max: image.Pt(int(r.X+w), int(ly+max(1, rsize*0.06)))}.Op())
 		}

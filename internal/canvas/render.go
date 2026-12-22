@@ -43,7 +43,7 @@ func DrawPageLOD(ops *op.Ops, p *document.Page, skip map[document.Item]bool, sh 
 			drawItem(ops, it, sh, minSeg)
 		}
 	}
-	DrawBackgroundUnder(ops, p, func(ops *op.Ops) { draw(under) })
+	drawBackgroundUnder(ops, p, sh, func(ops *op.Ops) { draw(under) })
 	defer pushBox(ops, 0, 0, p.Width, p.Height).Pop()
 	draw(over)
 }
@@ -58,6 +58,10 @@ func DrawBackground(ops *op.Ops, p *document.Page) { DrawBackgroundUnder(ops, p,
 // (see inkOnClear) so the words show through the highlight; on top of
 // paper, ruling and pictures.
 func DrawBackgroundUnder(ops *op.Ops, p *document.Page, under func(*op.Ops)) {
+	drawBackgroundUnder(ops, p, Shaper(), under)
+}
+
+func drawBackgroundUnder(ops *op.Ops, p *document.Page, sh *text.Shaper, under func(*op.Ops)) {
 	paper := p.Background.Color
 	if p.Background.Type == "pdf" {
 		paper = document.White // the PDF is drawn on clear: it shows as it was printed
@@ -74,7 +78,7 @@ func DrawBackgroundUnder(ops *op.Ops, p *document.Page, under func(*op.Ops)) {
 			under(ops)
 			under = nil
 		}
-		drawPDFBackground(ops, p)
+		drawPDFBackground(ops, p, sh)
 	case "pixmap":
 		drawImageBackground(ops, p)
 	}

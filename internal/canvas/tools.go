@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/f32"
@@ -1648,13 +1649,30 @@ func centredAt(mid f32.Point, fontAttr string, size float32, txt string) f32.Poi
 	return mid.Sub(f32.Pt(w/2, h/2))
 }
 
+var (
+	measureMu     sync.Mutex
+	measureShaper *text.Shaper
+)
+
+func withMeasureShaper(fn func(*text.Shaper)) {
+	measureMu.Lock()
+	defer measureMu.Unlock()
+	if measureShaper == nil {
+		measureShaper = NewShaper()
+	}
+	fn(measureShaper)
+}
+
 // measureText returns a text element's size in pt.
 func measureText(fontAttr string, size float32, txt string) (float32, float32) {
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Constraints: layout.Constraints{Max: image.Pt(1<<20, 1<<20)}}
 	fam, b, i := ParseFont(fontAttr)
-	d := widget.Label{LineHeightScale: 1.15}.Layout(gtx, Shaper(), GioFont(fam, b, i), unit.Sp(size), txt, op.CallOp{})
+	var d layout.Dimensions
+	withMeasureShaper(func(sh *text.Shaper) {
+		d = widget.Label{LineHeightScale: 1.15}.Layout(gtx, sh, GioFont(fam, b, i), unit.Sp(size), txt, op.CallOp{})
+	})
 	return float32(d.Size.X), float32(d.Size.Y)
 }
 
@@ -1786,7 +1804,10 @@ func measureWrapped(fontAttr string, size float32, txt string, w float32) (float
 	gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Constraints: layout.Constraints{Max: image.Pt(int(w), 1<<20)}}
 	fam, b, i := ParseFont(fontAttr)
-	d := widget.Label{LineHeightScale: 1.15, Alignment: text.Middle}.Layout(gtx, Shaper(), GioFont(fam, b, i), unit.Sp(size), txt, op.CallOp{})
+	var d layout.Dimensions
+	withMeasureShaper(func(sh *text.Shaper) {
+		d = widget.Label{LineHeightScale: 1.15, Alignment: text.Middle}.Layout(gtx, sh, GioFont(fam, b, i), unit.Sp(size), txt, op.CallOp{})
+	})
 	return float32(d.Size.X), float32(d.Size.Y)
 }
 
@@ -1796,7 +1817,10 @@ func Baseline(fontAttr string, size float32) float32 {
 	gtx := layout.Context{Ops: &ops, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Constraints: layout.Constraints{Max: image.Pt(1<<20, 1<<20)}}
 	fam, b, i := ParseFont(fontAttr)
-	d := widget.Label{LineHeightScale: 1.15}.Layout(gtx, Shaper(), GioFont(fam, b, i), unit.Sp(size), "x", op.CallOp{})
+	var d layout.Dimensions
+	withMeasureShaper(func(sh *text.Shaper) {
+		d = widget.Label{LineHeightScale: 1.15}.Layout(gtx, sh, GioFont(fam, b, i), unit.Sp(size), "x", op.CallOp{})
+	})
 	return float32(d.Size.Y - d.Baseline)
 }
 

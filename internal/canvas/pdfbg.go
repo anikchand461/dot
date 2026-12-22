@@ -14,6 +14,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/op"
 	"gioui.org/op/paint"
+	"gioui.org/text"
 	xdraw "golang.org/x/image/draw"
 
 	"dot/internal/document"
@@ -216,7 +217,7 @@ func (c *Canvas) syncPDFPages(visible []*document.Page, scale float32) {
 }
 
 // drawPDFBackground paints the page's PDF (white until it's rendered).
-func drawPDFBackground(ops *op.Ops, p *document.Page) {
+func drawPDFBackground(ops *op.Ops, p *document.Page, sh *text.Shaper) {
 	b := p.Background
 	pdfs.Lock()
 	e := pdfs.m[pdfKey{b.PDFPath, b.PDFPage}]
@@ -233,7 +234,7 @@ func drawPDFBackground(ops *op.Ops, p *document.Page) {
 		msg.SetAttr("y", "24")
 		msg.SetAttr("color", document.ColorString(color.NRGBA{0xc0, 0x30, 0x30, 0xff}))
 		msg.SetText("PDF not found: " + filepath.Base(b.PDFPath))
-		DrawText(ops, msg)
+		drawText(ops, msg, sh)
 		return
 	}
 	sz := img.Size()
