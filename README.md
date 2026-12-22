@@ -190,7 +190,7 @@ The computers connect **directly** and encrypted (WebRTC). dot!'s server only in
 
 | Format      | What it is                                                                                                                                            |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`.dott`** | dot!'s own notebook: one self-contained file (zip) with the notes, background images, the annotated PDF and a preview. The default for new notebooks. |
+| **`.dott`** | dot!'s own notebook: one self-contained file (zip) with the notes, background images, the annotated PDF and a preview. The default for new notebooks. See the [format specification](dott-format.md). |
 | **`.xopp`** | The Xournal++ format, read and written compatibly. Choose it on Home if you go back and forth with Xournal++.                                         |
 | `.pdf`      | Open to annotate; ⌘E exports an annotated PDF.                                                                                                        |
 
