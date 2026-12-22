@@ -79,7 +79,7 @@ func (a *App) searchIntro(gtx C) {
 									return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 										layout.Rigid(func(gtx C) D { return a.text(gtx, "NEW", onCard(huePink), 12) }),
 										layout.Rigid(func(gtx C) D {
-											l := material.H5(a.th, "Search everything")
+											l := material.H5(a.th, trText("Search everything"))
 											l.Font.Weight, l.Color = font.Bold, cText
 											return l.Layout(gtx)
 										}),
@@ -90,7 +90,7 @@ func (a *App) searchIntro(gtx C) {
 					}),
 					layout.Rigid(func(gtx C) D {
 						return layout.Inset{Top: 14, Bottom: 8}.Layout(gtx, func(gtx C) D {
-							return a.text(gtx, "Press "+keyLabel(actPalette)+" anywhere, on Home or in a notebook, to find a notebook, a page like Analytics or Leaderboard, any setting, or anything a shortcut does.", cText, 14)
+							return a.rawText(gtx, "Press "+keyLabel(actPalette)+" anywhere, on Home or in a notebook, to find a notebook, a page like Analytics or Leaderboard, any setting, or anything a shortcut does.", cText, 14)
 						})
 					}),
 					layout.Rigid(func(gtx C) D {

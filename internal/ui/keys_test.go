@@ -242,6 +242,14 @@ func TestHomeTourFirstLaunchOnly(t *testing.T) {
 	if k.tourUI.step != 1 || !k.tourUI.steps[1].folder {
 		t.Fatalf("Return: step %d", k.tourUI.step)
 	}
+	k.press(0, key.NameRightArrow)
+	if k.tourUI.step != 2 {
+		t.Fatalf("Right Arrow: step %d, want 2", k.tourUI.step)
+	}
+	k.press(0, key.NameLeftArrow)
+	if k.tourUI.step != 1 {
+		t.Fatalf("Left Arrow: step %d, want 1", k.tourUI.step)
+	}
 	// The folder step's Skip (its Next) keeps the folder and goes on.
 	dir := k.cfg.Dir()
 	k.tourNext()

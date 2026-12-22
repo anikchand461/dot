@@ -16,6 +16,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"dot/internal/i18n"
 	"dot/internal/settings"
 	"dot/internal/update"
 )
@@ -29,16 +30,22 @@ import (
 type tourState struct {
 	on               bool
 	home             bool       // Home's tour (else the notebook's)
+	onboarding       bool       // the versioned animated intro
 	steps            []tourStep // the tour being shown
 	step, tool       int        // tool: the one lit up on the "Your tools" step
 	skip, back, next widget.Clickable
 	choose           widget.Clickable // the folder step's Choose folder…
+	languageBtns     [3]widget.Clickable
+	accountSignIn    widget.Clickable
 	// Where the controls were last drawn.
 	dock, style, favs, menu, actions, zoom image.Rectangle
 	// Animation: what is on screen now, easing towards the step's targets.
 	start, stepAt, last       time.Time
 	holeMin, holeMax, cardPos f32.Point
-	ring                      float32 // spotlight ring opacity
+	ring                      float32   // spotlight ring opacity
+	outro                     bool      // final intro transition is opening
+	outroAt                   time.Time // when the Home transition started
+	signInFromIntro           bool      // continue the intro after Google login
 }
 
 type tourStep struct {
@@ -46,25 +53,30 @@ type tourStep struct {
 	target      func(a *App) image.Rectangle // nil: a centred card
 	tools       bool                         // walk the spotlight across each tool
 	folder      bool                         // ask where notebooks are kept
+	language    bool                         // show the language selector first
+	account     bool                         // optional Google sign-in step
+	welcome     bool                         // full-screen animated opening
+	platform    bool                         // full-screen macOS/Windows welcome
+	art         string                       // full-screen writing illustration: write, shapes, organize, collaborate, account, finish
 }
 
 var tourSteps = []tourStep{
-	{"Welcome to dot!", "A quick look around — it takes a minute. The page stays live: go ahead and scribble while we look.", nil, false, false},
-	{"Your tools", "Each has a key. Tap the active tool again for its options.",
-		func(a *App) image.Rectangle { return a.tourUI.dock }, true, false},
-	{"Colour & thickness", "Colours, pen width, pen type (fountain, marker, signature, rainbow, glitter…) and pressure feel. The dropper picks a colour off the page (I). [ and ] make the line thinner or thicker.",
-		func(a *App) image.Rectangle { return a.tourUI.style }, false, false},
-	{"Favourite pens", "Holding a pen you like? Press ☆ to keep it here, one click away. Keys 1–8 switch between favourites.",
-		func(a *App) image.Rectangle { return a.tourUI.favs }, false, false},
-	{"Diagrams", "Draw boxes with Shapes, then select one: drag a + on its side to connect it to another box (arrows stay stuck as boxes move), or click + for a connected copy. Double-click an arrow to label it.", nil, false, false},
-	{"Select anything", "Select to get its bar: link it (⌘K, clickable in PDFs), lock it, bring to front or send back, change opacity, save it as a sticker or export it as PNG/SVG. Drag the round knob at the bottom-right corner to rotate.", nil, false, false},
-	{"Undo, pages & more", "Undo and redo, pages, page setup (paper, size, ∞ unlimited canvas), the zoom writing window (Z), your stickers, split view for a second notebook beside this one, and every shortcut. This corner hides until you move the pointer near it.",
-		func(a *App) image.Rectangle { return a.tourUI.actions }, false, false},
-	{"Menu", "Your notebooks, new, open, annotate a PDF, insert pictures or PDF pages, and export (PDF with page numbers and quality options, or PNG). Notebooks save themselves every few seconds.",
-		func(a *App) image.Rectangle { return a.tourUI.menu }, false, false},
-	{"Zoom & pressure", "Pinch or ⌘-scroll to zoom, two fingers to move around. With a pen tablet, pressure is picked up automatically.",
-		func(a *App) image.Rectangle { return a.tourUI.zoom }, false, false},
-	{"You're set", "Draw and hold still to snap a shape. Home has templates — planners, Cornell notes, a whiteboard. Press F for focus mode and ? for all shortcuts. Happy writing!", nil, false, false},
+	{title: "Welcome to dot!", body: "A quick look around — it takes a minute. The page stays live: go ahead and scribble while we look."},
+	{title: "Your tools", body: "Each has a key. Tap the active tool again for its options.",
+		target: func(a *App) image.Rectangle { return a.tourUI.dock }, tools: true},
+	{title: "Colour & thickness", body: "Colours, pen width, pen type (fountain, marker, signature, rainbow, glitter…) and pressure feel. The dropper picks a colour off the page (I). [ and ] make the line thinner or thicker.",
+		target: func(a *App) image.Rectangle { return a.tourUI.style }},
+	{title: "Favourite pens", body: "Holding a pen you like? Press ☆ to keep it here, one click away. Keys 1–8 switch between favourites.",
+		target: func(a *App) image.Rectangle { return a.tourUI.favs }},
+	{title: "Diagrams", body: "Draw boxes with Shapes, then select one: drag a + on its side to connect it to another box (arrows stay stuck as boxes move), or click + for a connected copy. Double-click an arrow to label it."},
+	{title: "Select anything", body: "Select to get its bar: link it (⌘K, clickable in PDFs), lock it, bring to front or send back, change opacity, save it as a sticker or export it as PNG/SVG. Drag the round knob at the bottom-right corner to rotate."},
+	{title: "Undo, pages & more", body: "Undo and redo, pages, page setup (paper, size, ∞ unlimited canvas), the zoom writing window (Z), your stickers, split view for a second notebook beside this one, and every shortcut. This corner hides until you move the pointer near it.",
+		target: func(a *App) image.Rectangle { return a.tourUI.actions }},
+	{title: "Menu", body: "Your notebooks, new, open, annotate a PDF, insert pictures or PDF pages, and export (PDF with page numbers and quality options, or PNG). Notebooks save themselves every few seconds.",
+		target: func(a *App) image.Rectangle { return a.tourUI.menu }},
+	{title: "Zoom & pressure", body: "Pinch or ⌘-scroll to zoom, two fingers to move around. With a pen tablet, pressure is picked up automatically.",
+		target: func(a *App) image.Rectangle { return a.tourUI.zoom }},
+	{title: "You're set", body: "Draw and hold still to snap a shape. Home has templates — planners, Cornell notes, a whiteboard. Press F for focus mode and ? for all shortcuts. Happy writing!"},
 }
 
 var tourTools = [...][2]string{{"Lasso select", "V"}, {"Select objects (drag a box)", "A"}, {"Pen", "P"}, {"Highlighter", "H"}, {"Eraser", "E"},
@@ -93,15 +105,29 @@ func (a *App) replayTour() {
 	a.tourUI = tourState{on: true, steps: tourSteps}
 }
 
-// endTour closes the tour and remembers never to show it again.
+// endTour closes the tour. Onboarding exits play the shutter transition;
+// finishTour performs the actual handoff after that animation.
 func (a *App) endTour() {
-	if a.tourUI.home {
+	if a.tourUI.onboarding && !a.tourUI.outro {
+		a.tourUI.outro = true
+		a.tourUI.outroAt = time.Time{}
+		return
+	}
+	a.finishTour()
+}
+
+// finishTour completes the tour and remembers never to show it again.
+func (a *App) finishTour() {
+	if a.tourUI.onboarding {
+		a.finishOnboarding()
+	} else if a.tourUI.home {
 		a.cfg.HomeTourDone = true
 		a.cfg.NotesSeen = update.Version // a first install: no What's new for the version it started with
 	} else {
 		a.cfg.TourDone = true
 	}
 	a.tourUI.on = false
+	a.tourUI.outro = false
 	settings.Save(a.collectSettings())
 }
 
@@ -118,15 +144,46 @@ func (a *App) tourNext() {
 	a.tourGo(a.tourUI.step + 1)
 }
 
+// tourPrevious moves back one page without going before the first page.
+func (a *App) tourPrevious() {
+	if a.tourUI.step > 0 {
+		a.tourGo(a.tourUI.step - 1)
+	}
+}
+
 func (a *App) tourClicks(gtx C) {
 	t := &a.tourUI
+	// Next is always navigation, even on the Google page. Handle it before
+	// the separate sign-in button so overlapping click state cannot quit or
+	// accidentally start the OAuth flow.
+	if t.onboarding && t.next.Clicked(gtx) {
+		a.tourNext()
+		return
+	}
+	if t.onboarding && t.step >= 0 && t.step < len(t.steps) {
+		step := t.steps[t.step]
+		if step.language {
+			for i, lang := range i18n.Supported() {
+				if t.languageBtns[i].Clicked(gtx) {
+					a.setLanguage(lang)
+				}
+			}
+		}
+		if step.account && t.accountSignIn.Clicked(gtx) {
+			// Keep the intro open while Google signs in. Home must not open
+			// before the login flow has started.
+			t.signInFromIntro = true
+			a.startSignIn()
+			return
+		}
+	}
 	if t.skip.Clicked(gtx) {
 		a.endTour()
 	}
-	if t.back.Clicked(gtx) && t.step > 0 {
-		a.tourGo(t.step - 1)
+	if t.back.Clicked(gtx) {
+		a.tourPrevious()
 	}
-	if t.next.Clicked(gtx) {
+	if !t.onboarding && t.next.Clicked(gtx) {
 		a.tourNext()
 	}
 	if t.choose.Clicked(gtx) {
@@ -162,8 +219,16 @@ func fade(c color.NRGBA, f float32) color.NRGBA {
 // tour dims the window around the current step's control and shows its
 // card beside it, with an arrow between them. Only the card takes clicks.
 func (a *App) tour(gtx C) {
-	a.tourClicks(gtx)
 	t := &a.tourUI
+	if t.outro {
+		a.welcomeOutro(gtx)
+		return
+	}
+	a.tourClicks(gtx)
+	if t.outro {
+		a.welcomeOutro(gtx)
+		return
+	}
 	if !t.on {
 		return
 	}
@@ -182,12 +247,19 @@ func (a *App) tour(gtx C) {
 	}
 	t.last = now
 	full := gtx.Constraints.Max
+	if t.step < 0 || t.step >= len(t.steps) {
+		return
+	}
 	// A tablet keeps its notebooks inside the app, and Android can't pick a
 	// folder: the folder step is passed over.
 	for touchUI && t.steps[t.step].folder && t.step+1 < len(t.steps) {
 		t.step++
 	}
 	st := t.steps[t.step]
+	if st.welcome || st.platform || st.art != "" {
+		a.welcomePage(gtx, st, now.Sub(t.stepAt))
+		return
+	}
 	since := now.Sub(t.stepAt)
 	secs := float32(now.Sub(t.start).Seconds())
 
@@ -340,7 +412,7 @@ func (a *App) tourCard(gtx C, st tourStep, since time.Duration) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(a.tourDots),
 			layout.Rigid(func(gtx C) D {
-				l := material.Body1(a.th, st.title)
+				l := material.Body1(a.th, trText(st.title))
 				l.Color, l.Font.Weight, l.TextSize = cText, font.Bold, unit.Sp(16)
 				d := layout.Inset{Top: 10, Bottom: 6}.Layout(gtx, l.Layout)
 				if st.target == nil { // the welcome and closing cards get a scribble
@@ -349,7 +421,30 @@ func (a *App) tourCard(gtx C, st tourStep, since time.Duration) D {
 				}
 				return d
 			}),
-			layout.Rigid(func(gtx C) D { return a.text(gtx, tourText(st.body), cMuted, 13) }),
+			layout.Rigid(func(gtx C) D { return a.textValue(gtx, tourText(trText(st.body)), cMuted, 13) }),
+			layout.Rigid(func(gtx C) D {
+				if !st.language {
+					return D{}
+				}
+				return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
+					var choices []layout.Widget
+					for i, lang := range i18n.Supported() {
+						i, lang := i, lang
+						choices = append(choices, func(gtx C) D {
+							return a.rawChip(gtx, &t.languageBtns[i], i18n.Name(lang), i18n.Current() == lang)
+						})
+					}
+					return flowGap(gtx, 6, choices...)
+				})
+			}),
+			layout.Rigid(func(gtx C) D {
+				if !st.account {
+					return D{}
+				}
+				return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
+					return a.gradientButton(gtx, &t.accountSignIn, gAccount, "Sign in with Google", hueViolet, huePink)
+				})
+			}),
 			layout.Rigid(func(gtx C) D {
 				if !st.folder {
 					return D{}
@@ -362,7 +457,7 @@ func (a *App) tourCard(gtx C, st tourStep, since time.Duration) D {
 							return D{Size: image.Pt(sz, sz)}
 						}),
 						layout.Rigid(func(gtx C) D {
-							return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, shortPath(a.cfg.Dir()), cText, 13) })
+							return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, shortPath(a.cfg.Dir()), cText, 13) })
 						}),
 					)
 				})
@@ -375,12 +470,12 @@ func (a *App) tourCard(gtx C, st tourStep, since time.Duration) D {
 				return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D {
 					return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 						layout.Rigid(func(gtx C) D {
-							l := material.Body1(a.th, tl[0])
+							l := material.Body1(a.th, trText(tl[0]))
 							l.Color, l.Font.Weight, l.TextSize = cText, font.SemiBold, unit.Sp(15)
 							return l.Layout(gtx)
 						}),
 						layout.Rigid(func(gtx C) D {
-							return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, "press "+tl[1], cAccent, 13) })
+							return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, "press "+tl[1], cAccent, 13) })
 						}),
 					)
 				})
@@ -412,6 +507,12 @@ func (a *App) tourCard(gtx C, st tourStep, since time.Duration) D {
 						layout.Rigid(func(gtx C) D {
 							label := "Next"
 							switch {
+							case t.onboarding && st.language:
+								label = "Next"
+							case t.onboarding && st.account:
+								label = "Skip for now"
+							case t.onboarding && last:
+								label = "Get started"
 							case st.folder:
 								label = "Skip"
 							case t.step == 0:
@@ -467,6 +568,10 @@ func (a *App) tourDots(gtx C) D {
 		w, col := h, cBorder
 		if i == a.tourUI.step {
 			w, col = gtx.Dp(18), cAccent
+			if !motionOff && !a.tourUI.stepAt.IsZero() {
+				secs := float32(gtx.Now.Sub(a.tourUI.stepAt).Seconds())
+				w = int(float32(w) * (1 + 0.12*float32(math.Sin(float64(secs)*5))))
+			}
 		}
 		r := image.Rect(x, 0, x+w, h)
 		paint.FillShape(gtx.Ops, col, clip.UniformRRect(r, h/2).Op(gtx.Ops))

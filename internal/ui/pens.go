@@ -73,7 +73,7 @@ func (a *App) penCard(gtx C, st ink.Style, w int) D {
 
 		// Name, top-right of the tip.
 		t = op.Offset(image.Pt(tip+gtx.Dp(8), gtx.Dp(14))).Push(gtx.Ops)
-		l := material.Body2(a.th, styleTitle[st])
+		l := material.Body2(a.th, trText(styleTitle[st]))
 		l.Color, l.MaxLines = cText, 1
 		if active {
 			l.Color = cWhite
@@ -84,7 +84,7 @@ func (a *App) penCard(gtx C, st ink.Style, w int) D {
 		l.Layout(lg)
 		t.Pop()
 		t = op.Offset(image.Pt(tip+gtx.Dp(8), gtx.Dp(32))).Push(gtx.Ops)
-		d := material.Caption(a.th, styleHint[st])
+		d := material.Caption(a.th, trText(styleHint[st]))
 		d.Color, d.MaxLines = cMuted, 1
 		d.Layout(lg)
 		t.Pop()

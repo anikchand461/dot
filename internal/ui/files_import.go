@@ -215,7 +215,7 @@ func (a *App) handleExternalFiles(paths []string) {
 				a.notify("Can only add PDFs, dot! and Xournal notebooks")
 				return
 			}
-			a.notify(strings.Join(parts, " · "))
+			a.notifyRaw(strings.Join(parts, " · "))
 		}
 	})
 }
@@ -232,7 +232,7 @@ func (a *App) notifyImportResult(res fileImportResult, dir string) {
 	} else {
 		msg = "Nothing to add"
 	}
-	a.notify(msg)
+	a.notifyRaw(msg)
 }
 
 // importResultMessage is the toast for copied files.
@@ -273,7 +273,7 @@ func (a *App) fileDropOverlay(gtx C) {
 		label = "Drop files to add them to " + filepath.Base(a.homeDir())
 	}
 	at(gtx, layout.Center, layout.Inset{}, func(gtx C) D {
-		return a.text(gtx, label, cText, 18)
+		return a.rawText(gtx, label, cText, 18)
 	})
 }
 

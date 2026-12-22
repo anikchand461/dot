@@ -222,7 +222,7 @@ func (a *App) homePath(gtx C) D {
 	ch = append(ch, layout.Rigid(func(gtx C) D {
 		n := len(h.notes)
 		return layout.Inset{Left: 12}.Layout(gtx, func(gtx C) D {
-			return a.text(gtx, fmt.Sprintf("%d %s", n, plural2(n, "file", "files")), cMuted, 12.5)
+			return a.rawText(gtx, fmt.Sprintf("%d %s", n, plural2(n, "file", "files")), cMuted, 12.5)
 		})
 	}))
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
@@ -237,7 +237,7 @@ func (a *App) homeFolders(gtx C) D {
 				layout.Rigid(func(gtx C) D { return a.sectionTitle(gtx, "Folders", hueOrange, hueYellow) }),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-						return a.text(gtx, fmt.Sprint(len(h.folders)), cMuted, 12.5)
+						return a.rawText(gtx, fmt.Sprint(len(h.folders)), cMuted, 12.5)
 					})
 				}),
 			)
@@ -246,7 +246,7 @@ func (a *App) homeFolders(gtx C) D {
 	if len(h.folders) == 0 {
 		rows = append(rows, layout.Rigid(func(gtx C) D {
 			return panel(gtx, gtx.Constraints.Max.X, func(gtx C) D {
-				return a.text(gtx, "No folders here. Make folders in "+a.fileManagerName()+" to group notebooks; they show up here.", cMuted, 12)
+				return a.rawText(gtx, "No folders here. Make folders in "+a.fileManagerName()+" to group notebooks; they show up here.", cMuted, 12)
 			})
 		}))
 	}
@@ -283,7 +283,7 @@ func (a *App) folderRow(gtx C, f *folderInfo) D {
 									l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(14), 1
 									return l.Layout(gtx)
 								}),
-								layout.Rigid(func(gtx C) D { return a.text(gtx, folderMeta(f), cMuted, 12) }),
+								layout.Rigid(func(gtx C) D { return a.rawText(gtx, folderMeta(f), cMuted, 12) }),
 							)
 						})
 					}),

@@ -43,6 +43,7 @@ var (
 // the background. While waiting, the avatar menu offers Cancel.
 func (a *App) startSignIn() {
 	if !account.Available() {
+		a.tourUI.signInFromIntro = false
 		a.notify("Sign-in isn't set up in this build of dot")
 		return
 	}
@@ -57,19 +58,27 @@ func (a *App) startSignIn() {
 		return func() {
 			cancel()
 			a.signCancel = nil
+			fromIntro := a.tourUI.signInFromIntro
+			a.tourUI.signInFromIntro = false
 			switch {
 			case errors.Is(err, context.Canceled):
 			case err != nil:
-				a.notify(err.Error())
+				a.notifyRaw(err.Error())
 			default:
-				a.notify("Signed in as " + displayName(u))
+				a.notifyRaw("Signed in as " + displayName(u))
 				a.accountChanged()
+				// Return to the final intro page after a successful login;
+				// Home opens only after the user continues from there.
+				if fromIntro && a.tourUI.on && !a.tourUI.outro && a.tourUI.onboarding && a.tourUI.step >= 0 && a.tourUI.step < len(a.tourUI.steps) && a.tourUI.steps[a.tourUI.step].account {
+					a.tourNext()
+				}
 			}
 		}
 	})
 }
 
 func (a *App) cancelSignIn() {
+	a.tourUI.signInFromIntro = false
 	if a.signCancel != nil {
 		a.signCancel()
 	}
@@ -115,8 +124,8 @@ func (a *App) accountItems() []layout.FlexChild {
 	return []layout.FlexChild{layout.Rigid(func(gtx C) D {
 		return layout.Inset{Left: 12, Right: 12, Top: 8, Bottom: 6}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx C) D { return a.text(gtx, displayName(s.User), cText, 13) }),
-				layout.Rigid(func(gtx C) D { return a.text(gtx, s.User.Email, cMuted, 12) }),
+				layout.Rigid(func(gtx C) D { return a.rawText(gtx, displayName(s.User), cText, 13) }),
+				layout.Rigid(func(gtx C) D { return a.rawText(gtx, s.User.Email, cMuted, 12) }),
 			)
 		})
 	})}
@@ -366,9 +375,9 @@ func (a *App) boardHeader(gtx C) D {
 	status := func(gtx C) D {
 		switch {
 		case b.err != "":
-			return a.text(gtx, b.err, cDanger, 12.5)
+			return a.rawText(gtx, b.err, cDanger, 12.5)
 		case b.have:
-			return a.text(gtx, "Updated "+updatedAgo(gtx.Now, b.at), cMuted, 12.5)
+			return a.rawText(gtx, "Updated "+updatedAgo(gtx.Now, b.at), cMuted, 12.5)
 		}
 		return D{}
 	}
@@ -408,7 +417,7 @@ func (a *App) boardSignedOut(gtx C) D {
 
 func (a *App) boardNote(gtx C, msg string) D {
 	return layout.Inset{Top: 24, Bottom: 8}.Layout(gtx, func(gtx C) D {
-		return layout.Center.Layout(gtx, func(gtx C) D { return a.text(gtx, msg, cMuted, 14) })
+		return layout.Center.Layout(gtx, func(gtx C) D { return a.rawText(gtx, msg, cMuted, 14) })
 	})
 }
 
@@ -583,7 +592,7 @@ func (a *App) boardRow(gtx C, e account.Entry, first, last bool) D {
 						return l.Layout(gtx)
 					}),
 					layout.Rigid(func(gtx C) D {
-						return a.text(gtx, fmt.Sprintf("Level %d · %s", e.Level, stats.LevelName(e.Level)), cMuted, 12.5)
+						return a.rawText(gtx, fmt.Sprintf("Level %d · %s", e.Level, stats.LevelName(e.Level)), cMuted, 12.5)
 					}),
 				)
 			}),

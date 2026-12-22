@@ -188,7 +188,7 @@ func (a *App) applyBoxField(e *widget.Editor, box document.Rect) {
 func (a *App) labelled(gtx C, label string, e *widget.Editor) D {
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			return layout.Inset{Right: 5}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cMuted, 13) })
+			return layout.Inset{Right: 5}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, label, cMuted, 13) })
 		}),
 		layout.Rigid(func(gtx C) D { return a.field(gtx, e, "") }),
 		layout.Rigid(layout.Spacer{Width: 12}.Layout),
@@ -276,7 +276,7 @@ func (a *App) styleDragging() bool {
 func (a *App) barSlider(gtx C, f *widget.Float, label, value string) D {
 	return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.text(gtx, label, cMuted, 12) }),
+			layout.Rigid(func(gtx C) D { return a.rawText(gtx, label, cMuted, 12) }),
 			layout.Rigid(func(gtx C) D {
 				gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(84), gtx.Dp(84)
 				return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
@@ -287,7 +287,7 @@ func (a *App) barSlider(gtx C, f *widget.Float, label, value string) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Dp(38)
-				return a.text(gtx, value, cText, 12)
+				return a.rawText(gtx, value, cText, 12)
 			}),
 		)
 	})
@@ -303,7 +303,7 @@ func (a *App) shapeBar(gtx C, st canvas.SelStyle, actions []layout.FlexChild) D 
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, append([]layout.FlexChild{
 				layout.Rigid(func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Dp(62) // labels line up in a column
-					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cMuted, 12) })
+					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, label, cMuted, 12) })
 				})}, ch...)...)
 		})
 	}

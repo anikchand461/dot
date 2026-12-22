@@ -459,7 +459,7 @@ func (a *App) graphRows(gtx C) []layout.FlexChild {
 	s := &a.graphUI
 	label := func(txt string) layout.Widget {
 		return func(gtx C) D {
-			return layout.Inset{Left: 2, Right: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, txt, cMuted, 13) })
+			return layout.Inset{Left: 2, Right: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, txt, cMuted, 13) })
 		}
 	}
 	rangeTo := func(name string, from, to *widget.Editor, hintFrom, hintTo string) []layout.FlexChild {
@@ -513,7 +513,7 @@ func (a *App) graphRows(gtx C) []layout.FlexChild {
 		layout.Rigid(func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx C) D {
-					l := material.H6(a.th, title)
+					l := material.H6(a.th, trText(title))
 					l.Color = cText
 					return l.Layout(gtx)
 				}),
@@ -521,7 +521,7 @@ func (a *App) graphRows(gtx C) []layout.FlexChild {
 				layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.mode[1], "3D", s.dim3) }),
 			)
 		}),
-		layout.Rigid(func(gtx C) D { return a.text(gtx, hint, cMuted, 13) }),
+		layout.Rigid(func(gtx C) D { return a.rawText(gtx, hint, cMuted, 13) }),
 		layout.Rigid(func(gtx C) D {
 			return layout.Inset{Top: 8, Bottom: 6}.Layout(gtx, func(gtx C) D {
 				gtx.Constraints.Min.Y = gtx.Dp(56)
@@ -532,7 +532,7 @@ func (a *App) graphRows(gtx C) []layout.FlexChild {
 	for _, half := range [][]int{{0, 1, 2, 3}, {4, 5, 6, 7}} { // examples to tap, in two rows
 		var ch []layout.FlexChild
 		for _, i := range half {
-			ch = append(ch, layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.examples[i], "+ "+exampleLabel(examples[i], s.dim3), false) }))
+			ch = append(ch, layout.Rigid(func(gtx C) D { return a.rawChip(gtx, &s.examples[i], "+ "+exampleLabel(examples[i], s.dim3), false) }))
 		}
 		rows = append(rows, layout.Rigid(func(gtx C) D { return layout.Flex{}.Layout(gtx, ch...) }))
 	}
@@ -551,7 +551,7 @@ func (a *App) graphRows(gtx C) []layout.FlexChild {
 		} else if s.issue != "" {
 			msg, col = s.issue, cDanger
 		}
-		return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, msg, col, 12) })
+		return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, msg, col, 12) })
 	}))
 	rows = append(rows, layout.Rigid(func(gtx C) D {
 		return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D {
@@ -566,7 +566,7 @@ func (a *App) graphRows(gtx C) []layout.FlexChild {
 			ch = append(ch,
 				layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 				layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.cancel, "Cancel", false) }),
-				layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.insert, verb, true) }),
+				layout.Rigid(func(gtx C) D { return a.rawChip(gtx, &s.insert, verb, true) }),
 			)
 			return layout.Flex{}.Layout(gtx, ch...)
 		})

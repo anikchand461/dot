@@ -298,7 +298,7 @@ func (a *App) saveExport() {
 	}
 	pages, msg := a.exportPages()
 	if pages == nil {
-		a.notify(msg)
+		a.notifyRaw(msg)
 		return
 	}
 	name := a.baseName() + " (annotated).pdf"
@@ -336,12 +336,12 @@ func (a *App) deliverPDFExport() {
 				return // preserve the choices/preview so the user can retry
 			}
 			if err != nil {
-				a.notify("Export failed: " + err.Error())
+				a.notifyRaw("Export failed: " + err.Error())
 				return
 			}
 			stats.Count("export")
 			a.cancelExport()
-			a.notify(fmt.Sprintf("Exported %d %s · %s", request.count, plural(request.count, "page"), humanSize(len(data))))
+			a.notifyRaw(fmt.Sprintf("Exported %d %s · %s", request.count, plural(request.count, "page"), humanSize(len(data))))
 		}
 	})
 }
@@ -421,7 +421,7 @@ func (a *App) exportBody(gtx C) {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					l := material.H6(a.th, "Export as PDF")
+					l := material.H6(a.th, trText("Export as PDF"))
 					l.Color = cText
 					return layout.Inset{Bottom: 4}.Layout(gtx, l.Layout)
 				}),
@@ -430,10 +430,10 @@ func (a *App) exportBody(gtx C) {
 				layout.Rigid(func(gtx C) D {
 					return flow(gtx,
 						func(gtx C) D {
-							return a.chip(gtx, &s.modes[exportAll], fmt.Sprintf("All (%d)", n), s.mode == exportAll)
+							return a.rawChip(gtx, &s.modes[exportAll], fmt.Sprintf("All (%d)", n), s.mode == exportAll)
 						},
 						func(gtx C) D {
-							return a.chip(gtx, &s.modes[exportCurrent], fmt.Sprintf("Current (page %d)", a.cv.Current()+1), s.mode == exportCurrent)
+							return a.rawChip(gtx, &s.modes[exportCurrent], fmt.Sprintf("Current (page %d)", a.cv.Current()+1), s.mode == exportCurrent)
 						},
 						func(gtx C) D { return a.chip(gtx, &s.modes[exportRange], "Range", s.mode == exportRange) },
 					)
@@ -452,7 +452,7 @@ func (a *App) exportBody(gtx C) {
 							layout.Rigid(layout.Spacer{Width: 8}.Layout),
 							layout.Rigid(func(gtx C) D { return a.field(gtx, &s.to, strconv.Itoa(n)) }),
 							layout.Rigid(layout.Spacer{Width: 8}.Layout),
-							layout.Rigid(func(gtx C) D { return a.text(gtx, fmt.Sprintf("of %d", n), cMuted, 13) }),
+							layout.Rigid(func(gtx C) D { return a.rawText(gtx, fmt.Sprintf("of %d", n), cMuted, 13) }),
 						)
 					})
 				}),
@@ -473,7 +473,7 @@ func (a *App) exportBody(gtx C) {
 								m := op.Record(gtx.Ops)
 								dims := layout.Inset{Top: 7, Bottom: 7, Left: 9, Right: 9}.Layout(gtx, func(gtx C) D {
 									gtx.Constraints.Min.X = gtx.Constraints.Max.X
-									ed := material.Editor(a.th, &s.header, "Optional: a title on every page")
+									ed := material.Editor(a.th, &s.header, trText("Optional: a title on every page"))
 									ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
 									return ed.Layout(gtx)
 								})
@@ -491,7 +491,7 @@ func (a *App) exportBody(gtx C) {
 					var cs []layout.Widget
 					for i := range s.qualities {
 						cs = append(cs, func(gtx C) D {
-							return a.chip(gtx, &s.qualities[i], names[i], s.quality == export.Quality(i))
+							return a.rawChip(gtx, &s.qualities[i], names[i], s.quality == export.Quality(i))
 						})
 					}
 					return flow(gtx, cs...)
@@ -503,13 +503,13 @@ func (a *App) exportBody(gtx C) {
 						"Pictures at screen quality (100 DPI). Smallest, for email and chat; photos get a little soft.",
 					}[s.quality]
 					return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D {
-						return a.text(gtx, hint+" Ink and text always stay sharp.", cMuted, 12)
+						return a.rawText(gtx, hint+" Ink and text always stay sharp.", cMuted, 12)
 					})
 				}),
 				layout.Rigid(func(gtx C) D { return a.title(gtx, "DETAILS") }),
 				layout.Rigid(func(gtx C) D {
 					if pages == nil {
-						return a.text(gtx, problem, cDanger, 13)
+						return a.rawText(gtx, problem, cDanger, 13)
 					}
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(func(gtx C) D { return a.detailRow(gtx, "Pages", a.pagesSummary(pages)) }),
@@ -546,7 +546,7 @@ func (a *App) exportBody(gtx C) {
 								case s.key == a.exportKey(pages) && s.err != nil:
 									label = "Retry export…"
 								}
-								return a.chip(gtx, &s.save, label, pages != nil && !s.picking && s.pending == nil)
+								return a.rawChip(gtx, &s.save, label, pages != nil && !s.picking && s.pending == nil)
 							}),
 						)
 					})
@@ -561,9 +561,9 @@ func (a *App) detailRow(gtx C, label, value string) D {
 		return layout.Flex{}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Dp(80)
-				return a.text(gtx, label, cMuted, 13)
+				return a.rawText(gtx, label, cMuted, 13)
 			}),
-			layout.Flexed(1, func(gtx C) D { return a.text(gtx, value, cText, 13) }),
+			layout.Flexed(1, func(gtx C) D { return a.rawText(gtx, value, cText, 13) }),
 		)
 	})
 }
@@ -675,7 +675,7 @@ func (a *App) savePNGExport() {
 	}
 	var buf bytes.Buffer
 	if err := export.PNG(&buf, a.doc.Pages[i].Cropped(36), float32(scale)); err != nil {
-		a.notify("Export failed: " + err.Error())
+		a.notifyRaw("Export failed: " + err.Error())
 		return
 	}
 	a.exportBytes(fmt.Sprintf("%s page %d.png", a.baseName(), i+1), buf.Bytes(), "Exported page as PNG")
@@ -686,13 +686,13 @@ func (a *App) savePNGExport() {
 func (a *App) exportPNGZip(scale float32) {
 	snap, name := a.doc.Snapshot(), a.baseName()
 	a.pngUI.busy = true
-	a.notify(fmt.Sprintf("Making %d PNGs…", len(snap.Pages)))
+	a.notifyRaw(fmt.Sprintf("Making %d PNGs…", len(snap.Pages)))
 	a.async(func() func() {
 		data, n, err := pngZip(snap.Pages, name, scale)
 		return func() {
 			a.pngUI.busy = false
 			if err != nil {
-				a.notify("Export failed: " + err.Error())
+				a.notifyRaw("Export failed: " + err.Error())
 				return
 			}
 			a.exportBytes(name+" PNG.zip", data, fmt.Sprintf("Exported %d pages as PNG (ZIP)", n))
@@ -784,7 +784,7 @@ func (a *App) pngExportBody(gtx C) {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					l := material.H6(a.th, "Export as PNG")
+					l := material.H6(a.th, trText("Export as PNG"))
 					l.Color = cText
 					return layout.Inset{Bottom: 4}.Layout(gtx, l.Layout)
 				}),
@@ -798,10 +798,10 @@ func (a *App) pngExportBody(gtx C) {
 						layout.Rigid(func(gtx C) D {
 							return flow(gtx,
 								func(gtx C) D {
-									return a.chip(gtx, &s.pages[0], fmt.Sprintf("This page (%d)", i+1), !s.all)
+									return a.rawChip(gtx, &s.pages[0], fmt.Sprintf("This page (%d)", i+1), !s.all)
 								},
 								func(gtx C) D {
-									return a.chip(gtx, &s.pages[1], fmt.Sprintf("All %d pages · ZIP", len(a.doc.Pages)), s.all)
+									return a.rawChip(gtx, &s.pages[1], fmt.Sprintf("All %d pages · ZIP", len(a.doc.Pages)), s.all)
 								},
 							)
 						}),
@@ -812,7 +812,7 @@ func (a *App) pngExportBody(gtx C) {
 					var cs []layout.Widget
 					for idx, v := range pngScales {
 						cs = append(cs, func(gtx C) D {
-							return a.chip(gtx, &s.scales[idx], fmt.Sprintf("%d×", v), s.scale == v)
+							return a.rawChip(gtx, &s.scales[idx], fmt.Sprintf("%d×", v), s.scale == v)
 						})
 					}
 					return flow(gtx, cs...)

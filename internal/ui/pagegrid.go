@@ -99,7 +99,7 @@ func (a *App) addGridPage() {
 	clear(g.sel)
 	g.sel[p] = true
 	g.anchor = p
-	a.notify(fmt.Sprintf("Page %d added", at+1))
+	a.notifyRaw(fmt.Sprintf("Page %d added", at+1))
 }
 
 func (a *App) pageGridView(gtx C) {
@@ -138,7 +138,7 @@ func (a *App) pageGridHeader(gtx C) D {
 	dims := layout.Inset{Top: 10, Bottom: 10, Left: 16, Right: 16}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
-				l := material.Body1(a.th, "Page Grid")
+				l := material.Body1(a.th, trText("Page Grid"))
 				l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(16)
 				return l.Layout(gtx)
 			}),
@@ -161,7 +161,7 @@ func (a *App) pageGridHeader(gtx C) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 6, Right: 4}.Layout(gtx, func(gtx C) D {
-					return a.chip(gtx, &g.selectBtn, selectLabel, allSelected)
+					return a.rawChip(gtx, &g.selectBtn, selectLabel, allSelected)
 				})
 			}),
 			layout.Rigid(func(gtx C) D {
@@ -616,10 +616,10 @@ func (a *App) pageGridActionBar(gtx C) D {
 			layout.Rigid(func(gtx C) D { return a.gridBarBtn(gtx, &g.delBtn, gDelete, "Delete selected  Del") }),
 			layout.Rigid(vsep),
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.actionChip(gtx, &g.extDottBtn, dottLabel) })
+				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.rawActionChip(gtx, &g.extDottBtn, dottLabel) })
 			}),
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.actionChip(gtx, &g.extPDFBtn, pdfLabel) })
+				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.rawActionChip(gtx, &g.extPDFBtn, pdfLabel) })
 			}),
 		}
 		if n == 1 {
@@ -636,7 +636,7 @@ func (a *App) pageGridActionBar(gtx C) D {
 func (a *App) gridBarBtn(gtx C, c *widget.Clickable, g glyph, tip string) D {
 	d := a.iconBtn(gtx, c, g, false, "")
 	if tip != "" && c.Hovered() {
-		a.tooltip(gtx, tip, image.Pt(d.Size.X/2, -gtx.Dp(32)))
+		a.rawTooltip(gtx, tip, image.Pt(d.Size.X/2, -gtx.Dp(32)))
 	}
 	return d
 }

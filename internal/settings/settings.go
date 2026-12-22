@@ -106,6 +106,11 @@ type Settings struct {
 	// NotesSeen is the version whose "What's new" card was closed, so it
 	// shows once after each update.
 	NotesSeen string `json:",omitempty"`
+	// Language is the app-wide UI language: "en", "hi" or "fr".
+	Language string `json:",omitempty"`
+	// OnboardingVersion is the version whose animated intro was
+	// finished or skipped. It is set for both new installs and upgrades.
+	OnboardingVersion string `json:",omitempty"`
 	// PenFavs are saved pen setups, one tap (or key 1–8) away.
 	PenFavs []PenFav
 	// Keys are the keyboard shortcuts changed from the defaults: action
@@ -201,6 +206,12 @@ func Save(s Settings) error {
 	}
 	if !s.SearchIntroDone {
 		s.SearchIntroDone = Load().SearchIntroDone
+	}
+	if s.Language == "" {
+		s.Language = Load().Language
+	}
+	if s.OnboardingVersion == "" {
+		s.OnboardingVersion = Load().OnboardingVersion
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err

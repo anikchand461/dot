@@ -6,6 +6,7 @@ package menubar
 type Item struct {
 	ID    string // given to run when it's chosen
 	Label string
+	Raw   bool // Label is dynamic content (for example, a recent file name), not a UI label
 	Key   rune // its shortcut, 0 for none (see the Key constants)
 	Mods  Mods
 	Keys  string // the shortcut, written out

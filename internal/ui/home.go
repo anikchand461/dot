@@ -470,7 +470,7 @@ func (a *App) renameNote(n *noteInfo, name string) {
 	if target, err := os.Lstat(dst); err == nil {
 		source, sourceErr := os.Lstat(n.path)
 		if sourceErr != nil || !strings.EqualFold(dst, n.path) || !os.SameFile(source, target) {
-			a.notify("A notebook called “" + name + "” already exists")
+			a.notifyRaw("A notebook called “" + name + "” already exists")
 			return
 		}
 		// A case-insensitive lookup can reach the same entry. Distinct
@@ -487,7 +487,7 @@ func (a *App) renameNote(n *noteInfo, name string) {
 			}
 		}
 		if matches != 1 {
-			a.notify("A notebook called “" + name + "” already exists")
+			a.notifyRaw("A notebook called “" + name + "” already exists")
 			return
 		}
 	} else if !os.IsNotExist(err) {
@@ -495,7 +495,7 @@ func (a *App) renameNote(n *noteInfo, name string) {
 		return
 	}
 	if err := os.Rename(n.path, dst); err != nil {
-		a.notify("Couldn't rename: " + err.Error())
+		a.notifyRaw("Couldn't rename: " + err.Error())
 		return
 	}
 	// Xournal++ keeps an attached PDF beside the file: <name>.xopp.bg.pdf
@@ -516,13 +516,13 @@ func (a *App) renameNote(n *noteInfo, name string) {
 		}
 	}
 	settings.Save(a.collectSettings())
-	a.notify("Renamed to " + name)
+	a.notifyRaw("Renamed to " + name)
 }
 
 // trashNote moves a notebook to the system Trash.
 func (a *App) trashNote(n *noteInfo) {
 	if err := trash.Move(n.path); err != nil {
-		a.notify("Couldn't move to Trash: " + err.Error())
+		a.notifyRaw("Couldn't move to Trash: " + err.Error())
 		return
 	}
 	if _, err := os.Stat(n.path + ".bg.pdf"); err == nil {
@@ -547,7 +547,7 @@ func (a *App) trashNote(n *noteInfo) {
 	}
 	a.cfg.Recent = recent
 	settings.Save(a.collectSettings())
-	a.notify("Moved “" + n.name + "” to the Trash")
+	a.notifyRaw("Moved “" + n.name + "” to the Trash")
 }
 
 // dropNote takes a trashed notebook off Home.

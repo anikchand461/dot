@@ -282,7 +282,7 @@ func (a *App) renameRowField(gtx C, x, y, w int) {
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 4, Bottom: 4, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		ed := material.Editor(a.th, &h.renameEd, "Name")
+		ed := material.Editor(a.th, &h.renameEd, trText("Name"))
 		ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(14)
 		ed.SelectionColor = color.NRGBA{cAccent.R, cAccent.G, cAccent.B, 0x70}
 		return ed.Layout(gtx)

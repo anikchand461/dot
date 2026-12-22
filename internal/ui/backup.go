@@ -106,7 +106,7 @@ func (a *App) backUp() {
 			if err != nil {
 				msg = "Couldn't back up: " + err.Error()
 			}
-			a.notify(msg)
+			a.notifyRaw(msg)
 		}
 	})
 }

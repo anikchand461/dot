@@ -78,9 +78,9 @@ func (a *App) setShortcut(id action, b binding) {
 	setKey(id, b)
 	settings.Save(a.collectSettings())
 	if b.Name == "" {
-		a.notify(actionLabel(id) + " has no shortcut now")
+		a.notifyRaw(actionLabel(id) + " has no shortcut now")
 	} else {
-		a.notify(actionLabel(id) + " · " + b.label())
+		a.notifyRaw(actionLabel(id) + " · " + b.label())
 	}
 }
 
@@ -183,7 +183,7 @@ func (a *App) shortcutClicks(gtx C) {
 			return
 		}
 		a.setShortcut(s.conflictFor, s.pending)
-		a.notify(fmt.Sprintf("Swapped · %s %s · %s %s", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith), old.label()))
+		a.notifyRaw(fmt.Sprintf("Swapped · %s %s · %s %s", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith), old.label()))
 		s.conflictFor = ""
 	}
 	if s.take.Clicked(gtx) && s.conflictFor != "" {
@@ -192,7 +192,7 @@ func (a *App) shortcutClicks(gtx C) {
 			return
 		}
 		a.setShortcut(s.conflictFor, s.pending)
-		a.notify(fmt.Sprintf("%s · %s  (%s has no shortcut now)", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith)))
+		a.notifyRaw(fmt.Sprintf("%s · %s  (%s has no shortcut now)", actionLabel(s.conflictFor), s.pending.label(), actionLabel(s.conflictWith)))
 		s.conflictFor = ""
 	}
 	if s.cancel.Clicked(gtx) {
@@ -379,7 +379,7 @@ func (a *App) shortcutsBody(gtx C) {
 					rows := filterSheet(sheetRows(), s.search.Text())
 					if len(rows) == 0 {
 						return layout.Inset{Top: 24}.Layout(gtx, func(gtx C) D {
-							return a.text(gtx, "No shortcuts match “"+strings.TrimSpace(s.search.Text())+"”", cMuted, 14)
+							return a.rawText(gtx, "No shortcuts match “"+strings.TrimSpace(s.search.Text())+"”", cMuted, 14)
 						})
 					}
 					cols := sheetColumns(rows, max(1, min(3, gtx.Constraints.Max.X/gtx.Dp(380))))
@@ -418,7 +418,7 @@ func (a *App) sheetHeader(gtx C) D {
 			layout.Rigid(func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx C) D {
-						l := material.H6(a.th, "Keyboard shortcuts")
+						l := material.H6(a.th, trText("Keyboard shortcuts"))
 						l.Color = cText
 						return l.Layout(gtx)
 					}),
@@ -454,7 +454,7 @@ func (a *App) sheetSearch(gtx C) D {
 				layout.Rigid(layout.Spacer{Width: 8}.Layout),
 				layout.Flexed(1, func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					ed := material.Editor(a.th, &s.search, "Search shortcuts")
+					ed := material.Editor(a.th, &s.search, trText("Search shortcuts"))
 					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13.5)
 					return ed.Layout(gtx)
 				}),
@@ -477,9 +477,9 @@ func (a *App) sheetRow(gtx C, r sheetRow) D {
 	}
 	switch {
 	case r.head != "":
-		return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D { return a.title(gtx, r.head) })
+		return layout.Inset{Top: 10}.Layout(gtx, func(gtx C) D { return a.rawTitle(gtx, r.head) })
 	case r.fixed != nil:
-		return line(gtx, func(gtx C) D { return a.text(gtx, r.fixed.label, cMuted, 13.5) },
+		return line(gtx, func(gtx C) D { return a.rawText(gtx, r.fixed.label, cMuted, 13.5) },
 			layout.Rigid(func(gtx C) D {
 				var ch []layout.FlexChild
 				for i, b := range r.fixed.keys {
@@ -496,8 +496,8 @@ func (a *App) sheetRow(gtx C, r sheetRow) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
 			}))
 	case r.id == "":
-		return line(gtx, func(gtx C) D { return a.text(gtx, r.info[1], cMuted, 13.5) },
-			layout.Rigid(func(gtx C) D { return a.text(gtx, r.info[0], cAccent, 13) }))
+		return line(gtx, func(gtx C) D { return a.rawText(gtx, r.info[1], cMuted, 13.5) },
+			layout.Rigid(func(gtx C) D { return a.rawText(gtx, r.info[0], cAccent, 13) }))
 	}
 	id := r.id
 	row := a.keysUI.rows[id]
@@ -508,13 +508,13 @@ func (a *App) sheetRow(gtx C, r sheetRow) D {
 	recording := s.recording == id
 	ch := []layout.FlexChild{
 		layout.Rigid(func(gtx C) D {
-			return line(gtx, func(gtx C) D { return a.text(gtx, actionLabel(id), cText, 13.5) },
+			return line(gtx, func(gtx C) D { return a.rawText(gtx, actionLabel(id), cText, 13.5) },
 				layout.Rigid(func(gtx C) D {
 					if b == defaultKey(id) || recording {
 						return D{}
 					}
 					return layout.Inset{Right: 2, Top: 6}.Layout(gtx, func(gtx C) D {
-						return a.chip(gtx, &row.reset, "Default "+defaultKey(id).label(), false)
+						return a.rawChip(gtx, &row.reset, "Default "+defaultKey(id).label(), false)
 					})
 				}),
 				layout.Rigid(func(gtx C) D {
@@ -534,7 +534,7 @@ func (a *App) sheetRow(gtx C, r sheetRow) D {
 			msg, col = s.problem, cDanger
 		}
 		ch = append(ch, layout.Rigid(func(gtx C) D {
-			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, msg, col, 12.5) })
+			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, msg, col, 12.5) })
 		}))
 	}
 	if s.conflictFor == id {
@@ -542,14 +542,14 @@ func (a *App) sheetRow(gtx C, r sheetRow) D {
 			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						return a.text(gtx, fmt.Sprintf("%s is already used by “%s”.", s.pending.label(), actionLabel(s.conflictWith)), cDanger, 12.5)
+						return a.rawText(gtx, fmt.Sprintf("%s is already used by “%s”.", s.pending.label(), actionLabel(s.conflictWith)), cDanger, 12.5)
 					}),
 					layout.Rigid(func(gtx C) D {
 						return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
 							old := keyOf(id).label()
 							return layout.Flex{}.Layout(gtx,
 								layout.Rigid(func(gtx C) D {
-									return a.chip(gtx, &s.swap, fmt.Sprintf("Swap (%s gets %s)", actionLabel(s.conflictWith), old), true)
+									return a.rawChip(gtx, &s.swap, fmt.Sprintf("Swap (%s gets %s)", actionLabel(s.conflictWith), old), true)
 								}),
 								layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.take, "Use it here only", false) }),
 								layout.Rigid(func(gtx C) D { return a.chip(gtx, &s.cancel, "Cancel", false) }),

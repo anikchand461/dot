@@ -41,6 +41,7 @@ import (
 	"dot/internal/clipboard"
 	"dot/internal/document"
 	"dot/internal/export"
+	"dot/internal/i18n"
 	"dot/internal/ink"
 	"dot/internal/input"
 	"dot/internal/live"
@@ -95,7 +96,7 @@ func (a *App) paste() {
 	if sysNewer || !a.cv.HasClipboard() {
 		if img := clipboard.Image(); img != nil {
 			if err := a.cv.InsertImage(img); err != nil {
-				a.notify("Couldn't paste image: " + err.Error())
+				a.notifyRaw("Couldn't paste image: " + err.Error())
 			} else {
 				a.notify("Image pasted · drag corners to resize · Crop in the bar")
 			}
@@ -131,7 +132,7 @@ func (a *App) exportSelection(how string) {
 	if how == "svg" {
 		data, err := export.ItemsSVG(items)
 		if err != nil {
-			a.notify("Export failed: " + err.Error())
+			a.notifyRaw("Export failed: " + err.Error())
 			return
 		}
 		a.exportBytes(a.baseName()+" selection.svg", data, "Saved the selection as SVG")
@@ -139,7 +140,7 @@ func (a *App) exportSelection(how string) {
 	}
 	data, err := export.ItemsPNG(items, 4)
 	if err != nil {
-		a.notify("Export failed: " + err.Error())
+		a.notifyRaw("Export failed: " + err.Error())
 		return
 	}
 	if how == "copy" {
@@ -165,20 +166,20 @@ func (a *App) insertPDFPages() {
 		if path == "" { // no file path (Android, a sandboxed picker): keep a copy
 			data, err := io.ReadAll(rc)
 			if err != nil {
-				return func() { a.notify("Couldn't read PDF: " + err.Error()) }
+				return func() { a.notifyRaw("Couldn't read PDF: " + err.Error()) }
 			}
 			path, err = a.keepPDF(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
 			if err != nil {
-				return func() { a.notify("Couldn't keep PDF: " + err.Error()) }
+				return func() { a.notifyRaw("Couldn't keep PDF: " + err.Error()) }
 			}
 		}
 		sizes, err := pdf.PageSizes(path)
 		if err != nil {
-			return func() { a.notify("Couldn't open PDF: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't open PDF: " + err.Error()) }
 		}
 		return func() {
 			a.insertPages(document.NewPDFDocument(path, sizes).Pages)
-			a.notify(fmt.Sprintf("Added %d %s from %s", len(sizes), plural(len(sizes), "page"), filepath.Base(path)))
+			a.notifyRaw(fmt.Sprintf("Added %d %s from %s", len(sizes), plural(len(sizes), "page"), filepath.Base(path)))
 		}
 	})
 }
@@ -195,7 +196,7 @@ func (a *App) insertImagePage() {
 		defer rc.Close()
 		data, err := io.ReadAll(rc)
 		if err != nil {
-			return func() { a.notify("Couldn't read image: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't read image: " + err.Error()) }
 		}
 		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 		if err != nil || cfg.Width == 0 || cfg.Height == 0 {
@@ -241,11 +242,11 @@ func (a *App) insertImageFile() {
 		defer rc.Close()
 		data, err := io.ReadAll(rc)
 		if err != nil {
-			return func() { a.notify("Couldn't read image: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't read image: " + err.Error()) }
 		}
 		return func() {
 			if err := a.cv.InsertImage(data); err != nil {
-				a.notify("Couldn't insert image: " + err.Error())
+				a.notifyRaw("Couldn't insert image: " + err.Error())
 			}
 		}
 	})
@@ -584,6 +585,7 @@ func Run(w *app.Window, path string, opts Options) error {
 	th.Shaper = canvas.Shaper() // includes the text-tool fonts (Sans, Serif, Mono)
 	th.Palette = material.Palette{Fg: cText, Bg: cSurface, ContrastBg: cAccent, ContrastFg: cWhite}
 	a := newApp(w, th, explorer.NewExplorer(w), input.NewProvider(), opts)
+	defer a.cancelSignIn() // a late OAuth callback must not touch a closed window
 	in := a.in
 	menu := newMenuWindow(w.Invalidate)
 	liveWindows.add(w)
@@ -710,6 +712,7 @@ func (a *App) lastNotebook() string {
 func newApp(w *app.Window, th *material.Theme, exp *explorer.Explorer, in *input.Provider, opts Options) *App {
 	hist := &document.History{Limit: 1000}
 	cfg := settings.Load()
+	i18n.Init(cfg.Language)
 	initKeymap(cfg.Keys)
 	doc := newFromDefaults(cfg)
 	a := &App{
@@ -782,6 +785,7 @@ func (a *App) typingHideDelay() time.Duration {
 
 func (a *App) collectSettings() settings.Settings {
 	s, cv := a.cfg, a.cv
+	s.Language = string(i18n.Current())
 	s.NoMotion, s.Accent, s.UIScale = motionOff, accentName, uiScale
 	if uiScale == defaultUIScale {
 		s.UIScale = 0
@@ -806,7 +810,13 @@ func (a *App) collectSettings() settings.Settings {
 }
 
 func (a *App) notify(msg string) {
-	a.toast, a.toastUntil = msg, time.Now().Add(toastFor)
+	a.toast, a.toastUntil = textForDisplay(msg, false), time.Now().Add(toastFor)
+}
+
+// notifyRaw shows a notification without translating dynamic content such as
+// errors, file names, user names, or other values supplied at runtime.
+func (a *App) notifyRaw(msg string) {
+	a.toast, a.toastUntil = textForDisplay(msg, true), time.Now().Add(toastFor)
 }
 
 func (a *App) setDocument(d *document.Document, path string) {
@@ -855,7 +865,7 @@ func (a *App) openPath(path string) error {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
 	a.setDocument(d, path)
-	a.notify("Opened " + filepath.Base(path))
+	a.notifyRaw("Opened " + filepath.Base(path))
 	return nil
 }
 
@@ -874,12 +884,12 @@ func (a *App) openAsync(path string, then func()) {
 		return func() {
 			a.loading = ""
 			if err != nil {
-				a.notify("Couldn't open " + filepath.Base(path) + ": " + err.Error())
+				a.notifyRaw("Couldn't open " + filepath.Base(path) + ": " + err.Error())
 				return
 			}
 			a.setDocument(d, path)
 			a.home = false
-			a.notify("Opened " + filepath.Base(path))
+			a.notifyRaw("Opened " + filepath.Base(path))
 			if then != nil {
 				then()
 			}
@@ -988,14 +998,14 @@ func (a *App) doOpen() {
 			if n := pickedName(rc, ""); n != "" {
 				data, err := io.ReadAll(rc)
 				if err != nil {
-					return func() { a.notify("Couldn't read " + n + ": " + err.Error()) }
+					return func() { a.notifyRaw("Couldn't read " + n + ": " + err.Error()) }
 				}
 				keep := a.keepCopy
 				if strings.EqualFold(filepath.Ext(n), ".pdf") {
 					keep = a.keepPDF
 				}
 				if name, err = keep(n, data); err != nil {
-					return func() { a.notify("Couldn't keep " + n + ": " + err.Error()) }
+					return func() { a.notifyRaw("Couldn't keep " + n + ": " + err.Error()) }
 				}
 			}
 		}
@@ -1005,7 +1015,7 @@ func (a *App) doOpen() {
 			}
 			d, err := document.OpenFile(name)
 			if err != nil {
-				return func() { a.notify("Couldn't open: " + err.Error()) }
+				return func() { a.notifyRaw("Couldn't open: " + err.Error()) }
 			}
 			return func() {
 				if a.doc.Dirty {
@@ -1013,12 +1023,12 @@ func (a *App) doOpen() {
 				}
 				a.setDocument(d, name)
 				a.home = false
-				a.notify("Opened " + filepath.Base(name))
+				a.notifyRaw("Opened " + filepath.Base(name))
 			}
 		}
 		d, err := document.Load(rc)
 		if err != nil {
-			return func() { a.notify("Couldn't open: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't open: " + err.Error()) }
 		}
 		path := ""
 		if f, ok := rc.(interface{ Name() string }); ok {
@@ -1030,7 +1040,7 @@ func (a *App) doOpen() {
 			}
 			d.ResolvePDFs(path)
 			a.setDocument(d, path)
-			a.notify("Opened " + filepath.Base(path))
+			a.notifyRaw("Opened " + filepath.Base(path))
 		}
 	})
 }
@@ -1046,7 +1056,7 @@ func (a *App) chooseBackgroundImage() {
 		defer rc.Close()
 		data, err := io.ReadAll(rc)
 		if err != nil {
-			return func() { a.notify("Couldn't read image: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't read image: " + err.Error()) }
 		}
 		name := "image.png"
 		if f, ok := rc.(interface{ Name() string }); ok {
@@ -1056,7 +1066,7 @@ func (a *App) chooseBackgroundImage() {
 		os.MkdirAll(dir, 0o755)
 		path := filepath.Join(dir, time.Now().Format("20060102-150405-")+name)
 		if err := os.WriteFile(path, data, 0o644); err != nil {
-			return func() { a.notify("Couldn't keep image: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't keep image: " + err.Error()) }
 		}
 		if _, err := canvas.LoadBackgroundImage(path); err != nil {
 			os.Remove(path)
@@ -1093,7 +1103,7 @@ func (a *App) chooseSaveFolderThen(then func()) {
 			a.homeUI.dir = "" // show the new folder from its top
 			settings.Save(a.collectSettings())
 			stats.SetBackupDir(dir)
-			a.notify("New notebooks save to " + shortPath(dir))
+			a.notifyRaw("New notebooks save to " + shortPath(dir))
 			if a.home {
 				a.scanNotes() // show the new folder's notebooks
 			}
@@ -1164,11 +1174,11 @@ func (a *App) choosePDF() {
 		if path == "" { // no file path (Android, a sandboxed picker): keep a copy
 			data, err := io.ReadAll(rc)
 			if err != nil {
-				return func() { a.notify("Couldn't read PDF: " + err.Error()) }
+				return func() { a.notifyRaw("Couldn't read PDF: " + err.Error()) }
 			}
 			path, err = a.keepPDF(pickedName(rc, "PDF "+time.Now().Format("2006-01-02 15.04.05")+".pdf"), data)
 			if err != nil {
-				return func() { a.notify("Couldn't keep PDF: " + err.Error()) }
+				return func() { a.notifyRaw("Couldn't keep PDF: " + err.Error()) }
 			}
 		}
 		return func() { a.openPDF(path) }
@@ -1197,7 +1207,7 @@ func (a *App) openPDF(path string) {
 		if p := d.Pages[0].Background.PDFPath; p == path || filepath.Base(p) == filepath.Base(path) || strings.HasSuffix(p, "-"+filepath.Base(path)) {
 			a.setDocument(d, stem+ext)
 			a.home = false
-			a.notify("Continuing your notes on " + filepath.Base(path))
+			a.notifyRaw("Continuing your notes on " + filepath.Base(path))
 			return
 		}
 	}
@@ -1208,18 +1218,18 @@ func (a *App) openPDF(path string) {
 		}
 		notes = fmt.Sprintf("%s %d%s", stem, i, a.newExt())
 	}
-	a.notify("Opening " + filepath.Base(path) + "…")
+	a.notifyRaw("Opening " + filepath.Base(path) + "…")
 	a.async(func() func() {
 		sizes, err := pdf.PageSizes(path)
 		if err != nil {
-			return func() { a.notify("Couldn't open PDF: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't open PDF: " + err.Error()) }
 		}
 		return func() {
 			a.setDocument(document.NewPDFDocument(path, sizes), notes)
 			stats.Count("pdf.open")
 			a.home = false
 			a.doSave(false, true) // create the notebook in the save folder right away
-			a.notify(fmt.Sprintf("%s · %d pages · write anywhere, then %s to export", filepath.Base(path), len(sizes), keyLabel(actExport)))
+			a.notifyRaw(fmt.Sprintf("%s · %d pages · write anywhere, then %s to export", filepath.Base(path), len(sizes), keyLabel(actExport)))
 		}
 	})
 }
@@ -1350,9 +1360,9 @@ func (a *App) doSave(as bool, quiet bool) {
 			if _, ok := wc.(interface{ Name() string }); ok { // Android: saved where the user chose; this notebook stays where it was
 				return func() {
 					if err != nil {
-						a.notify("Save failed: " + err.Error())
+						a.notifyRaw("Save failed: " + err.Error())
 					} else {
-						a.notify("Saved a copy · " + pickedName(wc, ""))
+						a.notifyRaw("Saved a copy · " + pickedName(wc, ""))
 					}
 				}
 			}
@@ -1370,7 +1380,7 @@ func (a *App) saved(path string, err error, msg string) {
 // snapshot that was written (then it stays dirty for the next autosave).
 func (a *App) savedUpTo(path string, err error, msg string, edits uint64) {
 	if err != nil {
-		a.notify("Save failed: " + err.Error())
+		a.notifyRaw("Save failed: " + err.Error())
 		return
 	}
 	a.path = path
@@ -1379,7 +1389,7 @@ func (a *App) savedUpTo(path string, err error, msg string, edits uint64) {
 	a.cfg.AddRecent(path)
 	a.savedAt = time.Now() // the dot by the menu pulses
 	if msg != "" {
-		a.notify(msg + " · " + filepath.Base(path))
+		a.notifyRaw(msg + " · " + filepath.Base(path))
 	}
 }
 
@@ -1409,10 +1419,10 @@ func (a *App) exportBytes(name string, data []byte, msg string) {
 		}
 		return func() {
 			if err != nil {
-				a.notify("Export failed: " + err.Error())
+				a.notifyRaw("Export failed: " + err.Error())
 			} else {
 				stats.Count("export")
-				a.notify(msg)
+				a.notifyRaw(msg)
 			}
 		}
 	})
@@ -1590,6 +1600,19 @@ func (a *App) layout(gtx C) {
 	a.pageChanges()
 	// Each window has its own material theme: keep it on the app's theme.
 	a.th.Palette.Fg, a.th.Palette.Bg = cText, cSurface
+	a.startOnboarding()
+	if a.welcomeActive() {
+		a.welcomeKeys(gtx)
+		if a.welcomeActive() {
+			a.tour(gtx)
+			// If the outro finished during this frame, continue into the
+			// normal Home layout instead of returning a blank frame.
+			if a.welcomeActive() {
+				return
+			}
+		}
+	}
+	a.syncOnboardingPage()
 	a.handleKeys(gtx)
 	a.handleClicks(gtx)
 	a.liveFrame(gtx) // others' edits in, ours out
@@ -1651,7 +1674,7 @@ func (a *App) layout(gtx C) {
 			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D { return spinner(gtx, gtx.Dp(34), cAccent) }),
 				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return a.text(gtx, "Opening "+a.loading+"…", cMuted, 15) })
+					return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, "Opening "+a.loading+"…", cMuted, 15) })
 				}),
 			)
 		})
@@ -1752,7 +1775,7 @@ func (a *App) addPageAtEnd() {
 	a.hist.Do(a.doc, &document.InsertPage{Index: i, Page: p})
 	stats.Count("page.add")
 	a.cv.ScrollToPage(i)
-	a.notify(fmt.Sprintf("Page %d added", i+1))
+	a.notifyRaw(fmt.Sprintf("Page %d added", i+1))
 }
 
 // typing reports whether a text field has focus, so single-letter
@@ -1799,6 +1822,9 @@ func (a *App) handleKeys(gtx C) {
 	)
 	for n := '1'; n <= '8'; n++ {
 		filters = append(filters, key.Filter{Name: key.Name(string(n))})
+	}
+	if a.tourUI.on && a.home == a.tourUI.home && !typing {
+		filters = append(filters, key.Filter{Name: key.NameLeftArrow}, key.Filter{Name: key.NameRightArrow})
 	}
 	if a.paletteUI.on { // ↑ ↓ pick a result while its box has the keyboard
 		filters = append(filters, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow})
@@ -1898,11 +1924,15 @@ func (a *App) handleKeys(gtx C) {
 			}
 			continue
 		}
-		// The tour: Return for next, Esc to skip; other keys still work.
+		// The tour: Return or Right Arrow for next, Left Arrow for back,
+		// and Esc to skip; other keys still work.
 		if a.tourUI.on && a.home == a.tourUI.home && !cmd && !a.typing(gtx) {
 			switch e.Name {
-			case key.NameReturn, key.NameEnter:
+			case key.NameReturn, key.NameEnter, key.NameRightArrow:
 				a.tourNext()
+				continue
+			case key.NameLeftArrow:
+				a.tourPrevious()
 				continue
 			case key.NameEscape:
 				a.endTour()
@@ -2097,7 +2127,7 @@ func (a *App) runAction(gtx C, act action) {
 		if a.cv.HasPDFText() {
 			a.openFind(gtx)
 		} else {
-			a.notify("No PDF pages to search in this notebook · " + tip("Home", actHome) + " to search notebooks")
+			a.notifyRaw("No PDF pages to search in this notebook · " + tip("Home", actHome) + " to search notebooks")
 		}
 	case actRedo, actRedoAlt:
 		a.redo()
@@ -2152,7 +2182,7 @@ func (a *App) runAction(gtx C, act action) {
 		a.focusHint.until = time.Time{} // it has been found
 		if a.focus {
 			if k := keyLabel(actFocus); k != "" {
-				a.notify("Focus mode · no badges or pop-ups · press " + k + " or Esc to exit")
+				a.notifyRaw("Focus mode · no badges or pop-ups · press " + k + " or Esc to exit")
 			} else {
 				a.notify("Focus mode · no badges or pop-ups")
 			}
@@ -2176,7 +2206,7 @@ func (a *App) runAction(gtx C, act action) {
 	case actNextPen:
 		a.cv.SetTool(canvas.Pen)
 		a.cv.PenStyle = ink.NextStyle(a.cv.PenStyle)
-		a.notify(styleTitle[a.cv.PenStyle])
+		a.notifyRaw(styleTitle[a.cv.PenStyle])
 	case actFirstPage:
 		a.cv.ScrollToPage(0)
 	case actLastPage:

@@ -81,7 +81,7 @@ func (a *App) saveLink() {
 	}
 	a.cv.SetSelectionLink(link)
 	s.on = false
-	a.notify("Linked to " + a.cv.LinkTargetLabel(link) + " · " + modName() + "-click or click its badge to open")
+	a.notifyRaw("Linked to " + a.cv.LinkTargetLabel(link) + " · " + modName() + "-click or click its badge to open")
 }
 
 func (a *App) linkClicks(gtx C) {
@@ -127,19 +127,19 @@ func (a *App) linkBody(gtx C) {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					l := material.H6(a.th, "Link")
+					l := material.H6(a.th, trText("Link"))
 					l.Color = cText
 					return layout.Inset{Bottom: 6}.Layout(gtx, l.Layout)
 				}),
 				layout.Rigid(func(gtx C) D {
-					return a.text(gtx, fmt.Sprintf("A web address, or a page number (1–%d) to jump to.", len(a.doc.Pages)), cMuted, 13)
+					return a.rawText(gtx, fmt.Sprintf("A web address, or a page number (1–%d) to jump to.", len(a.doc.Pages)), cMuted, 13)
 				}),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 10, Bottom: 4}.Layout(gtx, func(gtx C) D {
 						m := op.Record(gtx.Ops)
 						dims := layout.Inset{Top: 9, Bottom: 9, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
 							gtx.Constraints.Min.X = gtx.Constraints.Max.X
-							ed := material.Editor(a.th, &s.field, "example.com  or  12")
+							ed := material.Editor(a.th, &s.field, trText("example.com  or  12"))
 							ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(14)
 							return ed.Layout(gtx)
 						})
@@ -153,7 +153,7 @@ func (a *App) linkBody(gtx C) {
 					if s.problem == "" {
 						return a.text(gtx, "In exported PDFs the object becomes clickable too.", cMuted, 12)
 					}
-					return a.text(gtx, s.problem, cDanger, 12)
+					return a.rawText(gtx, s.problem, cDanger, 12)
 				}),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Top: 14}.Layout(gtx, func(gtx C) D {

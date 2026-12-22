@@ -140,6 +140,23 @@ static void mb_install(char *titles) {
 		}];
 	});
 }
+// mb_refresh updates the top-level titles after the app language changes.
+// The menu objects stay in place; their contents are refilled when opened.
+static void mb_refresh(char *titles) {
+	NSString *all = [NSString stringWithUTF8String:titles];
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (mb_del == nil || NSApp.mainMenu == nil) return;
+		NSArray *parts = [all componentsSeparatedByString:@"\n"];
+		NSUInteger i = 0;
+		for (NSMenuItem *top in [NSApp.mainMenu itemArray]) {
+			if (i >= parts.count) break;
+			NSString *t = parts[i++];
+			top.title = t;
+			top.submenu.title = t;
+		}
+	});
+}
+
 // mb_quit quits the app as Quit in the menu does.
 static void mb_quit(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
@@ -151,6 +168,8 @@ import (
 	"strings"
 	"sync"
 	"unsafe"
+
+	"dot/internal/i18n"
 )
 
 // Native: the system has a menu bar for the app.
@@ -170,7 +189,7 @@ func Install(menus func() []Menu, run func(id string)) {
 		menusFn, runFn = menus, run
 		var titles []string
 		for _, m := range menus() {
-			titles = append(titles, m.Title)
+			titles = append(titles, i18n.T(m.Title))
 		}
 		c := C.CString(strings.Join(titles, "\n"))
 		defer C.free(unsafe.Pointer(c))
@@ -178,9 +197,28 @@ func Install(menus func() []Menu, run func(id string)) {
 	})
 }
 
+// Refresh updates native menu titles after a language change. Menu items
+// are rebuilt by fill whenever a menu opens.
+func Refresh() {
+	if menusFn == nil {
+		return
+	}
+	var titles []string
+	for _, m := range menusFn() {
+		titles = append(titles, i18n.T(m.Title))
+	}
+	c := C.CString(strings.Join(titles, "\n"))
+	defer C.free(unsafe.Pointer(c))
+	C.mb_refresh(c)
+}
+
 func add(menu C.uintptr_t, items []Item) {
 	for _, it := range items {
-		id, label := C.CString(it.ID), C.CString(it.Label)
+		labelText := it.Label
+		if !it.Raw {
+			labelText = i18n.T(labelText)
+		}
+		id, label := C.CString(it.ID), C.CString(labelText)
 		sub := C.mb_add(menu, id, label, C.uint(it.Key), C.int(it.Mods), flag(it.Off), flag(it.On), flag(it.Sub != nil))
 		C.free(unsafe.Pointer(id))
 		C.free(unsafe.Pointer(label))
@@ -199,7 +237,11 @@ func flag(b bool) C.int {
 
 func fill(menu uintptr, title string) {
 	for _, m := range menusFn() {
-		if m.Title == title {
+		match := m.Title == title
+		for _, lang := range i18n.Supported() {
+			match = match || i18n.TFor(lang, m.Title) == title
+		}
+		if match {
 			add(C.uintptr_t(menu), m.Items)
 		}
 	}

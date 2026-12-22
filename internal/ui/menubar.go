@@ -92,7 +92,12 @@ func flatten(items []menubar.Item) (out []menubar.Item) {
 		}
 		for _, s := range it.Sub {
 			if s.Label != "" {
-				s.Label = "    " + s.Label
+				label := s.Label
+				if !s.Raw {
+					label = trText(label)
+				}
+				s.Label = "    " + label
+				s.Raw = true // the label is already rendered, including its indentation
 				out = append(out, s)
 			}
 		}
@@ -159,7 +164,7 @@ func (b *menuBar) title(gtx C, a *App, i int, name string, h int) D {
 	c := &b.titles[i]
 	return c.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min = image.Point{}
-		m := recordWidget(gtx, func(gtx C) D { return a.text(gtx, name, cText, 13) })
+		m := recordWidget(gtx, func(gtx C) D { return a.textValue(gtx, trText(name), cText, 13) })
 		size := image.Pt(m.dims.Size.X+2*gtx.Dp(9), h)
 		if b.open == i+1 || c.Hovered() {
 			r := image.Rectangle{Max: size}
@@ -214,12 +219,13 @@ func (b *menuBar) item(gtx C, a *App, it menubar.Item) D {
 				}),
 				layout.Flexed(1, func(gtx C) D {
 					return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
-						l := material.Body2(a.th, it.Label)
+						label := textForDisplay(it.Label, it.Raw)
+						l := material.Body2(a.th, label)
 						l.Color, l.TextSize, l.MaxLines = col, unit.Sp(13), 1
 						return l.Layout(gtx)
 					})
 				}),
-				layout.Rigid(func(gtx C) D { return a.text(gtx, it.Keys, cMuted, 12) }),
+				layout.Rigid(func(gtx C) D { return a.rawText(gtx, it.Keys, cMuted, 12) }),
 			)
 		})
 	}

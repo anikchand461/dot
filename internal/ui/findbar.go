@@ -121,7 +121,7 @@ func (a *App) findBar(gtx C) D {
 				m := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 7, Bottom: 7, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					ed := material.Editor(a.th, &s.field, "Find in PDF")
+					ed := material.Editor(a.th, &s.field, trText("Find in PDF"))
 					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(14)
 					return ed.Layout(gtx)
 				})
@@ -139,7 +139,7 @@ func (a *App) findBar(gtx C) D {
 				if bad {
 					col = cDanger
 				}
-				return layout.Inset{Left: 8, Right: 4}.Layout(gtx, func(gtx C) D { return a.text(gtx, msg, col, 12.5) })
+				return layout.Inset{Left: 8, Right: 4}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, msg, col, 12.5) })
 			}),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &s.prev, gUp, false, "Previous  "+kb(kSC|kShift, "G").label()) }),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &s.next, gDown, false, "Next  ↵") }),

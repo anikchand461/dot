@@ -128,7 +128,7 @@ func (a *App) noteAction(act action, n *noteInfo) {
 		n.click.Click()
 	case actNoteWindow:
 		if n.path == a.path { // not twice: each would save over the other
-			a.notify(n.name + " is open in this window")
+			a.notifyRaw(n.name + " is open in this window")
 			return
 		}
 		a.newWindow(n.path)

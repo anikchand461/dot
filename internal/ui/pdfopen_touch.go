@@ -48,7 +48,7 @@ func (a *App) openPDFTouch(path string) {
 		return func() {
 			a.loading = ""
 			if err != nil {
-				a.notify("Couldn't open PDF: " + err.Error())
+				a.notifyRaw("Couldn't open PDF: " + err.Error())
 				return
 			}
 			a.setDocument(document.NewPDFDocument(path, sizes), notes)

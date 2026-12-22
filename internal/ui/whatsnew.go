@@ -107,7 +107,7 @@ func (a *App) whatsNewCard(gtx C) {
 	var rows []layout.Widget
 	if n.Intro != "" {
 		rows = append(rows, func(gtx C) D {
-			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, n.Intro, cText, 14) })
+			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, n.Intro, cText, 14) })
 		})
 	}
 	for _, s := range n.Sections {
@@ -128,7 +128,7 @@ func (a *App) whatsNewCard(gtx C) {
 							paint.FillShape(gtx.Ops, onCard(hueViolet), clip.Ellipse{Max: image.Pt(sz, sz)}.Op(gtx.Ops))
 							return D{Size: image.Pt(gtx.Dp(16), sz)}
 						}),
-						layout.Flexed(1, func(gtx C) D { return a.text(gtx, p, cText, 13.5) }),
+						layout.Flexed(1, func(gtx C) D { return a.rawText(gtx, p, cText, 13.5) }),
 					)
 				})
 			})
@@ -146,7 +146,7 @@ func (a *App) whatsNewCard(gtx C) {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx C) D { return a.text(gtx, "UPDATED", onCard(huePink), 12) }),
 							layout.Rigid(func(gtx C) D {
-								l := material.H5(a.th, "What's new in dot! "+update.Version)
+								l := material.H5(a.th, trText("What's new in dot!")+" "+update.Version)
 								l.Font.Weight, l.Color = font.Bold, cText
 								return l.Layout(gtx)
 							}),

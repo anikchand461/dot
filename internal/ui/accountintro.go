@@ -53,7 +53,11 @@ func (a *App) accountIntro(gtx C) {
 		paint.FillShape(gtx.Ops, color.NRGBA{0, 0, 0, 0xa0}, clip.Rect{Max: gtx.Constraints.Max}.Op())
 		return D{Size: gtx.Constraints.Max}
 	})
-	point := func(n string, col color.NRGBA, head, body string) layout.FlexChild {
+	point := func(n string, col color.NRGBA, head, body string, raw ...bool) layout.FlexChild {
+		bodyLabel := trText(body)
+		if len(raw) > 0 && raw[0] {
+			bodyLabel = body
+		}
 		return layout.Rigid(func(gtx C) D {
 			return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{}.Layout(gtx,
@@ -68,11 +72,11 @@ func (a *App) accountIntro(gtx C) {
 					layout.Flexed(1, func(gtx C) D {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx C) D {
-								l := material.Body1(a.th, head)
+								l := material.Body1(a.th, trText(head))
 								l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(14.5)
 								return l.Layout(gtx)
 							}),
-							layout.Rigid(func(gtx C) D { return a.text(gtx, body, cMuted, 13) }),
+							layout.Rigid(func(gtx C) D { return a.textValue(gtx, bodyLabel, cMuted, 13) }),
 						)
 					}),
 				)
@@ -90,7 +94,7 @@ func (a *App) accountIntro(gtx C) {
 			return layout.UniformInset(14).Layout(gtx, func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						l := material.H5(a.th, "Your progress and your Google account")
+						l := material.H5(a.th, trText("Your progress and your Google account"))
 						l.Font.Weight, l.Color = font.Bold, cText
 						return l.Layout(gtx)
 					}),
@@ -99,7 +103,7 @@ func (a *App) accountIntro(gtx C) {
 							return a.text(gtx, "You can now sign in with Google (optional) to join the Leaderboard and keep your progress safe on any computer. Before you do, here's how it works:", cMuted, 13.5)
 						})
 					}),
-					point("1", hueViolet, "Your first account gets your progress", first),
+					point("1", hueViolet, "Your first account gets your progress", first, true),
 					point("2", huePink, "Another account starts fresh", "Sign in with a different Google account and its dashboard starts from zero. Your first account's progress isn't lost."),
 					point("3", podiumGreen, "Switching back brings it all back", "Sign in with your first account again, here or on any computer, and everything is there."),
 					point("4", podiumBlue, "Signed out, you start fresh", "Without an account dot! works fully offline, with a new dashboard."),

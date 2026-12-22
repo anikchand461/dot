@@ -110,9 +110,9 @@ func (a *App) checkUpdate(manual bool) {
 			case err != nil:
 				a.notify("Couldn't check for updates (offline?)")
 			case newer:
-				a.notify("dot! " + v + " is out · use Update on Home to get it")
+				a.notifyRaw("dot! " + v + " is out · use Update on Home to get it")
 			default:
-				a.notify("dot! " + update.Version + " is the latest version")
+				a.notifyRaw("dot! " + update.Version + " is the latest version")
 			}
 		}
 	})
@@ -147,12 +147,12 @@ func (a *App) getUpdate(rel update.Release) {
 		return
 	case got == rel.Version && !update.NeedsRestart: // Android: its install screen again
 		if err := update.Install(); err != nil {
-			a.notify("Couldn't open the installer: " + err.Error())
+			a.notifyRaw("Couldn't open the installer: " + err.Error())
 		}
 		return
 	case got == rel.Version:
 		if err := update.RestartWhenQuit(); err != nil {
-			a.notify("Couldn't restart: " + err.Error() + " · quit and open dot! to update")
+			a.notifyRaw("Couldn't restart: " + err.Error() + " · quit and open dot! to update")
 			return
 		}
 		quitAll()
@@ -164,7 +164,7 @@ func (a *App) getUpdate(rel update.Release) {
 	updates.Lock()
 	updates.getting, updates.progress, updates.shown = true, 0, 0
 	updates.Unlock()
-	a.notify("Downloading dot! " + rel.Version + "…")
+	a.notifyRaw("Downloading dot! " + rel.Version + "…")
 	a.async(func() func() {
 		var last time.Time
 		err := update.Download(context.Background(), rel, func(done, total int64) {
@@ -193,7 +193,7 @@ func (a *App) getUpdate(rel update.Release) {
 		}
 		return func() {
 			if err != nil {
-				a.notify("Couldn't download the update (" + err.Error() + ") · opening its page instead")
+				a.notifyRaw("Couldn't download the update (" + err.Error() + ") · opening its page instead")
 				openExternal(rel.URL)
 				return
 			}
@@ -204,7 +204,7 @@ func (a *App) getUpdate(rel update.Release) {
 			if cleaned > 0 {
 				msg += " · the old installer from Downloads is in the Trash"
 			}
-			a.notify(msg)
+			a.notifyRaw(msg)
 		}
 	})
 }

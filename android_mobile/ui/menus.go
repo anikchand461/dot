@@ -188,7 +188,9 @@ func menus(st menuState, native bool) []menubar.Menu {
 
 	recent := []menubar.Item{}
 	for _, p := range st.recent[:min(len(st.recent), 10)] {
-		recent = append(recent, fixed("recent:"+p, filepath.Base(p), binding{}, false))
+		it := fixed("recent:"+p, filepath.Base(p), binding{}, false)
+		it.Raw = true
+		recent = append(recent, it)
 	}
 	if len(recent) > 0 {
 		recent = append(recent, sep, fixed("clearRecent", "Clear Menu", binding{}, false))

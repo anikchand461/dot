@@ -160,7 +160,7 @@ func (cp *colorPicker) Layout(gtx C, th *material.Theme, focused bool) D {
 						gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(96), gtx.Dp(96)
 						m := op.Record(gtx.Ops)
 						dims := layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
-							ed := material.Editor(th, &cp.hex, "#RRGGBB")
+							ed := material.Editor(th, &cp.hex, trText("#RRGGBB"))
 							ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
 							return ed.Layout(gtx)
 						})
@@ -172,7 +172,7 @@ func (cp *colorPicker) Layout(gtx C, th *material.Theme, focused bool) D {
 				}),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
-						l := material.Caption(th, "Enter ↵ to apply")
+						l := material.Caption(th, trText("Enter ↵ to apply"))
 						l.Color = cMuted
 						return l.Layout(gtx)
 					})

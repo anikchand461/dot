@@ -280,7 +280,7 @@ func (a *App) paletteField(gtx C, stretch float32) D {
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
 			layout.Flexed(1, func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				ed := material.Editor(a.th, &p.field, "Search notebooks, pages, settings, actions…")
+				ed := material.Editor(a.th, &p.field, trText("Search notebooks, pages, settings, actions…"))
 				ed.Color = faded(cText, reveal)
 				ed.HintColor = faded(cMuted, reveal)
 				ed.TextSize = unit.Sp(17)
@@ -309,7 +309,7 @@ func (a *App) paletteList(gtx C, w, most int, unfolded bool) D {
 			return layout.Inset{Top: 24, Bottom: 24}.Layout(gtx, func(gtx C) D {
 				gtx.Constraints.Min.X = w
 				return layout.Center.Layout(gtx, func(gtx C) D {
-					return a.text(gtx, "Nothing called “"+strings.TrimSpace(p.field.Text())+"”", cMuted, 14)
+					return a.rawText(gtx, "Nothing called “"+strings.TrimSpace(p.field.Text())+"”", cMuted, 14)
 				})
 			})
 		}
@@ -335,7 +335,7 @@ func (a *App) paletteList(gtx C, w, most int, unfolded bool) D {
 
 func (a *App) paletteHead(gtx C, head string) D {
 	return layout.Inset{Top: 10, Bottom: 4, Left: 20}.Layout(gtx, func(gtx C) D {
-		l := material.Body2(a.th, head)
+		l := material.Body2(a.th, trText(head))
 		l.Color, l.TextSize, l.Font.Weight = cMuted, unit.Sp(11.5), font.SemiBold
 		return l.Layout(gtx)
 	})
@@ -454,7 +454,7 @@ func (a *App) paletteFooter(gtx C) D {
 				}))
 			}
 			ch = append(ch, layout.Rigid(func(gtx C) D {
-				return layout.Inset{Left: 2, Right: 16}.Layout(gtx, func(gtx C) D { return a.text(gtx, what, cMuted, 12) })
+				return layout.Inset{Left: 2, Right: 16}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, what, cMuted, 12) })
 			}))
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
 		})

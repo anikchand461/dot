@@ -160,64 +160,64 @@ func laserGlyph(gtx C, sz int, col color.NRGBA) {
 }
 
 var (
-	gLaser     = glyph(laserGlyph)
-	gCrop      = iconGlyph(icons.ImageCrop)
-	gFill      = iconGlyph(icons.EditorFormatColorFill)
-	gWindow    = iconGlyph(icons.ActionOpenInNew)
-	gHome      = iconGlyph(icons.ActionHome)
-	gSearch    = iconGlyph(icons.ActionSearch)
-	gRename    = iconGlyph(icons.EditorModeEdit)
-	gChevron   = iconGlyph(icons.NavigationExpandMore)
-	gImage     = iconGlyph(icons.EditorInsertPhoto)
-	gPDF       = iconGlyph(icons.ImagePictureAsPDF)
-	gSelect    = glyph(lassoGlyph)
-	gArrow     = glyph(arrowGlyph)
-	gPen       = iconGlyph(icons.ContentCreate)
-	gHighlight = iconGlyph(icons.EditorHighlight)
-	gEraser    = glyph(eraserGlyph)
-	gShape     = glyph(shapesGlyph)
-	gText      = iconGlyph(icons.EditorTextFields)
-	gHand      = iconGlyph(icons.ActionPanTool)
-	gUndo      = iconGlyph(icons.ContentUndo)
-	gRedo      = iconGlyph(icons.ContentRedo)
-	gMenu      = iconGlyph(icons.NavigationMenu)
-	gPages     = iconGlyph(icons.ActionViewAgenda)
-	gGrid      = iconGlyph(icons.ActionViewModule)
-	gSetup     = iconGlyph(icons.ActionDescription)
-	gAdd       = iconGlyph(icons.ContentAdd)
-	gDelete    = iconGlyph(icons.ActionDelete)
-	gDownload  = iconGlyph(icons.FileFileDownload)
-	gCopy      = iconGlyph(icons.ContentContentCopy)
+	gLaser       = glyph(laserGlyph)
+	gCrop        = iconGlyph(icons.ImageCrop)
+	gFill        = iconGlyph(icons.EditorFormatColorFill)
+	gWindow      = iconGlyph(icons.ActionOpenInNew)
+	gHome        = iconGlyph(icons.ActionHome)
+	gSearch      = iconGlyph(icons.ActionSearch)
+	gRename      = iconGlyph(icons.EditorModeEdit)
+	gChevron     = iconGlyph(icons.NavigationExpandMore)
+	gImage       = iconGlyph(icons.EditorInsertPhoto)
+	gPDF         = iconGlyph(icons.ImagePictureAsPDF)
+	gSelect      = glyph(lassoGlyph)
+	gArrow       = glyph(arrowGlyph)
+	gPen         = iconGlyph(icons.ContentCreate)
+	gHighlight   = iconGlyph(icons.EditorHighlight)
+	gEraser      = glyph(eraserGlyph)
+	gShape       = glyph(shapesGlyph)
+	gText        = iconGlyph(icons.EditorTextFields)
+	gHand        = iconGlyph(icons.ActionPanTool)
+	gUndo        = iconGlyph(icons.ContentUndo)
+	gRedo        = iconGlyph(icons.ContentRedo)
+	gMenu        = iconGlyph(icons.NavigationMenu)
+	gPages       = iconGlyph(icons.ActionViewAgenda)
+	gGrid        = iconGlyph(icons.ActionViewModule)
+	gSetup       = iconGlyph(icons.ActionDescription)
+	gAdd         = iconGlyph(icons.ContentAdd)
+	gDelete      = iconGlyph(icons.ActionDelete)
+	gDownload    = iconGlyph(icons.FileFileDownload)
+	gCopy        = iconGlyph(icons.ContentContentCopy)
 	gRotateLeft  = iconGlyph(icons.ImageRotateLeft)
 	gRotateRight = iconGlyph(icons.ImageRotateRight)
 	gCheck       = iconGlyph(icons.NavigationCheck)
-	gUp        = iconGlyph(icons.NavigationArrowUpward)
-	gDown      = iconGlyph(icons.NavigationArrowDownward)
-	gZoomIn    = iconGlyph(icons.ContentAdd)
-	gZoomOut   = iconGlyph(icons.ContentRemoveCircleOutline)
-	gFit       = iconGlyph(icons.ActionAspectRatio)
-	gClose     = iconGlyph(icons.NavigationClose)
-	gExport    = iconGlyph(icons.FileFileDownload)
-	gHelp      = iconGlyph(icons.ActionHelpOutline)
-	gKeyboard  = iconGlyph(icons.HardwareKeyboard)
-	gFront     = iconGlyph(icons.ActionFlipToFront)
-	gDropper   = iconGlyph(icons.ImageColorize)
-	gLock      = iconGlyph(icons.ActionLockOutline)
-	gLink      = iconGlyph(icons.ContentLink)
-	gSplit     = iconGlyph(icons.ActionViewColumn)
-	gSwap      = iconGlyph(icons.ActionSwapHoriz)
-	gStar      = iconGlyph(icons.ToggleStarBorder)
-	gStickers  = iconGlyph(icons.EditorInsertEmoticon)
-	gZoomWin   = iconGlyph(icons.ActionZoomIn)
-	gLeft      = iconGlyph(icons.NavigationChevronLeft)
-	gRight     = iconGlyph(icons.NavigationChevronRight)
-	gReturn    = iconGlyph(icons.HardwareKeyboardReturn)
-	gMinus     = iconGlyph(icons.ContentRemove)
-	gBack      = iconGlyph(icons.ActionFlipToBack)
-	gGroup     = groupGlyph
-	gSend      = iconGlyph(icons.ContentSend)
-	gBullets   = iconGlyph(icons.EditorFormatListBulleted)
-	gTasks     = iconGlyph(icons.ToggleCheckBox)
+	gUp          = iconGlyph(icons.NavigationArrowUpward)
+	gDown        = iconGlyph(icons.NavigationArrowDownward)
+	gZoomIn      = iconGlyph(icons.ContentAdd)
+	gZoomOut     = iconGlyph(icons.ContentRemoveCircleOutline)
+	gFit         = iconGlyph(icons.ActionAspectRatio)
+	gClose       = iconGlyph(icons.NavigationClose)
+	gExport      = iconGlyph(icons.FileFileDownload)
+	gHelp        = iconGlyph(icons.ActionHelpOutline)
+	gKeyboard    = iconGlyph(icons.HardwareKeyboard)
+	gFront       = iconGlyph(icons.ActionFlipToFront)
+	gDropper     = iconGlyph(icons.ImageColorize)
+	gLock        = iconGlyph(icons.ActionLockOutline)
+	gLink        = iconGlyph(icons.ContentLink)
+	gSplit       = iconGlyph(icons.ActionViewColumn)
+	gSwap        = iconGlyph(icons.ActionSwapHoriz)
+	gStar        = iconGlyph(icons.ToggleStarBorder)
+	gStickers    = iconGlyph(icons.EditorInsertEmoticon)
+	gZoomWin     = iconGlyph(icons.ActionZoomIn)
+	gLeft        = iconGlyph(icons.NavigationChevronLeft)
+	gRight       = iconGlyph(icons.NavigationChevronRight)
+	gReturn      = iconGlyph(icons.HardwareKeyboardReturn)
+	gMinus       = iconGlyph(icons.ContentRemove)
+	gBack        = iconGlyph(icons.ActionFlipToBack)
+	gGroup       = groupGlyph
+	gSend        = iconGlyph(icons.ContentSend)
+	gBullets     = iconGlyph(icons.EditorFormatListBulleted)
+	gTasks       = iconGlyph(icons.ToggleCheckBox)
 )
 
 // iconBtn is a square, rounded icon button with an optional tooltip.
@@ -342,7 +342,7 @@ func (a *App) iconBtnShape(gtx C, c *widget.Clickable, g glyph, active bool, tip
 		g(gtx, isz, col)
 		t.Pop()
 		if tip != "" && c.Hovered() {
-			a.tooltip(gtx, tip, image.Pt(sz/2, sz+gtx.Dp(6)))
+			a.rawTooltip(gtx, tip, image.Pt(sz/2, sz+gtx.Dp(6)))
 		}
 		return D{Size: rect.Max}
 	})
@@ -353,8 +353,23 @@ func (a *App) tooltip(gtx C, text string, anchor image.Point) {
 	a.tooltipClamped(gtx, text, anchor, math.MinInt, math.MaxInt)
 }
 
+// rawTooltip is tooltip for values that are not interface labels, such as
+// user names, paths, and other dynamic content.
+func (a *App) rawTooltip(gtx C, text string, anchor image.Point) {
+	a.rawTooltipClamped(gtx, text, anchor, math.MinInt, math.MaxInt)
+}
+
 // tooltipClamped draws a tooltip centred under anchor, clamped horizontally to [minX, maxX].
 func (a *App) tooltipClamped(gtx C, text string, anchor image.Point, minX, maxX int) {
+	a.drawTooltip(gtx, textForDisplay(text, false), anchor, minX, maxX)
+}
+
+// rawTooltipClamped is tooltipClamped for dynamic, untranslated values.
+func (a *App) rawTooltipClamped(gtx C, text string, anchor image.Point, minX, maxX int) {
+	a.drawTooltip(gtx, textForDisplay(text, true), anchor, minX, maxX)
+}
+
+func (a *App) drawTooltip(gtx C, text string, anchor image.Point, minX, maxX int) {
 	m := op.Record(gtx.Ops)
 	l := material.Body2(a.th, text)
 	l.Color = darkPalette.text // tooltips stay dark in both themes
@@ -379,12 +394,30 @@ func (a *App) chip(gtx C, c *widget.Clickable, label string, active bool) D {
 	return a.labelledChip(gtx, c, label, active, false)
 }
 
+// rawChip is chip for dynamic values that must remain verbatim.
+func (a *App) rawChip(gtx C, c *widget.Clickable, label string, active bool) D {
+	return a.rawLabelledChip(gtx, c, label, active, false)
+}
+
 // actionChip is a text chip that announces a one-shot button action.
 func (a *App) actionChip(gtx C, c *widget.Clickable, label string) D {
 	return a.labelledChip(gtx, c, label, false, true)
 }
 
+// rawActionChip is actionChip for dynamic values that must remain verbatim.
+func (a *App) rawActionChip(gtx C, c *widget.Clickable, label string) D {
+	return a.rawLabelledChip(gtx, c, label, false, true)
+}
+
 func (a *App) labelledChip(gtx C, c *widget.Clickable, label string, active, button bool) D {
+	return a.labelledChipText(gtx, c, textForDisplay(label, false), active, button)
+}
+
+func (a *App) rawLabelledChip(gtx C, c *widget.Clickable, label string, active, button bool) D {
+	return a.labelledChipText(gtx, c, textForDisplay(label, true), active, button)
+}
+
+func (a *App) labelledChipText(gtx C, c *widget.Clickable, label string, active, button bool) D {
 	return layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
 		return c.Layout(gtx, func(gtx C) D {
 			if button {
@@ -482,6 +515,15 @@ func pill(gtx C, w layout.Widget) D {
 }
 
 func (a *App) title(gtx C, s string) D {
+	return a.titleText(gtx, textForDisplay(s, false))
+}
+
+// rawTitle is title for dynamic values that must remain verbatim.
+func (a *App) rawTitle(gtx C, s string) D {
+	return a.titleText(gtx, textForDisplay(s, true))
+}
+
+func (a *App) titleText(gtx C, s string) D {
 	l := material.Body2(a.th, s)
 	l.Color = cMuted
 	l.TextSize = unit.Sp(11.5)
@@ -490,6 +532,15 @@ func (a *App) title(gtx C, s string) D {
 }
 
 func (a *App) text(gtx C, s string, col color.NRGBA, size float32) D {
+	return a.textValue(gtx, textForDisplay(s, false), col, size)
+}
+
+// rawText is text for dynamic values that must remain verbatim.
+func (a *App) rawText(gtx C, s string, col color.NRGBA, size float32) D {
+	return a.textValue(gtx, textForDisplay(s, true), col, size)
+}
+
+func (a *App) textValue(gtx C, s string, col color.NRGBA, size float32) D {
 	l := material.Body2(a.th, s)
 	l.Color = col
 	l.TextSize = unit.Sp(size)
@@ -501,7 +552,7 @@ func (a *App) slider(gtx C, f *widget.Float, label, value string) D {
 		layout.Rigid(func(gtx C) D {
 			return layout.Flex{}.Layout(gtx,
 				layout.Flexed(1, func(gtx C) D { return a.text(gtx, label, cText, 13) }),
-				layout.Rigid(func(gtx C) D { return a.text(gtx, value, cMuted, 13) }),
+				layout.Rigid(func(gtx C) D { return a.rawText(gtx, value, cMuted, 13) }),
 			)
 		}),
 		layout.Rigid(func(gtx C) D {

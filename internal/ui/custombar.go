@@ -232,7 +232,7 @@ func (a *App) barBody(gtx C) {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					l := material.H6(a.th, "Customise tool bar")
+					l := material.H6(a.th, trText("Customise tool bar"))
 					l.Color = cText
 					return layout.Inset{Bottom: 4}.Layout(gtx, l.Layout)
 				}),
@@ -294,7 +294,7 @@ func (a *App) barList(gtx C) D {
 		lg := gtx
 		lg.Constraints.Min = image.Point{}
 		lg.Constraints.Max.X = w - gtx.Dp(140)
-		a.text(lg, it.name, col, 14)
+		a.rawText(lg, it.name, col, 14)
 		lt.Pop()
 		st := op.Offset(image.Pt(w-gtx.Dp(62), (row-gtx.Dp(26))/2)).Push(gtx.Ops)
 		a.onOff(gtx, s.show[it.id], it.name+" on the tool bar")

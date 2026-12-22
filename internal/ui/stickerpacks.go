@@ -328,9 +328,9 @@ func (a *App) installPack(p stickerPack) {
 			saveInstalledPackVersions(u.installed)
 			a.stickerUI.loaded = false // the panel reloads with the new stickers
 			if len(problems) > 0 {
-				a.notify(fmt.Sprintf("Installed %d of %s's stickers (%d couldn't be downloaded)", n, p.Name, len(problems)))
+				a.notifyRaw(fmt.Sprintf("Installed %d of %s's stickers (%d couldn't be downloaded)", n, p.Name, len(problems)))
 			} else {
-				a.notify(fmt.Sprintf("Installed %s: %d new stickers are in your Stickers panel", p.Name, n))
+				a.notifyRaw(fmt.Sprintf("Installed %s: %d new stickers are in your Stickers panel", p.Name, n))
 			}
 		}
 		a.redraw()
@@ -655,7 +655,7 @@ func (a *App) packBody(gtx C) {
 			head := func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx C) D {
-						l := material.H6(a.th, "Sticker packs")
+						l := material.H6(a.th, trText("Sticker packs"))
 						l.Color = cText
 						return l.Layout(gtx)
 					}),
@@ -690,7 +690,7 @@ func (a *App) packList(gtx C) D {
 	case u.problem != "" && !u.fetched:
 		return layout.Inset{Top: 4, Bottom: 8}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, func(gtx C) D { return a.text(gtx, u.problem, cDanger, 13) }),
+				layout.Flexed(1, func(gtx C) D { return a.rawText(gtx, u.problem, cDanger, 13) }),
 				layout.Rigid(func(gtx C) D { return a.chip(gtx, &u.retry, "Try again", false) }),
 			)
 		})
@@ -725,7 +725,7 @@ func (a *App) packRow(gtx C, p stickerPack) D {
 							if p.Count > 0 {
 								name += fmt.Sprintf("  ·  %d stickers", p.Count)
 							}
-							return a.text(gtx, name, cText, 15)
+							return a.rawText(gtx, name, cText, 15)
 						}),
 						layout.Rigid(func(gtx C) D {
 							if p.Description == "" && p.License == "" {
@@ -739,7 +739,7 @@ func (a *App) packRow(gtx C, p stickerPack) D {
 									}
 									s += p.License
 								}
-								return a.text(gtx, s, cMuted, 12)
+								return a.rawText(gtx, s, cMuted, 12)
 							})
 						}),
 						layout.Rigid(func(gtx C) D {
@@ -747,7 +747,7 @@ func (a *App) packRow(gtx C, p stickerPack) D {
 							if !ok || st.problem == "" {
 								return D{}
 							}
-							return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D { return a.text(gtx, st.problem, cDanger, 12) })
+							return layout.Inset{Top: 2}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, st.problem, cDanger, 12) })
 						}),
 					)
 				}),
@@ -762,7 +762,7 @@ func (a *App) packRow(gtx C, p stickerPack) D {
 								return a.text(gtx, "Downloading…", cMuted, 13)
 							}
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx C) D { return a.text(gtx, fmt.Sprintf("%d of %d…", st.done, st.total), cMuted, 13) }),
+								layout.Rigid(func(gtx C) D { return a.rawText(gtx, fmt.Sprintf("%d of %d…", st.done, st.total), cMuted, 13) }),
 								layout.Rigid(func(gtx C) D {
 									w := gtx.Dp(72)
 									return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D {
@@ -788,7 +788,7 @@ func (a *App) packRow(gtx C, p stickerPack) D {
 					if u.installed[p.ID] > 0 && u.installed[p.ID] < p.Version {
 						label = "Update"
 					}
-					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &st.btn, label, false) })
+					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.rawChip(gtx, &st.btn, label, false) })
 				}),
 			)
 		}),

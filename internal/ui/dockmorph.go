@@ -167,7 +167,7 @@ func (a *App) orbWith(gtx C, c *widget.Clickable, size int, tipText string) D {
 		a.toolGlyph()(gtx, isz, cWhite)
 		t.Pop()
 		if c.Hovered() {
-			a.tooltip(gtx, tipText, image.Pt(size/2, size+gtx.Dp(6)))
+			a.rawTooltip(gtx, tipText, image.Pt(size/2, size+gtx.Dp(6)))
 		}
 		return D{Size: image.Pt(size, size)}
 	})

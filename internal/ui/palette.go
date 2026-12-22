@@ -329,7 +329,7 @@ func (a *App) paletteAll() []paletteItem {
 				case path == a.path && a.home:
 					a.leaveHome()
 				case path == a.path:
-					a.notify(filepath.Base(path) + " is already open")
+					a.notifyRaw(filepath.Base(path) + " is already open")
 				default:
 					a.openAsync(path, nil)
 				}

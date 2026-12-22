@@ -55,7 +55,7 @@ func (a *App) homeChips() []layout.Widget {
 								return D{Size: r.Max}
 							}),
 							layout.Rigid(func(gtx C) D {
-								return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, 12.5) })
+								return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, label, cText, 12.5) })
 							}),
 						)
 					})
@@ -98,7 +98,7 @@ func (a *App) sectionTitle(gtx C, s string, c1, c2 color.NRGBA) D {
 		}),
 		layout.Rigid(func(gtx C) D {
 			return layout.Inset{Left: 9}.Layout(gtx, func(gtx C) D {
-				l := material.Body2(a.th, s)
+				l := material.Body2(a.th, trText(s))
 				l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(14)
 				return l.Layout(gtx)
 			})

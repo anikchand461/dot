@@ -69,7 +69,7 @@ func (a *App) favClicks(gtx C) {
 	if a.favAdd.Clicked(gtx) && len(a.cfg.PenFavs) < maxFavs {
 		a.cfg.PenFavs = append(a.cfg.PenFavs, a.currentFav())
 		changed = true
-		a.notify(fmt.Sprintf("Saved as favourite %d", len(a.cfg.PenFavs)))
+		a.notifyRaw(fmt.Sprintf("Saved as favourite %d", len(a.cfg.PenFavs)))
 	}
 	if changed {
 		settings.Save(a.collectSettings())
@@ -148,14 +148,14 @@ func (a *App) favButton(gtx C, i int, f settings.PenFav, active bool) D {
 		canvas.DrawStroke(gtx.Ops, st)
 		// Its key, small in the corner.
 		nt := op.Offset(image.Pt(tile.Max.X-gtx.Dp(8), tile.Max.Y-gtx.Dp(11))).Push(gtx.Ops)
-		a.text(gtx, strconv.Itoa(i+1), color.NRGBA{0x70, 0x72, 0x7c, 0xff}, 8)
+		a.rawText(gtx, strconv.Itoa(i+1), color.NRGBA{0x70, 0x72, 0x7c, 0xff}, 8)
 		nt.Pop()
 		if a.favBtns[i].Hovered() {
 			kind := "Highlighter"
 			if !f.Highlighter {
 				kind = ink.StyleNames[min(f.Style, len(ink.StyleNames)-1)]
 			}
-			a.tooltip(gtx, fmt.Sprintf("Favourite %d: %s · %.1f pt  (press %d)", i+1, kind, f.Width, i+1), image.Pt(sz/2, sz+gtx.Dp(6)))
+			a.rawTooltip(gtx, fmt.Sprintf("Favourite %d: %s · %.1f pt  (press %d)", i+1, kind, f.Width, i+1), image.Pt(sz/2, sz+gtx.Dp(6)))
 		}
 		return D{Size: r.Max}
 	})

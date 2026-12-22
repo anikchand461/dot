@@ -206,7 +206,7 @@ func (a *App) widthCard(gtx C) D {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(func(gtx C) D {
 							return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-								layout.Rigid(func(gtx C) D { return a.text(gtx, label+"  ", cMuted, 12) }),
+								layout.Rigid(func(gtx C) D { return a.rawText(gtx, label+"  ", cMuted, 12) }),
 								layout.Rigid(func(gtx C) D {
 									l := material.Body1(a.th, value)
 									l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(13.5)
@@ -243,7 +243,7 @@ func (a *App) toastCard(gtx C) D {
 					return D{Size: image.Pt(sz, sz)}
 				}),
 				layout.Rigid(layout.Spacer{Width: 10}.Layout),
-				layout.Rigid(func(gtx C) D { return a.text(gtx, a.toast, cText, 13) }),
+				layout.Rigid(func(gtx C) D { return a.rawText(gtx, a.toast, cText, 13) }),
 			)
 		})
 	})
@@ -271,13 +271,13 @@ func (a *App) popCard(gtx C, b stats.Badge, left float32) D {
 				layout.Rigid(layout.Spacer{Width: 14}.Layout),
 				layout.Flexed(1, func(gtx C) D {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return a.text(gtx, title, onCard(c1), 11.5) }),
+						layout.Rigid(func(gtx C) D { return a.rawText(gtx, title, onCard(c1), 11.5) }),
 						layout.Rigid(func(gtx C) D {
 							l := material.Body1(a.th, b.Name)
 							l.Font.Weight, l.Color, l.TextSize = font.SemiBold, cText, unit.Sp(14.5)
 							return l.Layout(gtx)
 						}),
-						layout.Rigid(func(gtx C) D { return a.text(gtx, b.Desc, cMuted, 12) }),
+						layout.Rigid(func(gtx C) D { return a.rawText(gtx, b.Desc, cMuted, 12) }),
 					)
 				}),
 			)

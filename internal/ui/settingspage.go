@@ -20,6 +20,7 @@ import (
 
 	"dot/internal/account"
 	"dot/internal/canvas"
+	"dot/internal/i18n"
 	"dot/internal/settings"
 	"dot/internal/update"
 )
@@ -42,12 +43,13 @@ type settingsState struct {
 	themeDrop                               widget.Clickable
 	themeOpen                               bool
 	themeList                               widget.List
+	languages                               [3]widget.Clickable
 	saves                                   [len(autosaves)]widget.Clickable
 	typingDelay                             [len(typingHideDelays)]widget.Clickable
 	motion, badges, hint, updates           widget.Bool
 	folder, reveal, page                    widget.Clickable
 	account, picture                        widget.Clickable
-	keys, tour, check, github, reset        widget.Clickable
+	keys, tour, intro, check, github, reset widget.Clickable
 	accents                                 []widget.Clickable
 	sizes, cards                            [3]widget.Clickable
 	startHome, startLast                    widget.Clickable
@@ -140,6 +142,11 @@ func (a *App) settingsClicks(gtx C) {
 		if s.themeBtn(i).Clicked(gtx) {
 			a.setTheme(t.id)
 			s.themeOpen = false
+		}
+	}
+	for i, lang := range i18n.Supported() {
+		if s.languages[i].Clicked(gtx) {
+			a.setLanguage(lang)
 		}
 	}
 	if s.recent.Clicked(gtx) {
@@ -313,6 +320,9 @@ func (a *App) settingsClicks(gtx C) {
 		a.leavePages()
 		a.tourUI = tourState{on: true, home: true, steps: homeTour}
 	}
+	if s.intro.Clicked(gtx) {
+		a.replayOnboarding()
+	}
 	if s.check.Clicked(gtx) {
 		if rel, ok := newerRelease(); ok {
 			a.getUpdate(rel)
@@ -341,7 +351,9 @@ func (a *App) resetSettings() {
 	d.SaveDir, d.Recent, d.RecentColors, d.PenFavs, d.Keys = old.SaveDir, old.Recent, old.RecentColors, old.PenFavs, old.Keys
 	d.TourDone, d.HomeTourDone, d.AccountIntroDone = old.TourDone, old.HomeTourDone, old.AccountIntroDone
 	d.SearchIntroDone, d.NotesSeen = old.SearchIntroDone, old.NotesSeen
+	d.OnboardingVersion, d.Language = old.OnboardingVersion, old.Language
 	a.cfg = d
+	i18n.Init(d.Language)
 	a.applySettings()
 	a.matchInk(a.doc.Pages[0])
 	a.homeUI.byName, motionOff = false, false
@@ -456,7 +468,7 @@ func (a *App) settingsView(gtx C) D {
 		for i, p := range canvas.TextPresets {
 			i, p := i, p
 			presets = append(presets, func(gtx C) D {
-				return a.chip(gtx, &s.stylePresets[i], p.Name,
+				return a.rawChip(gtx, &s.stylePresets[i], p.Name,
 					a.cv.TextBold == p.Bold && a.cv.TextItalic == p.Italic && a.cv.TextSize == p.Size)
 			})
 		}
@@ -471,7 +483,7 @@ func (a *App) settingsView(gtx C) D {
 		for i, sz := range textSizes {
 			i, sz := i, sz
 			styles = append(styles, func(gtx C) D {
-				return a.chip(gtx, &s.styleSizes[i], fmt.Sprintf("%d", int(sz)), a.cv.TextSize == sz)
+				return a.rawChip(gtx, &s.styleSizes[i], fmt.Sprintf("%d", int(sz)), a.cv.TextSize == sz)
 			})
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -481,6 +493,10 @@ func (a *App) settingsView(gtx C) D {
 		)
 	}
 	curTheme := currentTheme()
+	var languageChoices []segment
+	for i, lang := range i18n.Supported() {
+		languageChoices = append(languageChoices, segment{&s.languages[i], i18n.Name(lang), i18n.Current() == lang})
+	}
 	themePicks := func(gtx C) D { return a.themeDropdown(gtx, curTheme) }
 	colours := func(gtx C) D {
 		var ws []layout.Widget
@@ -502,6 +518,7 @@ func (a *App) settingsView(gtx C) D {
 	}
 
 	appearance := group{iconGlyph(icons.ImagePalette), "Appearance", []setting{
+		{"Language", "Choose the language used throughout dot!.", pick(languageChoices...)},
 		{"Theme", "", themePicks},
 		{"Accent colour", "For buttons and what's chosen.", colours},
 		{"Interface size", "Your pages stay the size they are.", size(&s.sizes, uiSize)},
@@ -559,6 +576,7 @@ func (a *App) settingsView(gtx C) D {
 		{"dot! " + update.Version, "", button(&s.check, checkGlyph, check)},
 		{"Check for updates daily", "Nothing is downloaded by itself.", on(&s.updates, "Check for updates daily")},
 		{"Keyboard shortcuts", "See and change every key.", button(&s.keys, gKeyboard, "Open")},
+		{"Replay intro", "Watch the animated writing tour again.", button(&s.intro, gHelp, "Play")},
 		{"Tour of Home", "", button(&s.tour, gHelp, "Take it")},
 		{"dot! on GitHub", "", button(&s.github, githubGlyph, "Open")},
 		{"Reset settings", "Your notebooks, saved pens and shortcuts stay.", button(&s.reset, gUndo, reset)},
@@ -649,7 +667,7 @@ func (a *App) settingsGroup(gtx C, g group, top int) D {
 				}),
 				layout.Rigid(layout.Spacer{Width: 8}.Layout),
 				layout.Rigid(func(gtx C) D {
-					l := material.Body2(a.th, g.name)
+					l := material.Body2(a.th, trText(g.name))
 					l.Color, l.TextSize, l.Font.Weight = cText, unit.Sp(14), font.SemiBold
 					return l.Layout(gtx)
 				}),
@@ -708,7 +726,7 @@ func (a *App) settingRow(gtx C, s setting, w int) D {
 	words := func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
-				l := material.Body2(a.th, s.name)
+				l := material.Body2(a.th, trText(s.name))
 				l.Color, l.TextSize, l.Font.Weight = cText, unit.Sp(13.5), font.Medium
 				return l.Layout(gtx)
 			}),
@@ -716,7 +734,7 @@ func (a *App) settingRow(gtx C, s setting, w int) D {
 				if s.about == "" {
 					return D{}
 				}
-				return layout.Inset{Top: 1}.Layout(gtx, func(gtx C) D { return a.text(gtx, s.about, cMuted, 12) })
+				return layout.Inset{Top: 1}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, s.about, cMuted, 12) })
 			}),
 		)
 	}
@@ -806,7 +824,7 @@ func (a *App) pageTitle(gtx C, name, sub string, right layout.Widget) D {
 		words := func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					l := material.Body1(a.th, name)
+					l := material.Body1(a.th, trText(name))
 					l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(20), 1
 					return l.Layout(gtx)
 				}),
@@ -814,7 +832,7 @@ func (a *App) pageTitle(gtx C, name, sub string, right layout.Widget) D {
 					if sub == "" {
 						return D{}
 					}
-					return a.text(gtx, sub, cMuted, 12.5)
+					return a.rawText(gtx, sub, cMuted, 12.5)
 				}),
 			)
 		}
@@ -858,7 +876,7 @@ func (a *App) themeDropdown(gtx C, cur themeDef) D {
 					layout.Rigid(func(gtx C) D {
 						gtx.Constraints.Min.X = gtx.Dp(124)
 						gtx.Constraints.Max.X = gtx.Dp(150)
-						l := material.Body2(a.th, cur.name)
+						l := material.Body2(a.th, trText(cur.name))
 						l.TextSize, l.Font.Weight, l.Color, l.MaxLines = unit.Sp(13), font.Medium, cText, 1
 						return l.Layout(gtx)
 					}),
@@ -952,7 +970,7 @@ func (a *App) themeMenu(gtx C, cur themeDef, w int) D {
 						top = 8
 					}
 					return layout.Inset{Top: unit.Dp(top), Bottom: 4, Left: 8}.Layout(gtx, func(gtx C) D {
-						l := material.Body2(a.th, e.head)
+						l := material.Body2(a.th, trText(e.head))
 						l.Color, l.TextSize, l.Font.Weight = cMuted, unit.Sp(10.5), font.SemiBold
 						return l.Layout(gtx)
 					})
@@ -968,7 +986,7 @@ func (a *App) themeMenu(gtx C, cur themeDef, w int) D {
 								layout.Rigid(func(gtx C) D { return a.themeDots(gtx, t, true) }),
 								layout.Rigid(layout.Spacer{Width: 10}.Layout),
 								layout.Flexed(1, func(gtx C) D {
-									l := material.Body2(a.th, t.name)
+									l := material.Body2(a.th, trText(t.name))
 									l.Color, l.TextSize, l.MaxLines = cText, unit.Sp(13), 1
 									if active {
 										l.Font.Weight = font.SemiBold
@@ -1010,7 +1028,7 @@ func (a *App) themeMenu(gtx C, cur themeDef, w int) D {
 // groupTitle is a quiet heading over a group of things.
 func (a *App) groupTitle(gtx C, s string) D {
 	return layout.Inset{Top: 4, Bottom: 10}.Layout(gtx, func(gtx C) D {
-		l := material.Body2(a.th, s)
+		l := material.Body2(a.th, trText(s))
 		l.Color, l.TextSize, l.Font.Weight = cMuted, unit.Sp(12.5), font.SemiBold
 		return l.Layout(gtx)
 	})

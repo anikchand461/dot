@@ -103,13 +103,13 @@ func (a *App) openProfile(name string, isNew bool) {
 	err := profile.Launch(name)
 	switch {
 	case errors.Is(err, profile.ErrRunning):
-		a.notify(profileLabel(name) + " is already open in another dot! window")
+		a.notifyRaw(profileLabel(name) + " is already open in another dot! window")
 	case err != nil:
-		a.notify(err.Error())
+		a.notifyRaw(err.Error())
 	case isNew:
 		a.notify("Opening a new window: sign in there with another account")
 	default:
-		a.notify("Opening " + profileLabel(name) + "…")
+		a.notifyRaw("Opening " + profileLabel(name) + "…")
 	}
 }
 

@@ -96,7 +96,7 @@ func (a *App) colorSection(gtx C, pal []color.NRGBA, cur color.NRGBA) D {
 				gDropper(gtx, d-gtx.Dp(10), cText)
 				t.Pop()
 				if a.dropper.Hovered() {
-					a.tooltip(gtx, tip("Pick a colour from the page", actEyedropper), image.Pt(d/2, d+gtx.Dp(4)))
+					a.rawTooltip(gtx, tip("Pick a colour from the page", actEyedropper), image.Pt(d/2, d+gtx.Dp(4)))
 				}
 				return D{Size: r.Max}
 			})
@@ -171,12 +171,12 @@ func (a *App) titlePill(gtx C) D {
 				return layout.Inset{Left: 8, Right: 10}.Layout(gtx, func(gtx C) D {
 					return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 						layout.Rigid(func(gtx C) D {
-							l := material.Body1(a.th, "dot")
+							l := material.Body1(a.th, trText("dot"))
 							l.Font.Weight, l.Color = font.Bold, cText
 							return l.Layout(gtx)
 						}),
 						layout.Rigid(func(gtx C) D {
-							l := material.Body1(a.th, "!")
+							l := material.Body1(a.th, trText("!"))
 							l.Font.Weight, l.Color = font.Bold, cAccent
 							return l.Layout(gtx)
 						}),
@@ -193,7 +193,7 @@ func (a *App) titlePill(gtx C) D {
 							if a.doc.Dirty {
 								status = "Edited"
 							}
-							return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, status, cMuted, 12) })
+							return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, status, cMuted, 12) })
 						}),
 					)
 				})
@@ -489,7 +489,7 @@ func (a *App) opacityBar(gtx C) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Dp(34)
-				return a.text(gtx, fmt.Sprintf("%.0f%%", (0.1+a.barOpacity.Value*0.9)*100), cText, 12)
+				return a.rawText(gtx, fmt.Sprintf("%.0f%%", (0.1+a.barOpacity.Value*0.9)*100), cText, 12)
 			}),
 		)
 	})
@@ -540,7 +540,7 @@ func (a *App) stylePanel(gtx C) D {
 			switch it := it.(type) {
 			case string:
 				s := it
-				sections = append(sections, []layout.Widget{func(gtx C) D { return a.title(gtx, s) }})
+				sections = append(sections, []layout.Widget{func(gtx C) D { return a.rawTitle(gtx, s) }})
 				continue
 			case layout.Widget:
 				w = it
@@ -571,7 +571,7 @@ func (a *App) stylePanel(gtx C) D {
 			},
 			func(gtx C) D { return a.toggle(gtx, &a.taperB, "Tapered ends") },
 			func(gtx C) D { return a.toggle(gtx, &a.snapB, "Draw & hold to make shapes") },
-			func(gtx C) D { return a.text(gtx, "Input: "+a.in.Mode(), cMuted, 12) },
+			func(gtx C) D { return a.rawText(gtx, "Input: "+a.in.Mode(), cMuted, 12) },
 			"PEN TYPE", a.penCards, // last: it fills the right-hand column
 		)
 	case canvas.Highlighter:
@@ -643,7 +643,7 @@ func (a *App) stylePanel(gtx C) D {
 				for i, p := range canvas.TextPresets {
 					i, p := i, p
 					cs = append(cs, func(gtx C) D {
-						return a.chip(gtx, &a.textPresetBtns[i], p.Name, bold == p.Bold && italic == p.Italic && size == p.Size)
+						return a.rawChip(gtx, &a.textPresetBtns[i], p.Name, bold == p.Bold && italic == p.Italic && size == p.Size)
 					})
 				}
 				return flow(gtx, cs...)
@@ -655,7 +655,7 @@ func (a *App) stylePanel(gtx C) D {
 					i, s := i, s
 					cs = append(cs, func(gtx C) D {
 						_, _, _, cur, _ := cv.TextStyle()
-						return a.chip(gtx, &a.textSizeBtns[i], strconv.Itoa(int(s)), cur == s)
+						return a.rawChip(gtx, &a.textSizeBtns[i], strconv.Itoa(int(s)), cur == s)
 					})
 				}
 				return flow(gtx, cs...)
@@ -689,7 +689,7 @@ func (a *App) stylePanel(gtx C) D {
 				if cv.SelectionGrouped() {
 					label = tip("Ungroup", actUngroup)
 				}
-				return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selGroup, label, cv.SelectionGrouped()) })
+				return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return a.rawChip(gtx, &a.selGroup, label, cv.SelectionGrouped()) })
 			})
 			add("SIZE & POSITION")
 			add(a.boxSection()...)
@@ -702,7 +702,7 @@ func (a *App) stylePanel(gtx C) D {
 		}
 		if n := cv.LockedCount(); n > 0 {
 			add("LOCKED", func(gtx C) D {
-				return a.chip(gtx, &a.unlockAll, fmt.Sprintf("Unlock all on this page (%d)", n), false)
+				return a.rawChip(gtx, &a.unlockAll, fmt.Sprintf("Unlock all on this page (%d)", n), false)
 			}, func(gtx C) D {
 				return a.text(gtx, "Locked things can't be selected, moved, erased or edited. Tap one to unlock just that one.", cMuted, 12)
 			})
@@ -718,10 +718,10 @@ func (a *App) stylePanel(gtx C) D {
 				if a.arrowSel {
 					how = "Click an object to select it, or drag a box around several."
 				}
-				return a.text(gtx, how+" Drag to move, corners to resize, sides to stretch.", cMuted, 12)
+				return a.rawText(gtx, how+" Drag to move, corners to resize, sides to stretch.", cMuted, 12)
 			},
 			func(gtx C) D {
-				return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selectAll, "Select all on page  "+kb(kSC, "A").label(), false) })
+				return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D { return a.rawChip(gtx, &a.selectAll, "Select all on page  "+kb(kSC, "A").label(), false) })
 			},
 		)
 	case canvas.Laser:
@@ -730,7 +730,7 @@ func (a *App) stylePanel(gtx C) D {
 		})
 	default:
 		add("PAN", func(gtx C) D {
-			return a.text(gtx, "Drag to move around. Hold Space with any tool to pan; "+modName()+"-scroll to zoom.", cMuted, 12)
+			return a.rawText(gtx, "Drag to move around. Hold Space with any tool to pan; "+modName()+"-scroll to zoom.", cMuted, 12)
 		})
 	}
 	return card(gtx, func(gtx C) D {
@@ -916,7 +916,7 @@ func (a *App) selectionBar(gtx C) {
 		if ok, header := a.cv.TableSelected(); ok { // a table: rows, columns, header
 			chip := func(c *widget.Clickable, label string, on bool) layout.FlexChild {
 				return layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, c, label, on) })
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.rawChip(gtx, c, label, on) })
 				})
 			}
 			ch = append(ch, chip(&a.tblAddRow, "+ Row", false), chip(&a.tblAddCol, "+ Column", false),
@@ -931,9 +931,9 @@ func (a *App) selectionBar(gtx C) {
 		if label, ok := a.cv.SelectionEval(); ok { // a text box with math or units
 			ch = append(ch, layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
-					d := a.chip(gtx, &a.selEval, label, true)
+					d := a.rawChip(gtx, &a.selEval, label, true)
 					if a.selEval.Hovered() {
-						a.tooltip(gtx, tip("Evaluate expression", actEval), image.Pt(d.Size.X/2, d.Size.Y+gtx.Dp(4)))
+						a.rawTooltip(gtx, tip("Evaluate expression", actEval), image.Pt(d.Size.X/2, d.Size.Y+gtx.Dp(4)))
 					}
 					return d
 				})
@@ -1013,12 +1013,12 @@ func (a *App) pageNav(gtx C) D {
 			return a.pageNumBtn.Layout(gtx, func(gtx C) D {
 				m := recordWidget(gtx, func(gtx C) D {
 					return layout.Inset{Top: 4, Bottom: 4, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
-						return a.text(gtx, fmt.Sprintf("%d / %d", a.cv.Current()+1, len(a.doc.Pages)), cText, 13)
+						return a.rawText(gtx, fmt.Sprintf("%d / %d", a.cv.Current()+1, len(a.doc.Pages)), cText, 13)
 					})
 				})
 				if a.pageNumBtn.Hovered() {
 					paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(image.Rectangle{Max: m.dims.Size}, gtx.Dp(7)).Op(gtx.Ops))
-					a.tooltip(gtx, tip("Page grid", actPageGrid), image.Pt(m.dims.Size.X/2, -gtx.Dp(26)))
+					a.rawTooltip(gtx, tip("Page grid", actPageGrid), image.Pt(m.dims.Size.X/2, -gtx.Dp(26)))
 				}
 				m.call.Add(gtx.Ops)
 				return m.dims
@@ -1038,7 +1038,7 @@ func (a *App) zoomPill(gtx C) D {
 				if a.in.PressureSeen {
 					col = cAccent
 				}
-				return layout.Inset{Left: 8, Right: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, a.in.Mode(), col, 12) })
+				return layout.Inset{Left: 8, Right: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, a.in.Mode(), col, 12) })
 			}),
 			layout.Rigid(vsep),
 			layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.zoomOut, gZoomOut, false, "Zoom out  "+kb(kSC, "-").label()) }),
@@ -1055,7 +1055,7 @@ func (a *App) zoomPercentBtn(gtx C) D {
 	d := a.zoomMenuBtn.Layout(gtx, func(gtx C) D {
 		m := recordWidget(gtx, func(gtx C) D {
 			return layout.Inset{Top: 4, Bottom: 4, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
-				return a.text(gtx, fmt.Sprintf("%d%%", int(a.cv.Zoom*100+0.5)), cText, 13)
+				return a.rawText(gtx, fmt.Sprintf("%d%%", int(a.cv.Zoom*100+0.5)), cText, 13)
 			})
 		})
 		if a.zoomMenuBtn.Hovered() || a.zoomMenuOpen {
@@ -1091,7 +1091,7 @@ func (a *App) zoomPercentBtn(gtx C) D {
 								if !enabled {
 									col = cMuted
 								}
-								return a.text(gtx, label, col, 13)
+								return a.rawText(gtx, label, col, 13)
 							})
 						})
 						if enabled && c.Hovered() {
@@ -1141,7 +1141,7 @@ func (a *App) pagesPanel(gtx C) D {
 		layout.Rigid(func(gtx C) D {
 			return layout.Inset{Top: 6, Left: 14, Right: 6, Bottom: 2}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Flexed(1, func(gtx C) D { return a.title(gtx, fmt.Sprintf("PAGES · %d", len(a.doc.Pages))) }),
+					layout.Flexed(1, func(gtx C) D { return a.rawTitle(gtx, fmt.Sprintf("PAGES · %d", len(a.doc.Pages))) }),
 					layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.gridBtn, gGrid, a.pageGrid.on, tip("Page grid", actPageGrid)) }),
 					layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.addPage, gAdd, false, "Add page") }),
 					layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.closePages, gClose, false, "Close") }),
@@ -1191,7 +1191,7 @@ func (a *App) thumbBody(gtx C, i int) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				if !current {
-					return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return a.text(gtx, strconv.Itoa(i+1), cMuted, 12) })
+					return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, strconv.Itoa(i+1), cMuted, 12) })
 				}
 				return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -1211,7 +1211,7 @@ func (a *App) smallBtn(gtx C, c *widget.Clickable, g glyph, tip string) D {
 		sz := gtx.Dp(28)
 		if c.Hovered() {
 			paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(image.Rectangle{Max: image.Pt(sz, sz)}, gtx.Dp(7)).Op(gtx.Ops))
-			a.tooltip(gtx, tip, image.Pt(sz/2, sz+gtx.Dp(4)))
+			a.rawTooltip(gtx, tip, image.Pt(sz/2, sz+gtx.Dp(4)))
 		}
 		isz := gtx.Dp(16)
 		t := op.Offset(image.Pt((sz-isz)/2, (sz-isz)/2)).Push(gtx.Ops)
@@ -1226,12 +1226,12 @@ func (a *App) smallBtn(gtx C, c *widget.Clickable, g glyph, tip string) D {
 func (a *App) setupPanel(gtx C) D {
 	gtx = floating(gtx, 300)
 	cur := a.doc.Pages[a.cv.Current()]
-	title := func(s string) layout.Widget { return func(gtx C) D { return a.title(gtx, s) } }
+	title := func(s string) layout.Widget { return func(gtx C) D { return a.rawTitle(gtx, s) } }
 	ws := []layout.Widget{
 		func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx C) D {
-					l := material.H6(a.th, "Page setup")
+					l := material.H6(a.th, trText("Page setup"))
 					l.Color = cText
 					return l.Layout(gtx)
 				}),
@@ -1277,7 +1277,7 @@ func (a *App) setupPanel(gtx C) D {
 				cs = append(cs, func(gtx C) D {
 					d := a.swatch(gtx, &a.paperPresetBtns[i], pc.c, cur.Background.Color == pc.c)
 					if a.paperPresetBtns[i].Hovered() {
-						a.tooltip(gtx, pc.name, image.Pt(d.Size.X/2-gtx.Dp(3), d.Size.Y))
+						a.rawTooltip(gtx, pc.name, image.Pt(d.Size.X/2-gtx.Dp(3), d.Size.Y))
 					}
 					return d
 				})
@@ -1306,7 +1306,7 @@ func (a *App) setupPanel(gtx C) D {
 			for i, s := range document.PaperSizes {
 				i, s := i, s
 				active := (cur.Width == s.W && cur.Height == s.H) || (cur.Width == s.H && cur.Height == s.W)
-				cs = append(cs, func(gtx C) D { return a.chip(gtx, &a.paperSizes[i], s.Name, active && !cur.Infinite) })
+				cs = append(cs, func(gtx C) D { return a.rawChip(gtx, &a.paperSizes[i], s.Name, active && !cur.Infinite) })
 			}
 			cs = append(cs, func(gtx C) D { return a.chip(gtx, &a.unlimitedBtn, "∞ Unlimited", cur.Infinite) })
 			return flow(gtx, cs...)
@@ -1339,11 +1339,11 @@ func (a *App) setupPanel(gtx C) D {
 				if cur.Infinite {
 					return a.text(gtx, "Current: unlimited canvas. It grows as you draw; export crops to what's drawn.", cMuted, 12)
 				}
-				return a.text(gtx, fmt.Sprintf("Current: %.0f × %.0f mm. New pages copy the current page.", cur.Width*25.4/72, cur.Height*25.4/72), cMuted, 12)
+				return a.rawText(gtx, fmt.Sprintf("Current: %.0f × %.0f mm. New pages copy the current page.", cur.Width*25.4/72, cur.Height*25.4/72), cMuted, 12)
 			})
 		},
 		title("NEW NOTEBOOKS"),
-		func(gtx C) D { return a.text(gtx, "Default page: "+a.defaultSummary(), cText, 13) },
+		func(gtx C) D { return a.rawText(gtx, "Default page: "+a.defaultSummary(), cText, 13) },
 		func(gtx C) D {
 			return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
 				return flow(gtx,
@@ -1353,7 +1353,7 @@ func (a *App) setupPanel(gtx C) D {
 			})
 		},
 		func(gtx C) D {
-			return a.text(gtx, "dot! opens with this page whenever you start without a document (and for "+keyLabel(actNew)+").", cMuted, 12)
+			return a.rawText(gtx, "dot! opens with this page whenever you start without a document (and for "+keyLabel(actNew)+").", cMuted, 12)
 		},
 	}
 	return layout.Inset{Top: 8, Left: 16, Right: 12, Bottom: 12}.Layout(gtx, func(gtx C) D {
@@ -1366,7 +1366,7 @@ func (a *App) field(gtx C, e *widget.Editor, hint string) D {
 	gtx.Constraints.Min.X, gtx.Constraints.Max.X = w, w
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
-		ed := material.Editor(a.th, e, hint)
+		ed := material.Editor(a.th, e, trText(hint))
 		ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
 		return ed.Layout(gtx)
 	})
@@ -1429,7 +1429,7 @@ func (a *App) paperTile(gtx C, c *widget.Clickable, s document.Style, cur *docum
 				layout.Rigid(func(gtx C) D {
 					names := map[document.Style]string{document.StylePlain: "Plain", document.StyleRuled: "Ruled",
 						document.StyleLined: "Lined", document.StyleGraph: "Grid", document.StyleDotted: "Dots"}
-					return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D { return a.text(gtx, names[s], cMuted, 11) })
+					return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, names[s], cMuted, 11) })
 				}),
 			)
 		})
@@ -1517,7 +1517,7 @@ func (a *App) menuCard(gtx C) D {
 				return a.menuRow(gtx, &a.themeBtn, g, label, "")
 			}),
 			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Left: 8, Top: 6}.Layout(gtx, func(gtx C) D { return a.title(gtx, "DOT! "+update.Version) })
+				return layout.Inset{Left: 8, Top: 6}.Layout(gtx, func(gtx C) D { return a.rawTitle(gtx, "DOT! "+update.Version) })
 			}),
 			layout.Rigid(func(gtx C) D {
 				if rel, ok := newerRelease(); ok {
@@ -1568,9 +1568,9 @@ func (a *App) menuRow(gtx C, c *widget.Clickable, g glyph, label, key string) D 
 					return D{Size: image.Pt(sz, sz)}
 				}),
 				layout.Flexed(1, func(gtx C) D {
-					return layout.Inset{Left: 12}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cText, 14) })
+					return layout.Inset{Left: 12}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, label, cText, 14) })
 				}),
-				layout.Rigid(func(gtx C) D { return a.text(gtx, key, cMuted, 12) }),
+				layout.Rigid(func(gtx C) D { return a.rawText(gtx, key, cMuted, 12) }),
 			)
 		})
 		call := m.Stop()
@@ -1643,7 +1643,7 @@ func (a *App) fontRow(dd *fontDrop, bold, italic, underline *widget.Clickable) l
 func (a *App) fontChip(gtx C, c *widget.Clickable, label string, f font.Font, active bool) D {
 	return layout.Inset{Right: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
 		return c.Layout(gtx, func(gtx C) D {
-			l := material.Body2(a.th, label)
+			l := material.Body2(a.th, trText(label))
 			l.Font, l.TextSize, l.Color = f, unit.Sp(15), cText
 			bg := cSurface2
 			if active {
@@ -1681,7 +1681,7 @@ func (a *App) formatBar(gtx C) D {
 			for i, p := range canvas.TextPresets {
 				i, p := i, p
 				ws = append(ws, func(gtx C) D {
-					return a.chip(gtx, &a.fmtPresetBtns[i], p.Name, bold == p.Bold && italic == p.Italic && sz == p.Size)
+					return a.rawChip(gtx, &a.fmtPresetBtns[i], p.Name, bold == p.Bold && italic == p.Italic && sz == p.Size)
 				})
 			}
 			return layout.Inset{Left: 4}.Layout(gtx, func(gtx C) D { return flow(gtx, ws...) })
@@ -1692,7 +1692,7 @@ func (a *App) formatBar(gtx C) D {
 		}),
 		layout.Rigid(vsep),
 		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.fmtSmaller, gZoomOut, false, "Smaller") }),
-		layout.Rigid(func(gtx C) D { return a.text(gtx, strconv.Itoa(int(size)), cText, 13) }),
+		layout.Rigid(func(gtx C) D { return a.rawText(gtx, strconv.Itoa(int(size)), cText, 13) }),
 		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.fmtBigger, gZoomIn, false, "Bigger") }),
 		layout.Rigid(vsep),
 		layout.Rigid(a.formatMoreBtn),
@@ -1741,7 +1741,7 @@ func (a *App) formatMoreMenu(gtx C) D {
 	}
 	if res, hasEq, ok := a.cv.PreviewEval(); ok {
 		ws = append(ws, func(gtx C) D {
-			d := a.chip(gtx, &a.fmtEval, "= "+res, true)
+			d := a.rawChip(gtx, &a.fmtEval, "= "+res, true)
 			if a.fmtEval.Hovered() {
 				hint := "Insert = " + res
 				if hasEq {
@@ -1750,7 +1750,7 @@ func (a *App) formatMoreMenu(gtx C) D {
 				if k := keyLabel(actEval); k != "" {
 					hint += " · " + k
 				}
-				a.tooltip(gtx, hint, image.Pt(d.Size.X/2, d.Size.Y+gtx.Dp(4)))
+				a.rawTooltip(gtx, hint, image.Pt(d.Size.X/2, d.Size.Y+gtx.Dp(4)))
 			}
 			return d
 		})
@@ -1787,7 +1787,7 @@ func (a *App) shapeTile(gtx C, c *widget.Clickable, k ink.Shape, active bool) D 
 			}
 			canvas.DrawStroke(gtx.Ops, st)
 			if c.Hovered() {
-				a.tooltip(gtx, ink.ShapeNames[k], image.Pt(sz/2, sz+gtx.Dp(4)))
+				a.rawTooltip(gtx, ink.ShapeNames[k], image.Pt(sz/2, sz+gtx.Dp(4)))
 			}
 			return D{Size: r.Max}
 		})
@@ -1818,7 +1818,7 @@ func (a *App) lineStyleRow(gtx C) D {
 					canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: float32(gtx.Dp(2)), Style: ls.style,
 						Points: []f32.Point{f32.Pt(m, y), f32.Pt(float32(w)-m, y)}})
 					if a.lineStyles[i].Hovered() {
-						a.tooltip(gtx, ls.name, image.Pt(w/2, h+gtx.Dp(4)))
+						a.rawTooltip(gtx, ls.name, image.Pt(w/2, h+gtx.Dp(4)))
 					}
 					return D{Size: r.Max}
 				})
@@ -1961,7 +1961,7 @@ func (a *App) fontMenu(gtx C, dd *fontDrop, cur string) D {
 								l.Font, l.TextSize, l.Color = canvas.GioFont(f.Name, false, false), unit.Sp(19), cText
 								return l.Layout(gtx)
 							}),
-							layout.Rigid(func(gtx C) D { return a.text(gtx, f.Hint, cMuted, 11) }),
+							layout.Rigid(func(gtx C) D { return a.rawText(gtx, f.Hint, cMuted, 11) }),
 						)
 					})
 					call := m.Stop()

@@ -186,12 +186,12 @@ func (a *App) homeBar(gtx C, query string, gallery bool) D {
 		return func(gtx C) D {
 			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					l := material.Body1(a.th, s)
+					l := material.Body1(a.th, trText(s))
 					l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(20), 1
 					return l.Layout(gtx)
 				}),
 				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, sub, cMuted, 12.5) })
+					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, sub, cMuted, 12.5) })
 				}),
 			)
 		}
@@ -254,7 +254,7 @@ func segmented(gtx C, a *App, segs []segment) D {
 		d := s.c.Layout(gtx, func(gtx C) D {
 			return layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 11}.Layout(gtx, func(gtx C) D {
 				hover, _, on := a.motion(gtx, s.c, s.on)
-				return a.text(gtx, s.label, blend(cMuted, cText, max(hover*0.6, on)), 13)
+				return a.rawText(gtx, s.label, blend(cMuted, cText, max(hover*0.6, on)), 13)
 			})
 		})
 		t.Pop()
@@ -291,8 +291,10 @@ func (a *App) formatSwitch(gtx C) D {
 
 func (a *App) homeEmpty(gtx C, query string) D {
 	msg, sub := "No notebooks yet", "Click New notebook, or pick one of the Templates, to start writing."
+	msgLabel, subLabel := trText(msg), trText(sub)
 	if query != "" {
 		msg, sub = "Nothing matches “"+query+"”", "Try a different name or #tag."
+		msgLabel, subLabel = msg, sub
 	}
 	return layout.Inset{Top: 20}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -314,13 +316,13 @@ func (a *App) homeEmpty(gtx C, query string) D {
 				return layout.Inset{Bottom: 18}.Layout(gtx, func(gtx C) D { return D{Size: r.Max} })
 			}),
 			layout.Rigid(func(gtx C) D {
-				l := material.Body1(a.th, msg)
+				l := material.Body1(a.th, msgLabel)
 				l.Font.Weight, l.Color, l.TextSize, l.Alignment = font.SemiBold, cText, unit.Sp(17), text.Middle
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
-					l := material.Body2(a.th, sub)
+					l := material.Body2(a.th, subLabel)
 					l.Color, l.TextSize, l.Alignment = cMuted, unit.Sp(13), text.Middle
 					return l.Layout(gtx)
 				})
@@ -354,7 +356,7 @@ func (a *App) searchBox(gtx C) D {
 			}),
 			layout.Flexed(1, func(gtx C) D {
 				return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-					ed := material.Editor(a.th, &a.homeUI.search, "Search names or #tags")
+					ed := material.Editor(a.th, &a.homeUI.search, trText("Search names or #tags"))
 					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(13)
 					return ed.Layout(gtx)
 				})
@@ -405,7 +407,7 @@ func (a *App) filledButton(gtx C, c *widget.Clickable, g glyph, label string, fi
 					if primary {
 						col = cWhite
 					}
-					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, col, 13.5) })
+					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, label, col, 13.5) })
 				}),
 			)
 		})
@@ -495,7 +497,7 @@ func (a *App) noteCard(gtx C, n *noteInfo, w int) D {
 			lg.Constraints = layout.Constraints{Max: image.Pt(w, th)}
 			m := recordWidget(lg, func(gtx C) D {
 				return layout.Inset{Top: 2, Bottom: 2, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
-					return a.text(gtx, kind, darkPalette.text, 10.5)
+					return a.rawText(gtx, kind, darkPalette.text, 10.5)
 				})
 			})
 			at := image.Pt(gtx.Dp(6), th-m.dims.Size.Y-gtx.Dp(6))
@@ -612,7 +614,7 @@ func (a *App) cardAction(gtx C, c *widget.Clickable, g glyph, tip string, destru
 		g(gtx, isz, col)
 		t.Pop()
 		if c.Hovered() {
-			a.tooltip(gtx, tip, image.Pt(sz/2, sz+gtx.Dp(4)))
+			a.rawTooltip(gtx, tip, image.Pt(sz/2, sz+gtx.Dp(4)))
 		}
 		return D{Size: r.Max}
 	})
@@ -628,7 +630,7 @@ func (a *App) renameField(gtx C, w, th int) {
 	m := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 7, Bottom: 7, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		ed := material.Editor(a.th, &h.renameEd, "Name")
+		ed := material.Editor(a.th, &h.renameEd, trText("Name"))
 		ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(14)
 		ed.SelectionColor = color.NRGBA{cAccent.R, cAccent.G, cAccent.B, 0x70}
 		return ed.Layout(gtx)
@@ -685,7 +687,7 @@ func (a *App) dangerButton(gtx C, c *widget.Clickable, label string) D {
 	return c.Layout(gtx, func(gtx C) D {
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 14}.Layout(gtx, func(gtx C) D {
-			return a.text(gtx, label, cWhite, 13.5)
+			return a.rawText(gtx, label, cWhite, 13.5)
 		})
 		call := m.Stop()
 		hover, press, _ := a.motion(gtx, c, false)

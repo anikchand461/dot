@@ -360,7 +360,7 @@ func (a *App) statsTiles(gtx C) D {
 									return D{Size: r.Max}
 								}),
 								layout.Rigid(func(gtx C) D {
-									return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, t.label, cMuted, 13) })
+									return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, t.label, cMuted, 13) })
 								}),
 							)
 						}),
@@ -371,7 +371,7 @@ func (a *App) statsTiles(gtx C) D {
 								return l.Layout(gtx)
 							})
 						}),
-						layout.Rigid(func(gtx C) D { return a.text(gtx, t.sub, cMuted, 12) }),
+						layout.Rigid(func(gtx C) D { return a.rawText(gtx, t.sub, cMuted, 12) }),
 					)
 				})
 			}))
@@ -526,7 +526,7 @@ func (a *App) statsGraph(gtx C) D {
 					return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx C) D {
-								l := material.Body1(a.th, "Time writing")
+								l := material.Body1(a.th, trText("Time writing"))
 								l.Font.Weight, l.Color = font.SemiBold, cText
 								return l.Layout(gtx)
 							}),
@@ -534,7 +534,7 @@ func (a *App) statsGraph(gtx C) D {
 							// so the year picker is never squeezed.
 							layout.Flexed(1, func(gtx C) D {
 								return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
-									return a.text(gtx, fmtDur(total)+" "+r.label, cMuted, 12.5)
+									return a.rawText(gtx, fmtDur(total)+" "+r.label, cMuted, 12.5)
 								})
 							}),
 							layout.Rigid(a.yearPicker),
@@ -566,7 +566,7 @@ func (a *App) yearPicker(gtx C) D {
 		m := recordWidget(gtx, func(gtx C) D {
 			return layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 8}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx C) D { return a.text(gtx, name(s.year), cText, 13) }),
+					layout.Rigid(func(gtx C) D { return a.rawText(gtx, name(s.year), cText, 13) }),
 					layout.Rigid(func(gtx C) D {
 						return layout.Inset{Left: 4}.Layout(gtx, func(gtx C) D {
 							sz := gtx.Dp(18)
@@ -615,7 +615,7 @@ func (a *App) yearPicker(gtx C) D {
 								if y == 0 {
 									label = "Recent · last 12 months"
 								}
-								return a.text(gtx, label, col, 13)
+								return a.rawText(gtx, label, col, 13)
 							})
 						})
 						if s.yearBtns[i].Hovered() || y == s.year {
@@ -673,7 +673,7 @@ func (a *App) contributionGrid(gtx C, rg graphRange) D {
 		off := op.Offset(image.Pt(x0+labelW+w*step, 0)).Push(gtx.Ops)
 		gl := gtx
 		gl.Constraints.Min = image.Point{}
-		a.text(gl, month.Format("Jan"), cMuted, 11)
+		a.rawText(gl, month.Format("Jan"), cMuted, 11)
 		off.Pop()
 		lastLabel = w
 	}
@@ -684,7 +684,7 @@ func (a *App) contributionGrid(gtx C, rg graphRange) D {
 		off := op.Offset(image.Pt(x0, labelH+row*step+(cell-gtx.Dp(13))/2)).Push(gtx.Ops)
 		gl := gtx
 		gl.Constraints.Min = image.Point{}
-		a.text(gl, name, cMuted, 10.5)
+		a.rawText(gl, name, cMuted, 10.5)
 		off.Pop()
 	}
 
@@ -739,7 +739,7 @@ func (a *App) contributionGrid(gtx C, rg graphRange) D {
 	}
 	s.hoverTip = tip
 	if tip != "" {
-		a.tooltipClamped(gtx, tip, tipAt, -gridOff.X, gtx.Constraints.Max.X-gridOff.X)
+		a.rawTooltipClamped(gtx, tip, tipAt, -gridOff.X, gtx.Constraints.Max.X-gridOff.X)
 	}
 	off.Pop()
 	return D{Size: image.Pt(gtx.Constraints.Max.X, labelH+gridSize.Y)}
@@ -766,7 +766,7 @@ func (a *App) heatLegend(gtx C, rg graphRange) D {
 					msg = "Write something, and your days fill in here."
 				}
 			}
-			return a.text(gtx, msg, cMuted, 12)
+			return a.rawText(gtx, msg, cMuted, 12)
 		}),
 		layout.Flexed(1, func(gtx C) D { return D{Size: image.Pt(gtx.Constraints.Min.X, 0)} }),
 		layout.Rigid(func(gtx C) D {
@@ -812,7 +812,7 @@ func (a *App) statsTools(gtx C) D {
 		return panel(gtx, gtx.Constraints.Max.X, func(gtx C) D {
 			ch := []layout.FlexChild{layout.Rigid(func(gtx C) D {
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D {
-					l := material.Body1(a.th, "What you use most")
+					l := material.Body1(a.th, trText("What you use most"))
 					l.Font.Weight, l.Color = font.SemiBold, cText
 					return l.Layout(gtx)
 				})
@@ -828,7 +828,7 @@ func (a *App) statsTools(gtx C) D {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx C) D {
 								gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(130), gtx.Dp(130)
-								return a.text(gtx, u.name, cText, 13)
+								return a.rawText(gtx, u.name, cText, 13)
 							}),
 							layout.Flexed(1, func(gtx C) D {
 								w, bh := gtx.Constraints.Max.X, gtx.Dp(12)
@@ -840,7 +840,7 @@ func (a *App) statsTools(gtx C) D {
 							}),
 							layout.Rigid(func(gtx C) D {
 								gtx.Constraints.Min.X = gtx.Dp(70)
-								return layout.E.Layout(gtx, func(gtx C) D { return a.text(gtx, stats.Commas(u.n), cMuted, 12.5) })
+								return layout.E.Layout(gtx, func(gtx C) D { return a.rawText(gtx, stats.Commas(u.n), cMuted, 12.5) })
 							}),
 						)
 					})
@@ -861,13 +861,13 @@ func (a *App) badgesTitle(gtx C) D {
 	return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
-				l := material.H6(a.th, "Badges")
+				l := material.H6(a.th, trText("Badges"))
 				l.Font.Weight, l.Color = font.SemiBold, cText
 				return l.Layout(gtx)
 			}),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-					return a.text(gtx, fmt.Sprintf("%d of %d earned · click one to see it", got, len(stats.Badges)), cMuted, 13)
+					return a.rawText(gtx, fmt.Sprintf("%d of %d earned · click one to see it", got, len(stats.Badges)), cMuted, 13)
 				})
 			}),
 		)
@@ -918,14 +918,14 @@ func (a *App) badgeCard(gtx C, i int, w int) D {
 								return l.Layout(gtx)
 							}),
 							layout.Rigid(func(gtx C) D {
-								return layout.Inset{Top: 2, Bottom: 7}.Layout(gtx, func(gtx C) D { return a.text(gtx, b.Desc, cMuted, 12) })
+								return layout.Inset{Top: 2, Bottom: 7}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, b.Desc, cMuted, 12) })
 							}),
 							layout.Rigid(func(gtx C) D {
 								if earned {
 									if t, err := time.Parse("2006-01-02", when); err == nil {
 										when = t.Format("2 Jan 2006")
 									}
-									return a.text(gtx, "Earned "+when, onCard(c1), 12)
+									return a.rawText(gtx, "Earned "+when, onCard(c1), 12)
 								}
 								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 									layout.Flexed(1, func(gtx C) D {
@@ -939,7 +939,7 @@ func (a *App) badgeCard(gtx C, i int, w int) D {
 										return D{Size: image.Pt(w, h)}
 									}),
 									layout.Rigid(func(gtx C) D {
-										return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, stats.Progress(b, v), cMuted, 11.5) })
+										return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, stats.Progress(b, v), cMuted, 11.5) })
 									}),
 								)
 							}),
@@ -966,7 +966,7 @@ func (a *App) statsFooter(gtx C) D {
 		}
 		msg += ", so updates and reinstalls carry on where you left off."
 	}
-	return layout.Inset{Top: 12, Bottom: 48}.Layout(gtx, func(gtx C) D { return a.text(gtx, msg, cMuted, 12) })
+	return layout.Inset{Top: 12, Bottom: 48}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, msg, cMuted, 12) })
 }
 
 // resetWord is what has to be typed to reset analytics: the signed-in
@@ -992,7 +992,7 @@ func (a *App) resetDialog(gtx C) {
 			return layout.Inset{Top: 4, Bottom: 2, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						l := material.Body1(a.th, "Reset all analytics?")
+						l := material.Body1(a.th, trText("Reset all analytics?"))
 						l.Font.Weight, l.Color = font.SemiBold, cText
 						return l.Layout(gtx)
 					}),
@@ -1006,7 +1006,7 @@ func (a *App) resetDialog(gtx C) {
 						if word == "reset" {
 							what = "the word"
 						}
-						return a.text(gtx, "To confirm, type "+what+": "+word, cText, 13)
+						return a.rawText(gtx, "To confirm, type "+what+": "+word, cText, 13)
 					}),
 					layout.Rigid(func(gtx C) D {
 						return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
@@ -1038,7 +1038,7 @@ func (a *App) resetDialog(gtx C) {
 							if msg == "" {
 								return D{Size: image.Pt(0, gtx.Dp(4))}
 							}
-							return a.text(gtx, msg, danger, 12)
+							return a.rawText(gtx, msg, danger, 12)
 						})
 					}),
 					layout.Rigid(func(gtx C) D {
@@ -1058,7 +1058,7 @@ func (a *App) resetDialog(gtx C) {
 // xpBar: "Level 7 · Scholar", a bar towards the next level, and the XP.
 func (a *App) xpBar(gtx C, lv levelState) D {
 	name := func(gtx C) D {
-		return a.text(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), onCard(huePink), 13)
+		return a.rawText(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), onCard(huePink), 13)
 	}
 	barAt := func(in layout.Inset) layout.Widget {
 		return func(gtx C) D {
@@ -1076,7 +1076,7 @@ func (a *App) xpBar(gtx C, lv levelState) D {
 	}
 	bar := barAt(layout.Inset{Left: 12, Right: 12})
 	xp := func(gtx C) D {
-		return a.text(gtx, fmt.Sprintf("%s XP · %s to Level %d", stats.Commas(lv.total), stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 12.5)
+		return a.rawText(gtx, fmt.Sprintf("%s XP · %s to Level %d", stats.Commas(lv.total), stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 12.5)
 	}
 	if fitsInRow(gtx, 0, name, bar, xp) {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(name), layout.Rigid(bar), layout.Rigid(xp))
@@ -1149,7 +1149,7 @@ func (a *App) recapBox(gtx C) D {
 												return D{Size: image.Pt(sz, sz)}
 											}),
 											layout.Rigid(func(gtx C) D {
-												return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, recapName(k), cText, 12.5) })
+												return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, recapName(k), cText, 12.5) })
 											}),
 										)
 									})

@@ -174,7 +174,7 @@ type calcState struct {
 	constClk [11]widget.Clickable
 
 	// Floating window position, size step, animations, and drag state
-	sizeStep        int     // 0=0.86x, 1=1.00x (default), 2=1.15x, 3=1.30x
+	sizeStep        int // 0=0.86x, 1=1.00x (default), 2=1.15x, 3=1.30x
 	sizeInited      bool
 	scaleCur        float32
 	scaleAt         time.Time
@@ -193,20 +193,20 @@ type calcState struct {
 	sizeUpBtn   widget.Clickable
 	minBtn      widget.Clickable
 	closeBtn    widget.Clickable
-	tabClicks  [6]widget.Clickable
-	angleBtn   widget.Clickable
-	secondBtn  widget.Clickable
-	fracBtn    widget.Clickable
-	fmtBtn     widget.Clickable
-	mcBtn      widget.Clickable
-	mrBtn      widget.Clickable
-	mPlusBtn   widget.Clickable
-	copyBtn    widget.Clickable
-	resultCopy widget.Clickable
-	insertBtn  widget.Clickable
-	clearHist  widget.Clickable
-	sciClicks  [30]widget.Clickable
-	mainClicks [20]widget.Clickable
+	tabClicks   [6]widget.Clickable
+	angleBtn    widget.Clickable
+	secondBtn   widget.Clickable
+	fracBtn     widget.Clickable
+	fmtBtn      widget.Clickable
+	mcBtn       widget.Clickable
+	mrBtn       widget.Clickable
+	mPlusBtn    widget.Clickable
+	copyBtn     widget.Clickable
+	resultCopy  widget.Clickable
+	insertBtn   widget.Clickable
+	clearHist   widget.Clickable
+	sciClicks   [30]widget.Clickable
+	mainClicks  [20]widget.Clickable
 }
 
 func (s *calcState) editors() []*widget.Editor {
@@ -758,7 +758,7 @@ func (a *App) copyCalcAnswer(gtx C, text string) {
 	}
 	gtx.Execute(clipboard.WriteCmd{Type: "text/plain", Data: io.NopCloser(strings.NewReader(text))})
 	a.calcUI.copiedAt = gtx.Now
-	a.notify("Copied " + text)
+	a.notifyRaw("Copied " + text)
 }
 
 func (a *App) calcClicks(gtx C) {
@@ -1300,7 +1300,7 @@ func (a *App) calcHeader(gtx C) D {
 					}),
 					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(7), 0)} }),
 					layout.Rigid(func(gtx C) D {
-						l := material.Body1(a.th, "Calculator")
+						l := material.Body1(a.th, trText("Calculator"))
 						l.Font.Weight = font.Bold
 						l.TextSize = unit.Sp(14)
 						l.Color = cText
@@ -1360,7 +1360,7 @@ func (a *App) calcSizeIconBtn(gtx C, c *widget.Clickable, g glyph, enabled bool,
 		g(gtx, sz-ins*2, col)
 		t.Pop()
 		if c.Hovered() && tipText != "" {
-			a.tooltip(gtx, tipText, image.Pt(sz/2, sz+gtx.Dp(4)))
+			a.rawTooltip(gtx, tipText, image.Pt(sz/2, sz+gtx.Dp(4)))
 		}
 		return D{Size: r.Max}
 	})
@@ -1416,7 +1416,7 @@ func (a *App) calcSlidingTabs(gtx C, slideKey any, names []string, clicks []widg
 				defer pressed(gtx, image.Pt(w, h), press).Pop()
 				fg := blend(cText, cWhite, on)
 				return layout.Center.Layout(gtx, func(gtx C) D {
-					l := material.Body2(a.th, names[idx])
+					l := material.Body2(a.th, trText(names[idx]))
 					l.TextSize = unit.Sp(sp)
 					l.Font.Weight = font.Medium
 					if idx == active {
@@ -1466,7 +1466,7 @@ func (a *App) calcSmallAction(gtx C, c *widget.Clickable, label, tipText string)
 		}
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Top: 4, Bottom: 4, Left: 9, Right: 9}.Layout(gtx, func(gtx C) D {
-			l := material.Body2(a.th, label)
+			l := material.Body2(a.th, trText(label))
 			l.Font.Weight = font.Medium
 			l.TextSize = unit.Sp(11.5)
 			l.Color = fg
@@ -1477,7 +1477,7 @@ func (a *App) calcSmallAction(gtx C, c *widget.Clickable, label, tipText string)
 		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(7)).Op(gtx.Ops))
 		call.Add(gtx.Ops)
 		if c.Hovered() && tipText != "" {
-			a.tooltip(gtx, tipText, image.Pt(dims.Size.X/2, dims.Size.Y+gtx.Dp(4)))
+			a.rawTooltip(gtx, tipText, image.Pt(dims.Size.X/2, dims.Size.Y+gtx.Dp(4)))
 		}
 		return dims
 	})
@@ -1548,7 +1548,7 @@ func (a *App) calcDisplay(gtx C) D {
 		}
 		rows = append(rows, layout.Rigid(func(gtx C) D {
 			return layout.Inset{Top: 3, Bottom: 5}.Layout(gtx, func(gtx C) D {
-				ed := material.Editor(a.th, &s.ed, "0")
+				ed := material.Editor(a.th, &s.ed, trText("0"))
 				ed.Font = canvas.GioFont("Mono", false, false)
 				ed.TextSize = unit.Sp(16.5)
 				ed.Color = cText
@@ -1625,9 +1625,9 @@ func (a *App) calcDisplay(gtx C) D {
 func (a *App) calcModeBar(gtx C) D {
 	s := &a.calcUI
 	type item struct {
-		c      *widget.Clickable
-		label  string
-		kind   calcKeyKind
+		c     *widget.Clickable
+		label string
+		kind  calcKeyKind
 	}
 	mrLabel, mPlusLabel := "MR", "M+"
 	if s.second {
@@ -1657,7 +1657,7 @@ func (a *App) calcModeBar(gtx C) D {
 	return layout.Inset{Top: 8, Bottom: 5}.Layout(gtx, func(gtx C) D {
 		return a.calcRow(gtx, len(items), 4, gtx.Dp(28), func(i int, gtx C) D {
 			it := items[i]
-			return a.calcButton(gtx, it.c, it.label, "", it.kind, 11.5)
+			return a.calcButtonRaw(gtx, it.c, it.label, "", it.kind, 11.5)
 		})
 	})
 }
@@ -1728,7 +1728,7 @@ func (a *App) calcSolveTab(gtx C) D {
 		m := op.Record(gtx.Ops)
 		dims := layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			w := material.Editor(a.th, ed, hint)
+			w := material.Editor(a.th, ed, trText(hint))
 			w.Font = canvas.GioFont("Mono", false, false)
 			w.TextSize = unit.Sp(13.5)
 			w.Color, w.HintColor = cText, cMuted
@@ -1879,7 +1879,7 @@ func (a *App) calcStatsTab(gtx C) D {
 			return layout.Inset{Top: 3, Bottom: 3}.Layout(gtx, func(gtx C) D {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx C) D { return a.text(gtx, label+"  ", cMuted, 11.5) }),
+					layout.Rigid(func(gtx C) D { return a.rawText(gtx, label+"  ", cMuted, 11.5) }),
 					layout.Flexed(1, func(gtx C) D {
 						l := material.Body2(a.th, val)
 						l.Font = canvas.GioFont("Mono", true, false)
@@ -1901,7 +1901,7 @@ func (a *App) calcStatsTab(gtx C) D {
 				m := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					ed := material.Editor(a.th, &s.statsEd, "12, 15, 18, 22")
+					ed := material.Editor(a.th, &s.statsEd, trText("12, 15, 18, 22"))
 					ed.Font = canvas.GioFont("Mono", false, false)
 					ed.TextSize = unit.Sp(14)
 					ed.Color, ed.HintColor = cText, cMuted
@@ -1925,10 +1925,12 @@ func (a *App) calcStatsTab(gtx C) D {
 					if s.statsErr != "" {
 						msg, col = s.statsErr, cDanger
 					}
-					return a.text(gtx, msg, col, 12.5)
+					return a.rawText(gtx, msg, col, 12.5)
 				}
 				st := s.statsRes
-				gap := func() layout.FlexChild { return layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(16), 0)} }) }
+				gap := func() layout.FlexChild {
+					return layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(16), 0)} })
+				}
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
 						return layout.Flex{}.Layout(gtx, statCell("n", strconv.Itoa(st.Count)), gap(), statCell("x̄ (Mean)", plot.FormatSciResult(st.Mean)))
@@ -2004,14 +2006,14 @@ func (a *App) calcUnitsTab(gtx C) D {
 						layout.Rigid(func(gtx C) D {
 							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 								layout.Flexed(1, func(gtx C) D {
-									ed := material.Editor(a.th, &s.unitEd, "Value")
+									ed := material.Editor(a.th, &s.unitEd, trText("Value"))
 									ed.Font = canvas.GioFont("Mono", false, false)
 									ed.TextSize = unit.Sp(16)
 									ed.Color, ed.HintColor = cText, cMuted
 									return ed.Layout(gtx)
 								}),
 								layout.Rigid(func(gtx C) D {
-									return a.text(gtx, cat.Units[s.unitFrom], cMuted, 13.5)
+									return a.rawText(gtx, cat.Units[s.unitFrom], cMuted, 13.5)
 								}),
 							)
 						}),
@@ -2045,7 +2047,9 @@ func (a *App) calcUnitsTab(gtx C) D {
 			})
 		}),
 		layout.Rigid(func(gtx C) D { return a.text(gtx, "FROM", cMuted, 11) }),
-		layout.Rigid(func(gtx C) D { return layout.Inset{Top: 4, Bottom: 6}.Layout(gtx, func(gtx C) D { return flow(gtx, frW...) }) }),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Top: 4, Bottom: 6}.Layout(gtx, func(gtx C) D { return flow(gtx, frW...) })
+		}),
 		layout.Rigid(func(gtx C) D { return a.text(gtx, "TO", cMuted, 11) }),
 		layout.Rigid(func(gtx C) D { return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return flow(gtx, toW...) }) }),
 	)
@@ -2082,7 +2086,7 @@ func (a *App) calcBaseTab(gtx C) D {
 					rows = append(rows, layout.Rigid(func(gtx C) D {
 						return layout.Inset{Bottom: 5}.Layout(gtx, func(gtx C) D {
 							gtx.Constraints.Min.X = gtx.Constraints.Max.X
-							ed := material.Editor(a.th, &s.baseEd, "0")
+							ed := material.Editor(a.th, &s.baseEd, trText("0"))
 							ed.Font = canvas.GioFont("Mono", false, false)
 							ed.TextSize = unit.Sp(16)
 							ed.Color, ed.HintColor = cText, cMuted
@@ -2110,7 +2114,7 @@ func (a *App) calcBaseTab(gtx C) D {
 											if b.base == s.baseMode {
 												col = cAccent
 											}
-											return a.text(gtx, b.name+"  ", col, 11.5)
+											return a.rawText(gtx, b.name+"  ", col, 11.5)
 										}),
 										layout.Flexed(1, func(gtx C) D {
 											l := material.Caption(a.th, valStr)
@@ -2175,7 +2179,7 @@ func (a *App) calcBaseKeyBtn(gtx C, c *widget.Clickable, k baseKeyDef, enabled b
 		r := image.Rectangle{Max: sz}
 		paint.FillShape(gtx.Ops, blend(cSurface2, cSurface, 0.5), clip.UniformRRect(r, gtx.Dp(7)).Op(gtx.Ops))
 		return layout.Center.Layout(gtx, func(gtx C) D {
-			l := material.Body2(a.th, k.label)
+			l := material.Body2(a.th, trText(k.label))
 			l.TextSize = unit.Sp(12)
 			l.Color = color.NRGBA{cMuted.R, cMuted.G, cMuted.B, 0x60}
 			return l.Layout(gtx)
@@ -2284,6 +2288,16 @@ func (a *App) calcRow(gtx C, cols int, gapDp unit.Dp, h int, cell func(col int, 
 }
 
 func (a *App) calcButton(gtx C, c *widget.Clickable, label, sub string, kind calcKeyKind, sp float32) D {
+	return a.calcButtonText(gtx, c, trText(label), trText(sub), kind, sp)
+}
+
+// calcButtonRaw is calcButton for runtime values such as angle and number
+// format labels. Mathematical expressions and results never go through it.
+func (a *App) calcButtonRaw(gtx C, c *widget.Clickable, label, sub string, kind calcKeyKind, sp float32) D {
+	return a.calcButtonText(gtx, c, label, sub, kind, sp)
+}
+
+func (a *App) calcButtonText(gtx C, c *widget.Clickable, label, sub string, kind calcKeyKind, sp float32) D {
 	sz := gtx.Constraints.Max
 	return c.Layout(gtx, func(gtx C) D {
 		hover, press, _ := a.motion(gtx, c, false)

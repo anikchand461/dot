@@ -141,7 +141,7 @@ func (a *App) searchTag(tag string) {
 // marked says so if a pin or tag couldn't be saved.
 func (a *App) marked(err error) {
 	if err != nil {
-		a.notify("Couldn't save that: " + err.Error())
+		a.notifyRaw("Couldn't save that: " + err.Error())
 	}
 }
 
@@ -242,7 +242,7 @@ func (a *App) tagChip(gtx C, c *widget.Clickable, tag, after string, size float3
 						if after == "" {
 							return D{}
 						}
-						return layout.Inset{Left: 5}.Layout(gtx, func(gtx C) D { return a.text(gtx, after, cMuted, size) })
+						return layout.Inset{Left: 5}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, after, cMuted, size) })
 					}),
 				)
 			})
@@ -291,7 +291,7 @@ func (a *App) cardTags(gtx C, n *noteInfo, tags []string, w int) {
 		}
 		t := offset(gtx, x, 0)
 		if i > 0 && m.dims.Size.X > room {
-			a.text(gtx, fmt.Sprintf("+%d", len(tags)-i), cMuted, 11)
+			a.rawText(gtx, fmt.Sprintf("+%d", len(tags)-i), cMuted, 11)
 			t.Pop()
 			return
 		}
@@ -376,12 +376,12 @@ func (a *App) tagDialog(gtx C) {
 func (a *App) tagField(gtx C, full bool) D {
 	e := &a.homeUI.tagEdit
 	if full {
-		return a.text(gtx, fmt.Sprintf("That's all %d. Click one to take it off.", marks.MaxTags), cMuted, 13)
+		return a.rawText(gtx, fmt.Sprintf("That's all %d. Click one to take it off.", marks.MaxTags), cMuted, 13)
 	}
 	m := recordWidget(gtx, func(gtx C) D {
 		return layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			ed := material.Editor(a.th, &e.ed, "Add a tag, then press Return")
+			ed := material.Editor(a.th, &e.ed, trText("Add a tag, then press Return"))
 			ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(14)
 			return ed.Layout(gtx)
 		})

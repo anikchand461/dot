@@ -92,7 +92,7 @@ func (a *App) quickItems(gtx C) D {
 					}),
 					layout.Rigid(func(gtx C) D {
 						return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D {
-							return a.text(gtx, fmt.Sprintf("%.1f", cv.PenWidth), cMuted, 12)
+							return a.rawText(gtx, fmt.Sprintf("%.1f", cv.PenWidth), cMuted, 12)
 						})
 					}),
 				)
@@ -141,5 +141,5 @@ func (a *App) pickFailed(err error) func() {
 	if !touchUI || err == nil || errors.Is(err, explorer.ErrUserDecline) {
 		return nil
 	}
-	return func() { a.notify("Couldn't open the file picker: " + err.Error()) }
+	return func() { a.notifyRaw("Couldn't open the file picker: " + err.Error()) }
 }

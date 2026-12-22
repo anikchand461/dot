@@ -177,7 +177,7 @@ func (a *App) liveFrame(gtx C) {
 		return
 	}
 	for _, n := range sess.Notes() {
-		a.notify(n)
+		a.notifyRaw(n)
 	}
 	in := sess.Take()
 	st, _ := sess.State()
@@ -229,7 +229,7 @@ func (a *App) liveFrame(gtx C) {
 		if a.liveGuest() {
 			a.guestDone(sentence(why))
 		} else if why != "" {
-			a.notify(sentence(why))
+			a.notifyRaw(sentence(why))
 		}
 	}
 }
@@ -244,7 +244,7 @@ func (a *App) guestDone(why string) {
 	path := a.keptPath()
 	a.liveCopy = false
 	a.saveNow(path)
-	a.notify(why + "Your copy is saved: " + filepath.Base(path))
+	a.notifyRaw(why + "Your copy is saved: " + filepath.Base(path))
 }
 
 // keptPath is where a guest's copy is saved: "Physics (from Ann).dott" in
@@ -281,7 +281,7 @@ func (a *App) openLiveCopy(m live.Msg, pending []live.Msg) {
 	dir := filepath.Join(os.TempDir(), "dot-live", s.s.Room, live.NewID())
 	d, err := document.LoadDott(m.Data, filepath.Join(dir, "live.dott"))
 	if err != nil {
-		a.notify("Couldn't open " + s.s.Host().First() + "'s notebook: " + err.Error())
+		a.notifyRaw("Couldn't open " + s.s.Host().First() + "'s notebook: " + err.Error())
 		s.s.End()
 		s.s = nil
 		return
@@ -316,7 +316,7 @@ func (a *App) openLiveCopy(m live.Msg, pending []live.Msg) {
 		s.title = s.s.Title
 	}
 	s.tr = live.NewTrackerFrom(d, assets, m.Hashes)
-	a.notify("You're in " + s.host + "'s notebook, live")
+	a.notifyRaw("You're in " + s.host + "'s notebook, live")
 }
 
 // sendCursor tells the others where the pointer is, now and then.
@@ -462,7 +462,7 @@ func (a *App) startRoom() {
 			sess.SetWake(a.redraw)
 			s.s, s.doc, s.on = sess, doc, true
 			s.tr = live.NewTracker(doc, live.NewAssets(filepath.Join(os.TempDir(), "dot-live", sess.Room)))
-			a.notify("Room open · code " + sess.Code())
+			a.notifyRaw("Room open · code " + sess.Code())
 		}
 	})
 }
@@ -506,7 +506,7 @@ func (a *App) joinRoom(code string) {
 			sess.SetWake(a.redraw)
 			s.s, s.doc, s.dialog, s.on = sess, nil, false, true // the notebook comes when connected
 			s.code.SetText("")
-			a.notify("Connecting to " + sess.Host().First() + "…")
+			a.notifyRaw("Connecting to " + sess.Host().First() + "…")
 		}
 	})
 }
@@ -563,7 +563,7 @@ func (a *App) liveClicks(gtx C) {
 	if s.copyLink.Clicked(gtx) && s.s != nil {
 		url := live.RoomURL(s.s.Code())
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(url))})
-		a.notify("Link copied · " + url)
+		a.notifyRaw("Link copied · " + url)
 	}
 	if s.end.Clicked(gtx) {
 		a.endLive(true)
@@ -660,7 +660,7 @@ func (a *App) liveButton(gtx C) D {
 		t := offset(gtx, r.Min.X, r.Min.Y)
 		gc := gtx
 		gc.Constraints = layout.Exact(r.Size())
-		layout.Center.Layout(gc, func(gtx C) D { return a.text(gtx, fmt.Sprint(n), cWhite, 9.5) })
+		layout.Center.Layout(gc, func(gtx C) D { return a.rawText(gtx, fmt.Sprint(n), cWhite, 9.5) })
 		t.Pop()
 	}
 	if unread > 0 { // unread chat indicator dot
@@ -697,7 +697,7 @@ func (a *App) livePanel(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D { return spinner(gtx, gtx.Dp(18), cAccent) }),
 				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, s.busy, cText, 13.5) })
+					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, s.busy, cText, 13.5) })
 				}))
 		}, gap(10), words(slowStart, cMuted))
 	case on && (state == live.Connecting || state == live.Moving):
@@ -706,7 +706,7 @@ func (a *App) livePanel(gtx C) D {
 				layout.Rigid(func(gtx C) D { return spinner(gtx, gtx.Dp(18), cAccent) }),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-						return a.text(gtx, map[bool]string{true: "Reconnecting to ", false: "Connecting to "}[state == live.Moving]+s.s.Host().First()+"…", cText, 13.5)
+						return a.rawText(gtx, map[bool]string{true: "Reconnecting to ", false: "Connecting to "}[state == live.Moving]+s.s.Host().First()+"…", cText, 13.5)
 					})
 				}))
 		}, gap(10), words("Their computer sends the notebook straight to yours.", cMuted), gap(14),
@@ -765,7 +765,7 @@ func (a *App) livePanel(gtx C) D {
 			gap(16), words("The notebook goes straight between your computers, encrypted. dot!'s server only connects you, and stores nothing.", cMuted))
 	}
 	if s.err != "" {
-		parts = append(parts, gap(10), words(s.err, cDanger))
+		parts = append(parts, gap(10), func(gtx C) D { return a.rawText(gtx, s.err, cDanger, 12.5) })
 	}
 	title := "LIVE ROOM"
 	if on && state == live.Live {
@@ -785,7 +785,7 @@ func (a *App) livePanel(gtx C) D {
 						t.Pop()
 						return D{Size: image.Pt(sz+gtx.Dp(8), sz)}
 					}),
-					layout.Flexed(1, func(gtx C) D { return a.title(gtx, title) }),
+					layout.Flexed(1, func(gtx C) D { return a.titleText(gtx, trText(title)) }),
 					layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &s.close, gClose, false, "Close  Esc") }),
 				)
 			})
@@ -843,7 +843,7 @@ func (a *App) peopleList(people []live.Person) []layout.Widget {
 								l.Color, l.TextSize, l.Font.Weight, l.MaxLines = cText, unit.Sp(13.5), font.Medium, 1
 								return l.Layout(gtx)
 							}),
-							layout.Rigid(func(gtx C) D { return a.text(gtx, sub, cMuted, 11.5) }))
+							layout.Rigid(func(gtx C) D { return a.rawText(gtx, sub, cMuted, 11.5) }))
 					}),
 					layout.Rigid(func(gtx C) D {
 						if toggle == nil {
@@ -889,7 +889,7 @@ func (a *App) wideFieldLive(gtx C, ed *widget.Editor, hint string) D {
 	m := recordWidget(gtx, func(gtx C) D {
 		return layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			e := material.Editor(a.th, ed, hint)
+			e := material.Editor(a.th, ed, trText(hint))
 			e.Color, e.HintColor, e.TextSize = cText, cMuted, unit.Sp(13.5)
 			return e.Layout(gtx)
 		})
@@ -958,7 +958,7 @@ func (a *App) liveCursors(gtx C) {
 		gc.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(160), gtx.Dp(40))}
 		lbl := recordWidget(gc, func(gtx C) D {
 			return layout.Inset{Top: 2, Bottom: 3, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
-				return a.text(gtx, name, cWhite, 11)
+				return a.rawText(gtx, name, cWhite, 11)
 			})
 		})
 		lt := offset(gtx, gtx.Dp(10), gtx.Dp(18))
@@ -1067,7 +1067,7 @@ func (a *App) joinDialog(gtx C) {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						l := material.H6(a.th, "Join a room")
+						l := material.H6(a.th, trText("Join a room"))
 						l.Color = cText
 						return layout.Inset{Bottom: 6}.Layout(gtx, l.Layout)
 					}),
@@ -1080,9 +1080,9 @@ func (a *App) joinDialog(gtx C) {
 					layout.Rigid(func(gtx C) D {
 						switch {
 						case s.busy != "":
-							return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, s.busy+" "+slowStart, cMuted, 12.5) })
+							return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, s.busy+" "+slowStart, cMuted, 12.5) })
 						case s.err != "":
-							return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.text(gtx, s.err, cDanger, 12.5) })
+							return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, s.err, cDanger, 12.5) })
 						}
 						return D{}
 					}),
@@ -1152,13 +1152,13 @@ func (a *App) chatBox() layout.Widget {
 									}),
 									layout.Rigid(layout.Spacer{Width: 6}.Layout),
 									layout.Rigid(func(gtx C) D {
-										return a.text(gtx, msg.At.Format("15:04"), cMuted, 10.5)
+										return a.rawText(gtx, msg.At.Format("15:04"), cMuted, 10.5)
 									}),
 								)
 							}),
 							layout.Rigid(func(gtx C) D {
 								return layout.Inset{Left: 13, Top: 1}.Layout(gtx, func(gtx C) D {
-									return a.text(gtx, msg.Text, cText, 12.5)
+									return a.rawText(gtx, msg.Text, cText, 12.5)
 								})
 							}),
 						)
@@ -1243,7 +1243,7 @@ func (a *App) liveReactions(gtx C) {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx C) D { return a.drawReactionEmoji(gtx, gtx.Dp(20), r.emoji, alpha) }),
 					layout.Rigid(layout.Spacer{Width: 6}.Layout),
-					layout.Rigid(func(gtx C) D { return a.text(gtx, r.from.First(), col, 12) }),
+					layout.Rigid(func(gtx C) D { return a.rawText(gtx, r.from.First(), col, 12) }),
 				)
 			})
 		})

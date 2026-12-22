@@ -149,7 +149,7 @@ func (a *App) chooseAvatar() {
 		defer rc.Close()
 		img, err := keepAvatar(rc)
 		if err != nil {
-			return func() { a.notify("Couldn't use that picture: " + err.Error()) }
+			return func() { a.notifyRaw("Couldn't use that picture: " + err.Error()) }
 		}
 		if _, in := account.Current(); !in {
 			return func() { a.notify("Profile picture set") }

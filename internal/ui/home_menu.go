@@ -238,12 +238,12 @@ func (a *App) noteMenuRow(gtx C, c *widget.Clickable, g glyph, label, keys strin
 					}),
 					layout.Flexed(1, func(gtx C) D {
 						return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-							l := material.Body2(a.th, label)
+							l := material.Body2(a.th, trText(label))
 							l.Color, l.TextSize, l.MaxLines = col, unit.Sp(13), 1
 							return l.Layout(gtx)
 						})
 					}),
-					layout.Rigid(func(gtx C) D { return a.text(gtx, keys, cMuted, 12) }),
+					layout.Rigid(func(gtx C) D { return a.rawText(gtx, keys, cMuted, 12) }),
 				)
 			})
 		})
@@ -262,13 +262,13 @@ func (a *App) duplicateNote(n *noteInfo) {
 		dst, err := copyBeside(src)
 		return func() {
 			if err != nil {
-				a.notify("Couldn't duplicate: " + err.Error())
+				a.notifyRaw("Couldn't duplicate: " + err.Error())
 				return
 			}
 			if tags := marks.Of(src).Tags; len(tags) > 0 {
 				a.marked(marks.AddTags(dst, strings.Join(tags, " ")))
 			}
-			a.notify("Duplicated as " + strings.TrimSuffix(filepath.Base(dst), filepath.Ext(dst)))
+			a.notifyRaw("Duplicated as " + strings.TrimSuffix(filepath.Base(dst), filepath.Ext(dst)))
 			a.scanNotes()
 		}
 	})

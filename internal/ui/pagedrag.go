@@ -799,7 +799,7 @@ func (a *App) rotateGridPages(deg int) {
 			nf.W, nf.H = old.H, old.W
 		}
 		if nf.Background.Type == "pdf" || nf.Background.Type == "pixmap" {
-			nf.Background.Rotate = ((nf.Background.Rotate + deg) % 360 + 360) % 360
+			nf.Background.Rotate = ((nf.Background.Rotate+deg)%360 + 360) % 360
 		}
 		fmtCmd.Pages = append(fmtCmd.Pages, p)
 		fmtCmd.Old = append(fmtCmd.Old, old)
@@ -841,7 +841,7 @@ func (a *App) rotateGridPages(deg int) {
 	if deg < 0 {
 		dir = "left"
 	}
-	a.notify(fmt.Sprintf("Rotated %d %s 90° %s", len(pages), plural(len(pages), "page"), dir))
+	a.notifyRaw(fmt.Sprintf("Rotated %d %s 90° %s", len(pages), plural(len(pages), "page"), dir))
 }
 
 // duplicateGridPages clones every selected page and inserts the copies right
@@ -888,7 +888,7 @@ func (a *App) duplicateGridPages() {
 	}
 	g.anchor = clones[0]
 	stats.Add("page.add", int64(len(clones)))
-	a.notify(fmt.Sprintf("Duplicated %d %s", len(clones), plural(len(clones), "page")))
+	a.notifyRaw(fmt.Sprintf("Duplicated %d %s", len(clones), plural(len(clones), "page")))
 }
 
 // deleteGridPages removes every selected page in one undo step, keeping at
@@ -950,9 +950,9 @@ func (a *App) deleteGridPages() {
 	g.anchor = newPages[nextIdx]
 	a.cv.ScrollToPage(nextIdx)
 	if k := keyLabel(actUndo); k != "" {
-		a.notify(fmt.Sprintf("Deleted %d %s — %s to undo", len(indices), plural(len(indices), "page"), k))
+		a.notifyRaw(fmt.Sprintf("Deleted %d %s — %s to undo", len(indices), plural(len(indices), "page"), k))
 	} else {
-		a.notify(fmt.Sprintf("Deleted %d %s — Undo brings them back", len(indices), plural(len(indices), "page")))
+		a.notifyRaw(fmt.Sprintf("Deleted %d %s — Undo brings them back", len(indices), plural(len(indices), "page")))
 	}
 }
 
@@ -988,11 +988,11 @@ func (a *App) extractGridPages(asPDF bool) {
 				return
 			}
 			if err != nil {
-				a.notify("Extract failed: " + err.Error())
+				a.notifyRaw("Extract failed: " + err.Error())
 				return
 			}
 			stats.Count("export")
-			a.notify(fmt.Sprintf("Extracted %d %s · %s", len(snaps), plural(len(snaps), "page"), humanSize(len(data))))
+			a.notifyRaw(fmt.Sprintf("Extracted %d %s · %s", len(snaps), plural(len(snaps), "page"), humanSize(len(data))))
 		}
 	})
 }

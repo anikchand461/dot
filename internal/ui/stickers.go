@@ -134,7 +134,7 @@ func (a *App) saveSticker() {
 		err = os.MkdirAll(dir, 0o755)
 	}
 	if err != nil {
-		a.notify("Couldn't save the sticker: " + err.Error())
+		a.notifyRaw("Couldn't save the sticker: " + err.Error())
 		return
 	}
 	b, _ := (&document.Page{Layers: []*document.Layer{{Items: items}}}).ContentBounds()
@@ -147,7 +147,7 @@ func (a *App) saveSticker() {
 		f.Close()
 	}
 	if err != nil {
-		a.notify("Couldn't save the sticker: " + err.Error())
+		a.notifyRaw("Couldn't save the sticker: " + err.Error())
 		return
 	}
 	a.stickerUI.loaded = false // reload with the new one
@@ -158,7 +158,7 @@ func (a *App) saveSticker() {
 func (a *App) downloadSticker(st *sticker) {
 	data, err := export.ItemsPNG(st.items, 4)
 	if err != nil {
-		a.notify("Couldn't export the sticker: " + err.Error())
+		a.notifyRaw("Couldn't export the sticker: " + err.Error())
 		return
 	}
 	name := "sticker"
@@ -241,7 +241,7 @@ func (a *App) stickerPanel(gtx C) D {
 	head := func(gtx C) D {
 		ch := []layout.FlexChild{
 			layout.Flexed(1, func(gtx C) D {
-				l := material.H6(a.th, "Stickers & Components")
+				l := material.H6(a.th, trText("Stickers & Components"))
 				l.Color = cText
 				return l.Layout(gtx)
 			}),
@@ -338,17 +338,17 @@ func (a *App) stickerPanel(gtx C) D {
 					for idx, label := range tabLabels {
 						idx, label := idx, label
 						chips = append(chips, func(gtx C) D {
-							return a.chip(gtx, &s.tabs[idx], label, s.tab == idx)
+							return a.rawChip(gtx, &s.tabs[idx], label, s.tab == idx)
 						})
 					}
 					return flow(gtx, chips...)
 				})
 			case 3:
-				return layout.Inset{Top: 2, Bottom: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, hint, cMuted, 12) })
+				return layout.Inset{Top: 2, Bottom: 8}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, hint, cMuted, 12) })
 			case 4:
-				return layout.Inset{Top: 6, Bottom: 4}.Layout(gtx, func(gtx C) D { return a.title(gtx, row.title) })
+				return layout.Inset{Top: 6, Bottom: 4}.Layout(gtx, func(gtx C) D { return a.rawTitle(gtx, row.title) })
 			case 6:
-				return layout.Inset{Top: 12, Bottom: 12}.Layout(gtx, func(gtx C) D { return a.text(gtx, row.title, cMuted, 12) })
+				return layout.Inset{Top: 12, Bottom: 12}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, row.title, cMuted, 12) })
 			}
 			gap := gtx.Dp(8)
 			tw := (gtx.Constraints.Max.X - (cols-1)*gap) / cols

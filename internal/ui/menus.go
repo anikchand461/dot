@@ -191,7 +191,9 @@ func menus(st menuState, native bool) []menubar.Menu {
 
 	recent := []menubar.Item{}
 	for _, p := range st.recent[:min(len(st.recent), 10)] {
-		recent = append(recent, fixed("recent:"+p, filepath.Base(p), binding{}, false))
+		it := fixed("recent:"+p, filepath.Base(p), binding{}, false)
+		it.Raw = true
+		recent = append(recent, it)
 	}
 	if len(recent) > 0 {
 		recent = append(recent, sep, fixed("clearRecent", "Clear Menu", binding{}, false))
@@ -262,7 +264,7 @@ func menus(st menuState, native bool) []menubar.Menu {
 	tools = append(tools, sep, act("Colour and Thickness", actStyle), act("Next Pen Type", actNextPen), act("Eyedropper", actEyedropper),
 		act("Thinner", actThinner), act("Thicker", actThicker), act("Save Pen as a Favourite", actSaveFav))
 
-	help := []menubar.Item{act("Search Everything…", actPalette), act("Keyboard Shortcuts", actHelp), fixed("tour", "Take the Tour", binding{}, false), sep, fixed("github", "dot! on GitHub", binding{}, false)}
+	help := []menubar.Item{act("Search Everything…", actPalette), act("Keyboard Shortcuts", actHelp), fixed("replayIntro", "Replay intro", binding{}, false), fixed("tour", "Take the Tour", binding{}, false), sep, fixed("github", "dot! on GitHub", binding{}, false)}
 	if !native {
 		help = append(help, sep, check)
 	}
@@ -398,6 +400,8 @@ func (a *App) runMenu(gtx C, id string, was *widget.Editor) {
 		}
 		a.notify("Checking for updates…")
 		a.checkUpdate(true)
+	case "replayIntro":
+		a.replayOnboarding()
 	case "tour":
 		if a.home {
 			a.leavePages()

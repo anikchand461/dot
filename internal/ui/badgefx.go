@@ -116,7 +116,7 @@ func (a *App) gradientButton(gtx C, c *widget.Clickable, g glyph, label string, 
 				}),
 				layout.Rigid(func(gtx C) D {
 					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
-						l := material.Body2(a.th, label)
+						l := material.Body2(a.th, trText(label))
 						l.Color, l.TextSize, l.Font.Weight = cWhite, unit.Sp(13.5), font.SemiBold
 						return l.Layout(gtx)
 					})

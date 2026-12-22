@@ -82,7 +82,7 @@ func (a *App) startEyedropper() {
 	a.showStyle = false
 	a.cv.StartPick(func(c color.NRGBA) {
 		a.applyToolColor(c, true)
-		a.notify(fmt.Sprintf("Picked #%02X%02X%02X", c.R, c.G, c.B))
+		a.notifyRaw(fmt.Sprintf("Picked #%02X%02X%02X", c.R, c.G, c.B))
 	})
 }
 
@@ -524,7 +524,7 @@ func (a *App) handleClicks(gtx C) {
 	a.editShape(gtx)
 	if a.selCopy.Clicked(gtx) {
 		cv.Copy()
-		a.notify("Copied — paste with " + kb(kSC, "V").label())
+		a.notifyRaw("Copied — paste with " + kb(kSC, "V").label())
 	}
 	if a.selCrop.Clicked(gtx) {
 		cv.StartCrop()
@@ -607,7 +607,7 @@ func (a *App) handleClicks(gtx C) {
 			cv.ClearSelection()
 			a.hist.Do(a.doc, &document.DeletePage{Index: cur})
 			if k := keyLabel(actUndo); k != "" {
-				a.notify("Page deleted — " + k + " to undo")
+				a.notifyRaw("Page deleted — " + k + " to undo")
 			} else {
 				a.notify("Page deleted — Undo brings it back")
 			}

@@ -28,14 +28,14 @@ import (
 )
 
 var (
-	gPalPalette = iconGlyph(icons.ImagePalette)
-	gPalBrush   = iconGlyph(icons.ImageBrush)
+	gPalPalette  = iconGlyph(icons.ImagePalette)
+	gPalBrush    = iconGlyph(icons.ImageBrush)
 	gPalTemplate = iconGlyph(icons.ActionDashboard)
-	gPalFolder  = iconGlyph(icons.FileFolder)
-	gPalTag     = iconGlyph(icons.ActionLabel)
-	gPalLive    = iconGlyph(icons.SocialGroupAdd)
-	gPalChat    = iconGlyph(icons.SocialPeople)
-	gPalCalc    = iconGlyph(icons.ActionSearch)
+	gPalFolder   = iconGlyph(icons.FileFolder)
+	gPalTag      = iconGlyph(icons.ActionLabel)
+	gPalLive     = iconGlyph(icons.SocialGroupAdd)
+	gPalChat     = iconGlyph(icons.SocialPeople)
+	gPalCalc     = iconGlyph(icons.ActionSearch)
 )
 
 // swatchGlyph draws a small circular colour dot inside a palette row.
@@ -81,7 +81,7 @@ func (a *App) paletteExtras() []paletteItem {
 			icon:  swatchGlyph(t.p.surface, t.p.accent, t.p.border),
 			run: func(a *App, _ C) {
 				a.setTheme(t.id)
-				a.notify("Theme: " + t.name)
+				a.notifyRaw("Theme: " + t.name)
 			},
 		})
 	}
@@ -107,7 +107,7 @@ func (a *App) paletteExtras() []paletteItem {
 				accentName = c.name
 				applyThemeNamed(currentThemeName(), a.th)
 				settings.Save(a.collectSettings())
-				a.notify("Accent: " + name)
+				a.notifyRaw("Accent: " + name)
 			},
 		})
 	}
@@ -124,7 +124,7 @@ func (a *App) paletteExtras() []paletteItem {
 			run: func(a *App, _ C) {
 				setUIScale(pct)
 				settings.Save(a.collectSettings())
-				a.notify(fmt.Sprintf("Interface size: %d%%", pct))
+				a.notifyRaw(fmt.Sprintf("Interface size: %d%%", pct))
 			},
 		})
 	}
@@ -164,7 +164,7 @@ func (a *App) paletteExtras() []paletteItem {
 				if motionOff {
 					state = "Off"
 				}
-				a.notify("Animations: " + state)
+				a.notifyRaw("Animations: " + state)
 			},
 		},
 	)
@@ -256,7 +256,7 @@ func (a *App) paletteExtras() []paletteItem {
 					a.arrowSel, a.cv.SelectBox = false, false
 					a.cv.SetTool(canvas.Pen)
 					a.cv.PenStyle = st
-					a.notify(name + " pen")
+					a.notifyRaw(name + " pen")
 				},
 			})
 		}
@@ -290,7 +290,7 @@ func (a *App) paletteExtras() []paletteItem {
 					a.arrowSel, a.cv.SelectBox = false, false
 					a.cv.SetTool(canvas.Shape)
 					a.cv.ShapeKind = k
-					a.notify("Shape: " + name)
+					a.notifyRaw("Shape: " + name)
 				},
 			})
 		}
@@ -311,7 +311,7 @@ func (a *App) paletteExtras() []paletteItem {
 							a.cv.SetSelectionLineStyle(ls.style)
 						}
 					}
-					a.notify("Line style: " + ls.name)
+					a.notifyRaw("Line style: " + ls.name)
 				},
 			})
 		}
@@ -386,7 +386,7 @@ func (a *App) paletteExtras() []paletteItem {
 				icon:  gSetup,
 				run: func(a *App, _ C) {
 					a.setPaperStyle(s)
-					a.notify("Paper: " + label)
+					a.notifyRaw("Paper: " + label)
 				},
 			})
 		}
@@ -400,7 +400,7 @@ func (a *App) paletteExtras() []paletteItem {
 				icon:  gSetup,
 				run: func(a *App, _ C) {
 					a.setSize(ps.W, ps.H)
-					a.notify("Page size: " + ps.Name)
+					a.notifyRaw("Page size: " + ps.Name)
 				},
 			})
 		}
@@ -414,7 +414,7 @@ func (a *App) paletteExtras() []paletteItem {
 				icon:  swatchGlyph(pc.c, color.NRGBA{}, cBorder),
 				run: func(a *App, _ C) {
 					a.setPaperColor(pc.c, true)
-					a.notify("Paper colour: " + pc.name)
+					a.notifyRaw("Paper colour: " + pc.name)
 				},
 			})
 		}
@@ -447,7 +447,7 @@ func (a *App) paletteExtras() []paletteItem {
 				a.setDocument(t.build(), "")
 				stats.Count("notebook.new")
 				a.home = false
-				a.notify("New " + t.name + " notebook")
+				a.notifyRaw("New " + t.name + " notebook")
 			},
 		})
 	}
@@ -587,7 +587,7 @@ func (a *App) paletteDynamic(q string) []paletteItem {
 				icon:  gPalCalc,
 				run: func(a *App, gtx C) {
 					gtx.Execute(clipboard.WriteCmd{Type: "text/plain", Data: io.NopCloser(strings.NewReader(ans))})
-					a.notify("Copied " + ans)
+					a.notifyRaw("Copied " + ans)
 				},
 			})
 		}

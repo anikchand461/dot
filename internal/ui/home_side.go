@@ -136,7 +136,7 @@ func (a *App) sideTop(rail bool) []sidePart {
 		row("", &a.liveUI.joinRoom, gPeople, "Join room", sideLook{}),
 	}
 	if a.path != "" || !isEmpty(a.doc) {
-		parts = append(parts, row("", &h.backBtn, gUndo, "Back to "+a.baseName(), sideLook{}))
+		parts = append(parts, row("", &h.backBtn, gUndo, "Back to "+a.baseName(), sideLook{rawLabel: true}))
 	}
 	if a.inSplit {
 		parts = append(parts, row("", &a.closeSide, gClose, "Close this side", sideLook{}))
@@ -168,7 +168,7 @@ func (a *App) sideTop(rail bool) []sidePart {
 	if !rail {
 		parts = append(parts, sidePart{w: func(gtx C) D { return a.sideHeading(gtx, "Folders") }})
 	}
-	return append(parts, row("folder", &h.folderBtn, iconGlyph(iconsFolder), label, sideLook{tip: shortPath(dir) + " · click to choose another folder"}))
+	return append(parts, row("folder", &h.folderBtn, iconGlyph(iconsFolder), label, sideLook{rawLabel: true, tip: shortPath(dir) + " · click to choose another folder"}))
 }
 
 // sideNew is New notebook and, at its end, the kind of file it makes:
@@ -196,7 +196,7 @@ func (a *App) sideNew(gtx C, rail bool) D {
 		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(7)).Op(gtx.Ops))
 		lg := gtx
 		lg.Constraints = layout.Constraints{Max: size}
-		m := recordWidget(lg, func(gtx C) D { return a.text(gtx, kind, cText, 12) })
+		m := recordWidget(lg, func(gtx C) D { return a.rawText(gtx, kind, cText, 12) })
 		defer offset(gtx, (size.X-m.dims.Size.X)/2, (size.Y-m.dims.Size.Y)/2).Pop()
 		m.call.Add(gtx.Ops)
 		return D{Size: size}
@@ -213,7 +213,7 @@ func (a *App) sideFolders(gtx C) D {
 	var parts []sidePart
 	for _, f := range h.folders {
 		parts = append(parts, sidePart{w: func(gtx C) D {
-			look := sideLook{tip: folderMeta(f)}
+			look := sideLook{rawLabel: true, tip: folderMeta(f)}
 			if f.notes > 0 {
 				look.count = fmt.Sprint(f.notes)
 			}
@@ -246,7 +246,7 @@ func (a *App) sideBottom(rail bool) []sidePart {
 	}
 	if rel, ok := newerRelease(); ok {
 		parts = append(parts, sidePart{w: func(gtx C) D {
-			look := sideLook{c1: updateGreen, c2: updateGreen, tip: updateTip(rel)}
+			look := sideLook{c1: updateGreen, c2: updateGreen, rawLabel: true, tip: updateTip(rel)}
 			look.fill, look.bar = updateProgress(gtx)
 			return a.sideRow(gtx, &h.updateBtn, updateGlyph(rel), updateLabel(rel, "Update to "+rel.Version+updateSize(rel)), rail, look)
 		}})
@@ -327,7 +327,7 @@ func (a *App) sideStats(gtx C) D {
 							if c.Hovered() {
 								col = cText
 							}
-							return a.text(gtx, value, col, 12)
+							return a.rawText(gtx, value, col, 12)
 						}),
 					)
 				})
@@ -359,7 +359,7 @@ func (a *App) sideBrand(gtx C, rail bool) D {
 		if !rail {
 			word := func(s string, col color.NRGBA) layout.FlexChild {
 				return layout.Rigid(func(gtx C) D {
-					l := material.H6(a.th, s)
+					l := material.H6(a.th, trText(s))
 					l.Font.Weight, l.Color = font.Bold, col
 					return l.Layout(gtx)
 				})
@@ -372,7 +372,7 @@ func (a *App) sideBrand(gtx C, rail bool) D {
 
 func (a *App) sideHeading(gtx C, s string) D {
 	return layout.Inset{Top: 4, Bottom: 4, Left: 10}.Layout(gtx, func(gtx C) D {
-		l := material.Body2(a.th, s)
+		l := material.Body2(a.th, trText(s))
 		l.Color, l.TextSize, l.Font.Weight = cMuted, unit.Sp(11.5), font.SemiBold
 		return l.Layout(gtx)
 	})
@@ -388,18 +388,20 @@ func (a *App) sideLine(gtx C) D {
 
 // sideLook is how a sidebar row differs from a plain one.
 type sideLook struct {
-	c1, c2 color.NRGBA // a filled row
-	icon   color.NRGBA // a coloured icon
-	tip    string      // a tooltip
-	count  string      // a quiet number at the end
-	news   int         // a bright one
-	on     bool        // the page that's showing
-	fill   float32     // with c1: a progress bar, filled this far (0 to 1) from the left; -1 for none
-	bar    bool        // fill is used
+	c1, c2   color.NRGBA // a filled row
+	icon     color.NRGBA // a coloured icon
+	tip      string      // a tooltip
+	count    string      // a quiet number at the end
+	news     int         // a bright one
+	on       bool        // the page that's showing
+	fill     float32     // with c1: a progress bar, filled this far (0 to 1) from the left; -1 for none
+	bar      bool        // fill is used
+	rawLabel bool        // label is a path, folder name, or other runtime value
 }
 
 // sideRow is an icon and a label; on a rail, just the icon.
 func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bool, look sideLook) D {
+	labelText := textForDisplay(label, look.rawLabel)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(32))
 	filled := look.c1.A > 0
 	d := c.Layout(gtx, func(gtx C) D {
@@ -464,7 +466,7 @@ func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bo
 		lg := gtx
 		lg.Constraints.Min = image.Point{}
 		if look.count != "" {
-			m := recordWidget(lg, func(gtx C) D { return a.text(gtx, look.count, cMuted, 11.5) })
+			m := recordWidget(lg, func(gtx C) D { return a.rawText(gtx, look.count, cMuted, 11.5) })
 			t := offset(gtx, end-m.dims.Size.X, (size.Y-m.dims.Size.Y)/2)
 			m.call.Add(gtx.Ops)
 			t.Pop()
@@ -473,7 +475,7 @@ func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bo
 		x += isz + gtx.Dp(10)
 		lg.Constraints.Max.X = max(0, end-x)
 		m := recordWidget(lg, func(gtx C) D {
-			l := material.Body2(a.th, label)
+			l := material.Body2(a.th, labelText)
 			l.Color, l.TextSize, l.MaxLines = textCol, unit.Sp(13), 1
 			if filled {
 				l.Font.Weight = font.SemiBold
@@ -487,7 +489,7 @@ func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bo
 	})
 	tip := look.tip
 	if rail && tip == "" {
-		tip = label
+		tip = labelText
 	}
 	if tip != "" && c.Hovered() {
 		a.tipRight(gtx, tip, image.Pt(size.X+gtx.Dp(6), gtx.Dp(3)))
@@ -508,9 +510,9 @@ func sideTint(alpha uint8, mix float32) color.NRGBA {
 func (a *App) tipRight(gtx C, s string, p image.Point) {
 	gtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Dp(420), gtx.Dp(60))}
 	m := op.Record(gtx.Ops) // measured, not drawn
-	d := layout.UniformInset(6).Layout(gtx, func(gtx C) D { return a.text(gtx, s, cText, 12) })
+	d := layout.UniformInset(6).Layout(gtx, func(gtx C) D { return a.rawText(gtx, s, cText, 12) })
 	m.Stop()
-	a.tooltip(gtx, s, p.Add(image.Pt(d.Size.X/2, 0)))
+	a.rawTooltip(gtx, s, p.Add(image.Pt(d.Size.X/2, 0)))
 }
 
 // sidePerson: your picture with its level ring, the greeting and how far
@@ -527,15 +529,15 @@ func (a *App) sidePerson(gtx C, rail bool) D {
 			layout.Flexed(1, func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						l := material.Body2(a.th, greeting()+".")
+						l := material.Body2(a.th, trText(greeting()+"."))
 						l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(13), 1
 						return l.Layout(gtx)
 					}),
 					layout.Rigid(func(gtx C) D {
-						return a.text(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), cMuted, 11.5)
+						return a.rawText(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), cMuted, 11.5)
 					}),
 					layout.Rigid(func(gtx C) D {
-						return a.text(gtx, fmt.Sprintf("%s XP to Level %d", stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 11.5)
+						return a.rawText(gtx, fmt.Sprintf("%s XP to Level %d", stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 11.5)
 					}),
 				)
 			}),

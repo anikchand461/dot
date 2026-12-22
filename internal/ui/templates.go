@@ -307,7 +307,7 @@ func (a *App) templateCard(gtx C, t *template, w int, active bool) D {
 		tt := op.Offset(image.Pt(0, ph+gtx.Dp(6))).Push(gtx.Ops)
 		col := blend(cMuted, cText, max(hover, on))
 		gtx.Constraints.Min.X, gtx.Constraints.Max.X = 0, w
-		d := a.text(gtx, t.name, col, 11.5)
+		d := a.rawText(gtx, t.name, col, 11.5)
 		tt.Pop()
 		return D{Size: image.Pt(full, 2*edge+ph+gtx.Dp(6)+d.Size.Y)}
 	})
@@ -323,7 +323,7 @@ func (a *App) templateClicks(gtx C) {
 			a.setDocument(t.build(), "")
 			stats.Count("notebook.new")
 			a.home = false
-			a.notify("New " + t.name + " notebook")
+			a.notifyRaw("New " + t.name + " notebook")
 		}
 	}
 }

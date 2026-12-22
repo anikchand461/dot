@@ -196,7 +196,7 @@ func (a *App) drawReactionEmoji(gtx C, size int, emoji string, alpha uint8) D {
 
 	default:
 		colTxt := fadeCol(cText, alpha)
-		return a.text(gtx, emoji, colTxt, 16)
+		return a.rawText(gtx, emoji, colTxt, 16)
 	}
 	return D{Size: image.Pt(size, size)}
 }
