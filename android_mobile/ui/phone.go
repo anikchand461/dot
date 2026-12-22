@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"time"
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/text"
@@ -15,6 +17,7 @@ import (
 	"gioui.org/widget/material"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"dot/internal/canvas"
 	"dot/internal/settings"
 )
 
@@ -49,8 +52,9 @@ type phoneUI struct {
 	nav                      [5]widget.Clickable
 	fab                      widget.Clickable
 	focusBtn                 widget.Clickable // phone focus mode and its restore button
-	workspaceDrawer          bool             // Notion-style notebook workspace drawer
-	workspaceBtn             widget.Clickable // opens the workspace drawer from the compact tool bar
+	focusMenuBtn             widget.Clickable // Focus mode, in the ☰ menu on a phone
+	workspaceDrawer          bool             // the Tools bottom sheet
+	workspaceBtn             widget.Clickable // opens the Tools sheet from the dock
 	workspaceClose           widget.Clickable
 	workspaceAway            widget.Clickable // outside-click shield
 	workspacePages           widget.Clickable
@@ -58,6 +62,23 @@ type phoneUI struct {
 	workspaceStyle           widget.Clickable
 	workspaceActions         widget.Clickable
 	workspaceList            widget.List
+	moreBtn                  widget.Clickable // opens the More sheet (pages, zoom, notebook)
+	moreSheet                bool
+	moreClose, moreAway      widget.Clickable
+	moreList                 widget.List
+	zoomChip                 widget.Clickable // the page / zoom chip at the top-right
+	zoomChipOpen             bool
+	styleClose               widget.Clickable // the Style sheet's close button
+	topHidden                bool             // the top controls are tucked away
+	topBtn                   widget.Clickable // hides the top controls
+	topRestore               widget.Clickable // shows the top controls again
+	topMotion                widget.Clickable
+	workspaceMotion          widget.Clickable // sheet fade / slide
+	moreMotion               widget.Clickable
+	styleMotion              widget.Clickable
+	chipMotion               widget.Clickable
+	quickFold                int  // the dock's quick row's eased height
+	quickWidth               int  // the dock's eased width
 	drawer                   bool // Home's sidebar is open over the page
 	drawerAway               widget.Clickable
 	drawerPage               string // the page it opened on: going elsewhere closes it
@@ -71,57 +92,86 @@ type phoneUI struct {
 func (a *App) phoneCanvasArea(gtx C) D {
 	size := gtx.Constraints.Max
 	p := &a.phone
+	sheet := p.workspaceDrawer || p.moreSheet
 	if p.workspaceBtn.Clicked(gtx) {
-		p.workspaceDrawer = !p.workspaceDrawer
+		p.workspaceDrawer, p.moreSheet, p.zoomChipOpen = !p.workspaceDrawer, false, false
 	}
-	if p.workspaceDrawer {
-		if p.workspaceAway.Clicked(gtx) || p.workspaceClose.Clicked(gtx) {
-			p.workspaceDrawer = false
+	if p.moreBtn.Clicked(gtx) {
+		p.moreSheet, p.workspaceDrawer, p.zoomChipOpen = !p.moreSheet, false, false
+	}
+	if p.zoomChip.Clicked(gtx) {
+		p.zoomChipOpen = !p.zoomChipOpen
+	}
+	if p.topBtn.Clicked(gtx) {
+		p.topHidden, p.zoomChipOpen = true, false
+	}
+	if p.topRestore.Clicked(gtx) {
+		p.topHidden = false
+	}
+	if p.styleClose.Clicked(gtx) {
+		a.showStyle = false
+	}
+	if p.workspaceDrawer && (p.workspaceAway.Clicked(gtx) || p.workspaceClose.Clicked(gtx)) {
+		p.workspaceDrawer = false
+	}
+	if p.moreSheet {
+		if p.moreAway.Clicked(gtx) || p.moreClose.Clicked(gtx) {
+			p.moreSheet = false
 		}
 		if p.workspacePages.Clicked(gtx) {
-			a.showPages, p.workspaceDrawer = true, false
+			a.showPages, p.moreSheet, p.zoomChipOpen = true, false, false
 		}
 		if p.workspaceSetup.Clicked(gtx) {
-			a.showSetup, p.workspaceDrawer = true, false
+			a.showSetup, p.moreSheet, p.zoomChipOpen = true, false, false
 		}
 		if p.workspaceStyle.Clicked(gtx) {
-			a.showStyle, p.workspaceDrawer = true, false
+			a.showStyle, p.moreSheet, p.zoomChipOpen = true, false, false
 		}
 		if p.workspaceActions.Clicked(gtx) {
 			a.cfg.KeepButtons = !a.cfg.KeepButtons
 			settings.Save(a.collectSettings())
 		}
 	}
-	if p.focusBtn.Clicked(gtx) {
+	enterFocus := func() {
 		a.runAction(gtx, actFocus)
 		if a.focus {
 			// Focus is a clean page, not a page with another panel over it.
-			p.workspaceDrawer = false
+			p.workspaceDrawer, p.moreSheet, p.zoomChipOpen = false, false, false
+			p.topHidden = false
+			a.showMenu = false
 			a.cv.FinishText()
-			a.showMenu, a.showStyle, a.showPages = false, false, false
+			a.showStyle, a.showPages = false, false
 			a.showSetup, a.showHelp, a.findUI.on = false, false, false
 			a.stickerUI.on = false
 		}
 	}
+	if p.focusBtn.Clicked(gtx) || p.focusMenuBtn.Clicked(gtx) {
+		enterFocus()
+	}
 	_, _, p.menuAlpha = a.motion(gtx, &p.menuMotion, a.showMenu)
+	// Eased fades and slides for the top controls, the chip popover and
+	// the bottom sheets. They keep drawing while fading out.
+	_, _, hiddenA := a.motion(gtx, &p.topMotion, p.topHidden)
+	topA := 1 - hiddenA // shown at 1, tucked away at 0
+	_, _, chipA := a.motion(gtx, &p.chipMotion, p.zoomChipOpen)
+	styleOpen := a.showStyle && !a.quickFor() && !sheet
+	_, _, toolsA := a.motion(gtx, &p.workspaceMotion, p.workspaceDrawer)
+	_, _, moreA := a.motion(gtx, &p.moreMotion, p.moreSheet)
+	_, _, styleA := a.motion(gtx, &p.styleMotion, styleOpen)
 	editing := a.cv.Editing()
 	const edge = 8
 	e := gtx.Dp(edge)
-	if a.showStyle && !a.quickFor() { // the quick bar leaves the page to write on
-		a.backdrop.Layout(gtx, func(gtx C) D { return D{Size: gtx.Constraints.Max} })
-	}
-
-	// Large, labelled tools in a horizontal tray. Each tool is a separate
-	// list item so the tray can actually swipe instead of clipping a wide row.
+	// One bottom dock: a row of buttons, and under it the quick bar for the
+	// current tool when its options are open.
 	dg := gtx
 	dg.Constraints = layout.Constraints{Max: image.Pt(size.X-2*e, size.Y)}
-	rec := recordWidget(dg, a.phoneToolTray)
+	rec := recordWidget(dg, a.phoneDock)
 	dh, dw := rec.dims.Size.Y, rec.dims.Size.X
 	x := (size.X - dw) / 2
 	dock := image.Rectangle{Min: image.Pt(x, size.Y-e-dh), Max: image.Pt(x+dw, size.Y-e)}
-	if !a.focus && !p.workspaceDrawer {
+	if !a.focus && !sheet {
 		t := offset(gtx, dock.Min.X, dock.Min.Y)
-		cl := clip.UniformRRect(image.Rectangle{Max: rec.dims.Size}, dh/2).Push(gtx.Ops)
+		cl := clip.UniformRRect(image.Rectangle{Max: rec.dims.Size}, min(gtx.Dp(m3RadiusLarge), dh/2)).Push(gtx.Ops)
 		rec.call.Add(gtx.Ops)
 		cl.Pop()
 		t.Pop()
@@ -130,36 +180,69 @@ func (a *App) phoneCanvasArea(gtx C) D {
 	a.tourUI.style, a.tourUI.favs = dock, dock
 	above := unit.Dp(float32(size.Y-dock.Min.Y)/gtx.Metric.PxPerDp) + 8
 
-	var top unit.Dp = 76
-	shown := !editing && !p.workspaceDrawer && (a.cfg.KeepButtons || a.showPages || a.showSetup || a.showHelp || a.tourUI.on || a.stickerUI.on)
-	if !a.focus && !p.workspaceDrawer {
-		// A clear top bar: Home, notebook name, undo/redo, menu, and the
-		// show/hide actions switch. Every target is at least 48 dp.
-		a.tourUI.menu = atRect(gtx, layout.NW, layout.UniformInset(edge), a.phoneTopBar)
-		if shown {
-			axis := layout.Vertical
-			if size.X > size.Y {
-				axis = layout.Horizontal
+	// The page / zoom chip sits at the top-right below the top bar.
+	const chipTop, top = 74, 114
+	shown := !editing && !sheet && (a.cfg.KeepButtons || a.showPages || a.showSetup || a.showHelp || a.tourUI.on || a.stickerUI.on)
+	if !a.focus && !sheet {
+		// The upper controls fade and slide up as they tuck away, and back
+		// down when the restore button is tapped.
+		if topA > 0.001 {
+			dy := -int((1 - topA) * float32(gtx.Dp(18)))
+			o := paint.PushOpacity(gtx.Ops, topA)
+			t := op.Offset(image.Pt(0, dy)).Push(gtx.Ops)
+			// A clean top bar: Home, notebook name, undo/redo and menu.
+			a.tourUI.menu = atRect(gtx, layout.NW, layout.UniformInset(edge), a.phoneTopBar)
+			a.tourUI.zoom = atRect(gtx, layout.NE, layout.Inset{Top: chipTop, Right: edge}, a.phonePageChip)
+			if chipA > 0.001 {
+				at(gtx, layout.NE, layout.Inset{Top: top, Right: edge}, func(gtx C) D {
+					if gtx.Constraints.Max.X > gtx.Dp(340) {
+						gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(340), gtx.Dp(340)
+					}
+					o := paint.PushOpacity(gtx.Ops, chipA)
+					defer o.Pop()
+					t := op.Offset(image.Pt(0, -int((1-chipA)*float32(gtx.Dp(10))))).Push(gtx.Ops)
+					defer t.Pop()
+					return a.phonePageZoom(gtx)
+				})
 			}
-			a.tourUI.actions = atRect(gtx, layout.NE, layout.Inset{Top: top, Right: edge}, func(gtx C) D {
-				return pill(gtx, func(gtx C) D { return a.pageButtonsOn(gtx, axis) })
+			if shown {
+				axis := layout.Vertical
+				if size.X > size.Y {
+					axis = layout.Horizontal
+				}
+				a.tourUI.actions = atRect(gtx, layout.NE, layout.Inset{Top: top, Right: edge}, func(gtx C) D {
+					return pill(gtx, func(gtx C) D { return a.pageButtonsOn(gtx, axis) })
+				})
+			}
+			right := unit.Dp(edge)
+			if shown && size.X <= size.Y {
+				right += unit.Dp(float32(a.tourUI.actions.Dx())/gtx.Metric.PxPerDp) + 6
+			}
+			if a.showPages {
+				at(gtx, layout.W, layout.Inset{Left: edge, Top: top, Bottom: above + 56}, a.pagesPanel)
+			}
+			if a.showSetup {
+				at(gtx, layout.E, layout.Inset{Right: right, Top: top, Bottom: above + 56}, a.setupPanel)
+			} else if a.stickerUI.on {
+				at(gtx, layout.E, layout.Inset{Right: right, Top: top, Bottom: above + 56}, a.stickerPanel)
+			}
+			t.Pop()
+			o.Pop()
+		}
+		if topA < 0.999 {
+			// One small button brings the upper controls back.
+			at(gtx, layout.NE, layout.Inset{Top: edge, Right: edge}, func(gtx C) D {
+				o := paint.PushOpacity(gtx.Ops, 1-topA)
+				defer o.Pop()
+				t := op.Offset(image.Pt(0, -int(topA*float32(gtx.Dp(12))))).Push(gtx.Ops)
+				defer t.Pop()
+				return pill(gtx, func(gtx C) D {
+					return a.phoneToolButton(gtx, &p.topRestore, iconGlyph(icons.NavigationExpandMore), "Show", false)
+				})
 			})
-			a.tourUI.zoom = atRect(gtx, layout.S, layout.Inset{Bottom: above, Left: edge, Right: edge}, a.phonePageZoom)
-		}
-		right := unit.Dp(edge)
-		if shown && size.X <= size.Y {
-			right += unit.Dp(float32(a.tourUI.actions.Dx())/gtx.Metric.PxPerDp) + 6
-		}
-		if a.showPages {
-			at(gtx, layout.W, layout.Inset{Left: edge, Top: top, Bottom: above + 56}, a.pagesPanel)
-		}
-		if a.showSetup {
-			at(gtx, layout.E, layout.Inset{Right: right, Top: top, Bottom: above + 56}, a.setupPanel)
-		} else if a.stickerUI.on {
-			at(gtx, layout.E, layout.Inset{Right: right, Top: top, Bottom: above + 56}, a.stickerPanel)
 		}
 	}
-	if a.focus && !p.workspaceDrawer {
+	if a.focus && !sheet {
 		// Keep one obvious way back instead of trapping the user in a blank page.
 		a.tourUI.actions, a.tourUI.zoom = image.Rectangle{}, image.Rectangle{}
 		a.tourUI.menu = atRect(gtx, layout.NE, layout.UniformInset(edge), func(gtx C) D {
@@ -168,17 +251,12 @@ func (a *App) phoneCanvasArea(gtx C) D {
 			})
 		})
 	}
-	if !p.workspaceDrawer && a.showStyle && a.quickFor() { // the floating bar, just above the tools
-		at(gtx, layout.S, layout.Inset{Bottom: above}, a.quickBar)
-	} else if !p.workspaceDrawer && a.showStyle { // the full panel (More)
-		at(gtx, layout.S, layout.Inset{Bottom: above}, a.stylePanel)
-	}
 	a.findClicks(gtx)
-	if a.findUI.on && !p.workspaceDrawer {
+	if a.findUI.on && !sheet {
 		at(gtx, layout.N, layout.Inset{Top: top}, a.findBar)
 	}
-	if p.workspaceDrawer {
-		// The drawer is modal; don't leave duplicate controls underneath it.
+	if sheet {
+		// The sheets are modal; don't leave duplicate controls underneath them.
 	} else if editing {
 		// Keep the text and its formatting controls clear of one another.
 		at(gtx, layout.S, layout.Inset{Bottom: above, Left: edge, Right: edge}, func(gtx C) D {
@@ -187,10 +265,16 @@ func (a *App) phoneCanvasArea(gtx C) D {
 	} else {
 		a.selectionBar(gtx)
 	}
-	if !p.workspaceDrawer {
+	if !sheet {
 		a.zoomBar(gtx)
-	} else {
-		a.phoneWorkspaceDrawer(gtx)
+	}
+	if styleA > 0.001 && !sheet {
+		a.phoneStyleSheet(gtx, styleA)
+	}
+	if p.workspaceDrawer || toolsA > 0.001 {
+		a.phoneWorkspaceDrawer(gtx, toolsA)
+	} else if p.moreSheet || moreA > 0.001 {
+		a.phoneMoreSheet(gtx, moreA)
 	}
 	return D{Size: size}
 }
@@ -211,7 +295,7 @@ func (a *App) phoneTopBar(gtx C) D {
 				layout.Rigid(func(gtx C) D { return a.phoneTopButton(gtx, &a.undoBtn, gUndo, false) }),
 				layout.Rigid(func(gtx C) D { return a.phoneTopButton(gtx, &a.redoBtn, gRedo, false) }),
 				layout.Rigid(func(gtx C) D {
-					return a.phoneTopButton(gtx, &a.phone.focusBtn, iconGlyph(icons.NavigationFullscreen), a.focus)
+					return a.phoneTopButton(gtx, &a.phone.topBtn, iconGlyph(icons.NavigationExpandLess), false)
 				}),
 				layout.Rigid(func(gtx C) D { return a.phoneTopButton(gtx, &a.menuBtn, gMenu, a.showMenu) }),
 			)
@@ -240,9 +324,80 @@ func (a *App) phoneTopButton(gtx C, c *widget.Clickable, g glyph, active bool) D
 	})
 }
 
-// phoneToolTray is the GoodNotes-style minimal bar: the current tool, a
-// Tools drawer, and Style. Every other tool lives in the drawer instead of
-// making the canvas crowded or requiring a long horizontal swipe.
+// phoneDock is the phone's single bottom dock: one pill with the button row
+// (current tool, Tools, Style, More) and, when the current tool has options
+// open, the quick bar underneath in the same pill.
+func (a *App) phoneDock(gtx C) D {
+	return pill(gtx, func(gtx C) D {
+		g0 := gtx
+		g0.Constraints.Min = image.Point{}
+		rowW := recordWidget(g0, a.phoneToolTray).dims.Size.X
+		open := a.showStyle && a.quickFor()
+		target := rowW
+		if open {
+			if qw := recordWidget(g0, a.phoneQuickRow).dims.Size.X; qw > target {
+				target = qw
+			}
+		}
+		target = min(target, gtx.Constraints.Max.X)
+		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(a.phoneToolTray),
+			layout.Rigid(func(gtx C) D { return a.phoneQuickPanel(gtx, target, open) }),
+		)
+	})
+}
+
+// phoneQuickPanel is the dock's second row. It eases open and shut: the
+// dock widens to fit it and the row slides up into view while clipped.
+func (a *App) phoneQuickPanel(gtx C, width int, open bool) D {
+	gtx.Constraints.Min = image.Point{}
+	gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
+	rec := recordWidget(gtx, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+					sz := image.Pt(width, gtx.Dp(1))
+					paint.FillShape(gtx.Ops, cBorder, clip.Rect{Max: sz}.Op())
+					return D{Size: sz}
+				})
+			}),
+			layout.Rigid(a.phoneQuickRow),
+		)
+	})
+	th := rec.dims.Size.Y
+	targetH := 0
+	if open {
+		targetH = th
+	}
+	h := min(a.growTo(gtx, &a.phone.quickFold, targetH, 180*time.Millisecond), th)
+	w := a.growTo(gtx, &a.phone.quickWidth, width, 180*time.Millisecond)
+	if h <= 0 {
+		return D{Size: image.Pt(w, 0)}
+	}
+	cw := min(width, max(w, 1))
+	cl := clip.Rect{Max: image.Pt(cw, h)}.Push(gtx.Ops)
+	t := op.Offset(image.Pt(0, h-th)).Push(gtx.Ops)
+	rec.call.Add(gtx.Ops)
+	t.Pop()
+	cl.Pop()
+	return D{Size: image.Pt(w, h)}
+}
+
+// phoneQuickRow is the dock's second row for the current tool: the pen's
+// types, colours and width, or the shapes' quick options.
+func (a *App) phoneQuickRow(gtx C) D {
+	gtx.Constraints.Min = image.Point{}
+	if a.cv.Tool == canvas.Pen {
+		if a.quickState.penStage == 0 {
+			return flow(gtx, a.phonePenChoiceWidgets()...)
+		}
+		return a.phonePenStyle(gtx)
+	}
+	return phoneHorizontalList(gtx, &a.quickList, a.quickItemWidgets())
+}
+
+// phoneToolTray is the dock's first row: the current tool, Tools (the tool
+// sheet), Style and More (pages, zoom and notebook controls).
 func (a *App) phoneToolTray(gtx C) D {
 	glyphs := []glyph{gSelect, gPen, gHighlight, gEraser, gShape, gFill, gText, gLaser, gHand}
 	labels := []string{"Select", "Pen", "Highlight", "Erase", "Shapes", "Fill", "Text", "Laser", "Pan"}
@@ -258,18 +413,20 @@ func (a *App) phoneToolTray(gtx C) D {
 	if a.arrowSel {
 		c, g, label, active = &a.arrowBtn, gArrow, "Arrow", true
 	}
-	return pill(gtx, func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.phoneToolButton(gtx, c, g, label, active) }),
-			layout.Rigid(vsep),
-			layout.Rigid(func(gtx C) D {
-				return a.phoneToolButton(gtx, &a.phone.workspaceBtn, gPages, "Tools", a.phone.workspaceDrawer)
-			}),
-			layout.Rigid(func(gtx C) D {
-				return a.phoneToolButton(gtx, &a.styleBtn, gDropper, "Style", a.showStyle)
-			}),
-		)
-	})
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { return a.phoneToolButton(gtx, c, g, label, active) }),
+		layout.Rigid(vsep),
+		layout.Rigid(func(gtx C) D {
+			return a.phoneToolButton(gtx, &a.phone.workspaceBtn, iconGlyph(icons.ActionBuild), "Tools", a.phone.workspaceDrawer)
+		}),
+		layout.Rigid(func(gtx C) D {
+			return a.phoneToolButton(gtx, &a.styleBtn, gDropper, "Style", a.showStyle)
+		}),
+		layout.Rigid(vsep),
+		layout.Rigid(func(gtx C) D {
+			return a.phoneToolButton(gtx, &a.phone.moreBtn, iconGlyph(icons.NavigationMoreHoriz), "More", a.phone.moreSheet)
+		}),
+	)
 }
 
 // phoneHorizontalList lays out independently scrollable phone controls.
@@ -321,9 +478,14 @@ func (a *App) phoneToolButton(gtx C, c *widget.Clickable, g glyph, label string,
 	})
 }
 
-// phonePageZoom is the page and zoom controls above the tool tray. Every
+// phonePageZoom is the page and zoom popover under the page chip. Every
 // control is a separate swipe item, so none is clipped on a narrow phone.
 func (a *App) phonePageZoom(gtx C) D {
+	percent := func(gtx C) D {
+		return layout.Inset{Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
+			return a.text(gtx, fmt.Sprintf("%d%%", int(a.cv.Zoom*100+0.5)), cText, 13)
+		})
+	}
 	pageLabel := func(gtx C) D {
 		return layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx C) D {
 			return a.text(gtx, fmt.Sprintf("%d / %d", a.cv.Current()+1, len(a.doc.Pages)), cText, 12)
@@ -337,7 +499,7 @@ func (a *App) phonePageZoom(gtx C) D {
 		func(gtx C) D { return a.iconBtn(gtx, &a.addPage, gAdd, false, "Add page") },
 		vsep,
 		func(gtx C) D { return a.iconBtn(gtx, &a.zoomOut, gZoomOut, false, "Zoom out  "+kb(kSC, "-").label()) },
-		a.zoomPercentBtn,
+		percent,
 		func(gtx C) D { return a.iconBtn(gtx, &a.zoomIn, gZoomIn, false, "Zoom in  "+kb(kSC, "+").label()) },
 		func(gtx C) D {
 			return a.iconBtn(gtx, &a.fit, gFit, false, tip("Fit width", actFitWidth)+" · "+kb(kSC, "0").label())
@@ -346,6 +508,36 @@ func (a *App) phonePageZoom(gtx C) D {
 	return pill(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return phoneHorizontalList(gtx, &a.phone.pageZoomList, items)
+	})
+}
+
+// phonePageChip is the small top-right chip that shows the page and zoom,
+// e.g. "2 / 5 · 100%". Tapping it opens the page and zoom popover.
+func (a *App) phonePageChip(gtx C) D {
+	return pill(gtx, func(gtx C) D {
+		return a.phone.zoomChip.Layout(gtx, func(gtx C) D {
+			m := recordWidget(gtx, func(gtx C) D {
+				return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx C) D {
+							l := material.Body2(a.th, fmt.Sprintf("%d / %d", a.cv.Current()+1, len(a.doc.Pages)))
+							l.Color, l.TextSize, l.Font.Weight = cText, unit.Sp(12), font.SemiBold
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx C) D {
+							return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D {
+								return a.text(gtx, fmt.Sprintf("%d%%", int(a.cv.Zoom*100+0.5)), cMuted, 12)
+							})
+						}),
+					)
+				})
+			})
+			if a.phone.zoomChip.Hovered() || a.phone.zoomChipOpen {
+				paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(image.Rectangle{Max: m.dims.Size}, gtx.Dp(10)).Op(gtx.Ops))
+			}
+			m.call.Add(gtx.Ops)
+			return m.dims
+		})
 	})
 }
 

@@ -214,11 +214,13 @@ func TestPhoneFocusButton(t *testing.T) {
 	size := image.Pt(412, 915)
 	phoneInteractionFrame(a, r, size)
 
-	// The fullscreen button is immediately left of the top-bar menu.
-	phoneInteractionTap(r, f32.Pt(327, 37))
+	// Focus mode lives in the top-bar menu on a phone.
+	a.showMenu = true
+	phoneInteractionFrame(a, r, size)
+	a.phone.focusMenuBtn.Click()
 	phoneInteractionFrame(a, r, size)
 	if !a.focus {
-		t.Fatal("fullscreen button did not enter phone focus mode")
+		t.Fatal("menu Focus mode did not enter phone focus mode")
 	}
 
 	// Focus mode leaves a labelled Controls button at the top-right.

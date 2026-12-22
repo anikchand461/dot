@@ -119,8 +119,8 @@ func (a *App) handleClicks(gtx C) {
 					a.showStyle, a.quickState.penStage = true, 0
 				}
 			}
-			if compactWidth(gtx) && a.phone.workspaceDrawer {
-				a.phone.workspaceDrawer = false
+			if compactWidth(gtx) && (a.phone.workspaceDrawer || a.phone.moreSheet) {
+				a.phone.workspaceDrawer, a.phone.moreSheet = false, false
 			}
 		}
 	}
@@ -130,8 +130,8 @@ func (a *App) handleClicks(gtx C) {
 		} else {
 			a.pickArrow()
 		}
-		if compactWidth(gtx) && a.phone.workspaceDrawer {
-			a.phone.workspaceDrawer = false
+		if compactWidth(gtx) && (a.phone.workspaceDrawer || a.phone.moreSheet) {
+			a.phone.workspaceDrawer, a.phone.moreSheet = false, false
 		}
 	}
 	if a.styleBtn.Clicked(gtx) {

@@ -90,22 +90,34 @@ func TestPhoneWorkspaceDrawerBack(t *testing.T) {
 	a.phone.workspaceBtn.Click()
 	phoneInteractionFrame(a, r, size)
 	if !a.phone.workspaceDrawer {
-		t.Fatal("Tools button did not open the workspace drawer")
+		t.Fatal("Tools button did not open the tools sheet")
 	}
-	a.phone.workspacePages.Click()
-	phoneInteractionFrame(a, r, size)
-	if !a.showPages || a.phone.workspaceDrawer {
-		t.Fatal("Pages action did not open Pages and close the drawer")
-	}
-
-	a.showPages = false
-	a.phone.workspaceBtn.Click()
-	phoneInteractionFrame(a, r, size)
 	phoneKeyFrame(a, r, size) // register key filters
 	r.Queue(key.Event{Name: key.NameBack, State: key.Press})
 	phoneKeyFrame(a, r, size)
 	if a.phone.workspaceDrawer {
-		t.Fatal("Back did not close the workspace drawer")
+		t.Fatal("Back did not close the tools sheet")
+	}
+
+	a.phone.moreBtn.Click()
+	phoneInteractionFrame(a, r, size)
+	if !a.phone.moreSheet {
+		t.Fatal("More button did not open the More sheet")
+	}
+	a.phone.workspacePages.Click()
+	phoneInteractionFrame(a, r, size)
+	if !a.showPages || a.phone.moreSheet {
+		t.Fatal("Pages action did not open Pages and close the More sheet")
+	}
+
+	a.showPages = false
+	a.phone.moreBtn.Click()
+	phoneInteractionFrame(a, r, size)
+	phoneKeyFrame(a, r, size)
+	r.Queue(key.Event{Name: key.NameBack, State: key.Press})
+	phoneKeyFrame(a, r, size)
+	if a.phone.moreSheet {
+		t.Fatal("Back did not close the More sheet")
 	}
 }
 

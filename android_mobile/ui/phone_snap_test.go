@@ -114,11 +114,20 @@ func TestPhoneSnapshot(t *testing.T) {
 		a.phone.workspaceDrawer = true
 		shot("workspace")
 		a.phone.workspaceDrawer = false
-		a.cv.Tool, a.showStyle = canvas.Pen, true // the floating pen bar
+		a.phone.moreSheet = true // the More sheet
+		shot("more")
+		a.phone.moreSheet = false
+		a.phone.topHidden = true // the upper controls tucked away
+		shot("top-hidden")
+		a.phone.topHidden = false
+		a.cv.Tool, a.showStyle = canvas.Pen, true // the dock with the pen quick row
 		shot("pen-bar")
 		a.quickState.penStage = 1 // colors and width after choosing a pen
 		shot("pen-style")
 		a.quickState.penStage = 0
+		a.showStyle = false
+		a.cv.Tool, a.showStyle = canvas.Select, true // the Style bottom sheet
+		shot("style-sheet")
 		a.showStyle = false
 		a.showMenu = true
 		shot("menu")

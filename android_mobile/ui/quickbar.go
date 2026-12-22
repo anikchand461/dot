@@ -63,15 +63,21 @@ func (a *App) quickBar(gtx C) D {
 	return rec.dims
 }
 
-// phonePenChoices is the first phone pen panel: all pen types wrap into a
+// phonePenChoiceWidgets are the pen types as grid tiles: they wrap into a
 // compact grid instead of requiring a horizontal swipe.
-func (a *App) phonePenChoices(gtx C) D {
+func (a *App) phonePenChoiceWidgets() []layout.Widget {
 	items := make([]layout.Widget, 0, len(ink.StyleOrder))
 	for _, st := range ink.StyleOrder {
 		st := st
 		items = append(items, func(gtx C) D { return a.quickPenType(gtx, st) })
 	}
-	return flow(gtx, items...)
+	return items
+}
+
+// phonePenChoices is the first phone pen panel: all pen types wrap into a
+// compact grid instead of requiring a horizontal swipe.
+func (a *App) phonePenChoices(gtx C) D {
+	return flow(gtx, a.phonePenChoiceWidgets()...)
 }
 
 // phonePenStyle is the second phone pen panel: colors wrap if necessary and
@@ -215,8 +221,9 @@ func (a *App) quickPenType(gtx C, st ink.Style) D {
 				sz = gtx.Dp(m3TouchTarget)
 			}
 			r := image.Rectangle{Max: image.Pt(sz, sz)}
-			if a.cv.PenStyle == st {
-				paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x50), clip.UniformRRect(r, gtx.Dp(10)).Op(gtx.Ops))
+			_, _, on := a.motion(gtx, c, a.cv.PenStyle == st)
+			if on > 0.001 {
+				paint.FillShape(gtx.Ops, withAlpha(cAccent, uint8(float32(0x50)*on+0.5)), clip.UniformRRect(r, gtx.Dp(10)).Op(gtx.Ops))
 			}
 			t := offset(gtx, gtx.Dp(4), gtx.Dp(4))
 			drawTip(gtx, st, sz-gtx.Dp(8), cText)

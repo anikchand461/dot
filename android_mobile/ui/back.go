@@ -28,6 +28,12 @@ func (a *App) phoneBack(gtx C) {
 		a.closeFind(gtx)
 	case a.phone.workspaceDrawer:
 		a.phone.workspaceDrawer = false
+	case a.phone.moreSheet:
+		a.phone.moreSheet = false
+	case a.phone.zoomChipOpen:
+		a.phone.zoomChipOpen = false
+	case a.phone.topHidden:
+		a.phone.topHidden = false
 	case a.cv.Cropping():
 		a.cv.CancelCrop()
 	case a.cv.Picking():

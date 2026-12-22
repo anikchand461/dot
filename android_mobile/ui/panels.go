@@ -503,6 +503,12 @@ func (a *App) styleButton(gtx C) D {
 }
 
 func (a *App) stylePanel(gtx C) D {
+	return card(gtx, a.stylePanelContent)
+}
+
+// stylePanelContent is the Style panel's scrollable content. The floating
+// card on a tablet or desktop and the bottom sheet on a phone share it.
+func (a *App) stylePanelContent(gtx C) D {
 	// Wide, with the sections in two columns, so it rarely needs scrolling.
 	gtx.Constraints.Max.X = min(gtx.Dp(600), gtx.Constraints.Max.X-gtx.Dp(20))
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -698,10 +704,8 @@ func (a *App) stylePanel(gtx C) D {
 			return a.text(gtx, "Drag to move around. Hold Space with any tool to pan; "+modName()+"-scroll to zoom.", cMuted, 12)
 		})
 	}
-	return card(gtx, func(gtx C) D {
-		return material.List(a.th, &a.styleList).Layout(gtx, 1, func(gtx C, _ int) D {
-			return a.columns(gtx, sections)
-		})
+	return material.List(a.th, &a.styleList).Layout(gtx, 1, func(gtx C, _ int) D {
+		return a.columns(gtx, sections)
 	})
 }
 
@@ -1420,6 +1424,14 @@ func (a *App) menuCard(gtx C) D {
 				continue
 			}
 			ch = append(ch, layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuItems[i], it.g, it.label, it.key) }))
+		}
+		if compactWidth(gtx) {
+			// On a phone the fullscreen button lives here, not in the top bar.
+			fg, flabel := iconGlyph(icons.NavigationFullscreen), "Focus mode"
+			if a.focus {
+				fg, flabel = iconGlyph(icons.NavigationFullscreenExit), "Exit focus mode"
+			}
+			ch = append(ch, layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.phone.focusMenuBtn, fg, flabel, "") }))
 		}
 		ch = append(ch,
 			layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuSettings, gSettings, "Settings", keyLabel(actSettings)) }),

@@ -120,6 +120,33 @@ func (a *App) slideTo(gtx C, key any, x, w int) (int, int) {
 	return int(s.x + 0.5), int(s.w + 0.5)
 }
 
+// growTo eases a size (such as a revealed panel's height) toward target px,
+// starting from 0 the first time it is asked for.
+func (a *App) growTo(gtx C, key any, target int, over time.Duration) int {
+	t := float32(target)
+	s, ok := a.slides[key]
+	if !ok || motionOff {
+		s = slide{at: gtx.Now}
+		if motionOff {
+			s.w = t
+		}
+	}
+	dt := max(0, min(gtx.Now.Sub(s.at), maxStep))
+	k := float32(1 - math.Exp(-float64(dt)/float64(over/3)))
+	s.w += (t - s.w) * k
+	s.at = gtx.Now
+	if abs(s.w-t) < 0.5 {
+		s.w = t
+	} else {
+		gtx.Execute(op.InvalidateCmd{})
+	}
+	if a.slides == nil {
+		a.slides = map[any]slide{}
+	}
+	a.slides[key] = s
+	return int(s.w + 0.5)
+}
+
 func abs(v float32) float32 { return max(v, -v) }
 
 // smooth eases 0–1 at both ends.
