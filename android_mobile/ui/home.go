@@ -510,10 +510,10 @@ type folderInfo struct {
 	click       widget.Clickable
 }
 
-// isHomeFile reports whether Home lists the file: notebooks and PDFs.
+// isHomeFile reports whether Home lists the file: notebooks, PDFs and Docs.
 func isHomeFile(p string) bool {
 	switch strings.ToLower(filepath.Ext(p)) {
-	case ".dott", ".ink", ".xopp", ".xoj", ".pdf":
+	case ".dott", ".ink", ".xopp", ".xoj", ".pdf", ".docx":
 		return true
 	}
 	return false

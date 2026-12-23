@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"archive/zip"
+	"bytes"
 	"image"
 	"image/png"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -63,6 +66,57 @@ func TestExportPages(t *testing.T) {
 	d := a.exportJob([]int{2}, "").document()
 	if d.Pages[0].Background.Style != document.StylePlain || a.doc.Pages[2].Background.Style == document.StylePlain {
 		t.Fatalf("ruling: export %q, doc %q", d.Pages[0].Background.Style, a.doc.Pages[2].Background.Style)
+	}
+}
+
+func TestExportDocsFormat(t *testing.T) {
+	a := exportTestApp(1)
+	a.doc.Pages[0].TopLayer().Items = append(a.doc.Pages[0].TopLayer().Items,
+		document.NewText(f32.Pt(50, 50), 14, document.Black, "Editable in Google Docs"))
+
+	pdfKey := a.exportKey([]int{0})
+	a.cancelExport()
+	a.exportDocs()
+	docsKey := a.exportKey([]int{0})
+	if pdfKey == docsKey {
+		t.Fatal("exportKey did not change when switching from PDF to Docs")
+	}
+	a.exportUI.header.SetText("Lecture Notes")
+	a.exportUI.numbers.Value = true
+
+	data, err := a.exportJob([]int{0}, "23 Dec 2026").render()
+	if err != nil {
+		t.Fatalf("render docs: %v", err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("open rendered docx zip: %v", err)
+	}
+	foundDoc := false
+	for _, f := range zr.File {
+		if f.Name == "word/document.xml" {
+			foundDoc = true
+		}
+	}
+	if !foundDoc {
+		t.Fatal("rendered docx missing word/document.xml")
+	}
+
+	// Round-trip: encodeDoc(.docx) -> write -> document.OpenFile -> verify text
+	docxPath := filepath.Join(t.TempDir(), "roundtrip.docx")
+	encoded, err := encodeDoc(a.doc, docxPath)
+	if err != nil {
+		t.Fatalf("encodeDoc(.docx): %v", err)
+	}
+	if err := os.WriteFile(docxPath, encoded, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := document.OpenFile(docxPath)
+	if err != nil {
+		t.Fatalf("OpenFile(.docx): %v", err)
+	}
+	if len(reopened.Pages) == 0 || len(reopened.Pages[0].TopLayer().Items) == 0 {
+		t.Fatal("reopened docx has no content")
 	}
 }
 

@@ -246,11 +246,14 @@ func DottPreview(filePath string) (png []byte, pages int, err error) {
 	return png, pages, nil
 }
 
-// OpenFile loads a notebook by path: .dott (or .ink), .xopp or .xoj.
+// OpenFile loads a notebook by path: .dott (or .ink), .xopp, .xoj or .docx.
 func OpenFile(filePath string) (*Document, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil, err
+	}
+	if IsDOCX(filePath) {
+		return LoadDOCX(data)
 	}
 	if IsDott(filePath) || bytes.HasPrefix(data, []byte("PK\x03\x04")) {
 		return LoadDott(data, filePath)

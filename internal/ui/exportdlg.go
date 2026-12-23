@@ -44,7 +44,8 @@ type exportState struct {
 	numbers, date widget.Bool    // a small page number; today's date
 	header        widget.Editor  // text along the top of each page
 	cancel, save  widget.Clickable
-	formats       [2]widget.Clickable // PDF, PNG
+	formats       [3]widget.Clickable // PDF, PNG, Docs
+	format        int                 // exportFormatPDF or exportFormatDocs
 
 	key        exportKey
 	generation uint64
@@ -74,13 +75,23 @@ const (
 	exportRange
 )
 
-func (a *App) exportPDF() {
+const (
+	exportFormatPDF = iota
+	exportFormatPNG
+	exportFormatDocs
+)
+
+func (a *App) exportPDF()  { a.openExportDialog(exportFormatPDF) }
+func (a *App) exportDocs() { a.openExportDialog(exportFormatDocs) }
+
+func (a *App) openExportDialog(format int) {
 	s := &a.exportUI
 	if s.on || s.picking {
 		return
 	}
 	a.cv.FinishText()
 	n := len(a.doc.Pages)
+	s.format = format
 	s.mode = exportAll
 	for _, e := range []*widget.Editor{&s.from, &s.to} {
 		e.SingleLine, e.Submit, e.Filter = true, true, "0123456789"
@@ -149,6 +160,7 @@ type pdfExportJob struct {
 	ruling, print, numbers bool
 	header, date           string
 	quality                export.Quality
+	format                 int
 }
 
 func (a *App) exportJob(pages []int, date string) pdfExportJob {
@@ -157,6 +169,7 @@ func (a *App) exportJob(pages []int, date string) pdfExportJob {
 		pages:  make([]*document.Page, 0, len(pages)),
 		ruling: s.ruling.Value, print: s.print.Value, numbers: s.numbers.Value,
 		header: strings.TrimSpace(s.header.Text()), date: date, quality: s.quality,
+		format: s.format,
 	}
 	for _, i := range pages {
 		j.pages = append(j.pages, a.doc.Pages[i].Snapshot())
@@ -179,7 +192,9 @@ func (j pdfExportJob) document() *document.Document {
 		if j.numbers {
 			num = strconv.Itoa(i + 1)
 		}
-		decorate(p, j.header, j.date, num, &metrics)
+		if j.format != exportFormatDocs {
+			decorate(p, j.header, j.date, num, &metrics)
+		}
 		d.Pages = append(d.Pages, p)
 	}
 	return d
@@ -227,9 +242,30 @@ func (a *App) updateExport(pages []int) {
 	s.key, s.busy, s.data, s.err = k, true, nil, nil
 	generation, job := s.generation, a.exportJob(pages, k.date)
 	a.async(func() func() {
-		data, err := renderExportPDF(job.document(), job.quality)
+		data, err := job.render()
 		return func() { a.completeExport(generation, k, data, err) }
 	})
+}
+
+func (j pdfExportJob) render() ([]byte, error) {
+	if j.format == exportFormatDocs {
+		var buf bytes.Buffer
+		err := export.DOCXWithOptions(&buf, j.document(), export.DOCXOptions{
+			Quality:     j.quality,
+			Header:      j.header,
+			Date:        j.date,
+			PageNumbers: j.numbers,
+		})
+		if err != nil {
+			return nil, err
+		}
+		data := buf.Bytes()
+		if !bytes.HasPrefix(data, []byte("PK")) {
+			return nil, errors.New("the Docs file is incomplete")
+		}
+		return data, nil
+	}
+	return renderExportPDF(j.document(), j.quality)
 }
 
 func renderExportPDF(d *document.Document, quality export.Quality) ([]byte, error) {
@@ -273,8 +309,8 @@ func (a *App) exportKey(pages []int) exportKey {
 	if s.date.Value {
 		date = time.Now().Format("2 Jan 2006")
 	}
-	return exportKey{doc: a.doc, edits: a.doc.Edits, date: date, options: fmt.Sprintf("%v/%t/%t/%d/%t/%q/%q",
-		pages, s.ruling.Value, s.print.Value, s.quality, s.numbers.Value, date, s.header.Text())}
+	return exportKey{doc: a.doc, edits: a.doc.Edits, date: date, options: fmt.Sprintf("%d/%v/%t/%t/%d/%t/%q/%q",
+		s.format, pages, s.ruling.Value, s.print.Value, s.quality, s.numbers.Value, date, s.header.Text())}
 }
 
 func (a *App) cancelExport() {
@@ -301,12 +337,16 @@ func (a *App) saveExport() {
 		a.notifyRaw(msg)
 		return
 	}
-	name := a.baseName() + " (annotated).pdf"
+	ext, suffix := ".pdf", " (annotated)"
+	if s.format == exportFormatDocs {
+		ext, suffix = ".docx", ""
+	}
+	name := a.baseName() + suffix + ext
 	if len(pages) < len(a.doc.Pages) {
 		if len(pages) == 1 {
-			name = fmt.Sprintf("%s page %d.pdf", a.baseName(), pages[0]+1)
+			name = fmt.Sprintf("%s page %d%s", a.baseName(), pages[0]+1, ext)
 		} else {
-			name = fmt.Sprintf("%s pages %d-%d.pdf", a.baseName(), pages[0]+1, pages[len(pages)-1]+1)
+			name = fmt.Sprintf("%s pages %d-%d%s", a.baseName(), pages[0]+1, pages[len(pages)-1]+1, ext)
 		}
 	}
 	k := a.exportKey(pages)
@@ -395,9 +435,15 @@ func (a *App) exportClicks(gtx C) {
 	if s.save.Clicked(gtx) {
 		a.saveExport()
 	}
+	if s.formats[0].Clicked(gtx) {
+		s.format = exportFormatPDF
+	}
 	if s.formats[1].Clicked(gtx) && !s.picking { // PNG: the current page as an image
 		a.cancelExport()
 		a.openPNGExport()
+	}
+	if s.formats[2].Clicked(gtx) {
+		s.format = exportFormatDocs
 	}
 }
 
@@ -421,11 +467,15 @@ func (a *App) exportBody(gtx C) {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx C) D {
-					l := material.H6(a.th, trText("Export as PDF"))
+					title := "Export as PDF"
+					if s.format == exportFormatDocs {
+						title = "Export as Docs"
+					}
+					l := material.H6(a.th, trText(title))
 					l.Color = cText
 					return layout.Inset{Bottom: 4}.Layout(gtx, l.Layout)
 				}),
-				layout.Rigid(func(gtx C) D { return a.exportFormats(gtx, &s.formats, 0) }),
+				layout.Rigid(func(gtx C) D { return a.exportFormats(gtx, &s.formats, s.format) }),
 				layout.Rigid(func(gtx C) D { return a.title(gtx, "PAGES") }),
 				layout.Rigid(func(gtx C) D {
 					return flow(gtx,
@@ -457,7 +507,12 @@ func (a *App) exportBody(gtx C) {
 					})
 				}),
 				layout.Rigid(func(gtx C) D { return a.title(gtx, "OPTIONS") }),
-				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.ruling, "Page lines, grid & dots") }),
+				layout.Rigid(func(gtx C) D {
+					if s.format == exportFormatDocs {
+						return D{}
+					}
+					return a.toggle(gtx, &s.ruling, "Page lines, grid & dots")
+				}),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.print, "Print-friendly (no dark paper or big fills)") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.blank, "Skip blank pages") }),
 				layout.Rigid(func(gtx C) D { return a.toggle(gtx, &s.numbers, "Page numbers (small, at the bottom)") }),
@@ -637,7 +692,7 @@ type pngExportState struct {
 	scale   int // 1, 2, or 3 (0 defaults to 3)
 	cancel  widget.Clickable
 	save    widget.Clickable
-	formats [2]widget.Clickable // PDF, PNG
+	formats [3]widget.Clickable // PDF, PNG, Docs
 }
 
 var pngScales = [3]int{1, 2, 3}
@@ -749,6 +804,10 @@ func (a *App) pngExportClicks(gtx C) {
 		a.cancelPNGExport()
 		a.exportPDF()
 	}
+	if s.on && s.formats[2].Clicked(gtx) { // switch to Docs
+		a.cancelPNGExport()
+		a.exportDocs()
+	}
 	if s.save.Clicked(gtx) {
 		a.savePNGExport()
 	}
@@ -847,15 +906,16 @@ func (a *App) pngExportBody(gtx C) {
 	})
 }
 
-// exportFormats is the PDF / PNG switch at the top of both export dialogs
-// (on is the one showing), so Cmd/Ctrl+E reaches either.
-func (a *App) exportFormats(gtx C, cs *[2]widget.Clickable, on int) D {
+// exportFormats is the PDF / PNG / Docs switch at the top of both export dialogs
+// (on is the one showing), so Cmd/Ctrl+E reaches any of them.
+func (a *App) exportFormats(gtx C, cs *[3]widget.Clickable, on int) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D { return a.title(gtx, "FORMAT") }),
 		layout.Rigid(func(gtx C) D {
 			return flow(gtx,
-				func(gtx C) D { return a.chip(gtx, &cs[0], "PDF", on == 0) },
-				func(gtx C) D { return a.chip(gtx, &cs[1], "PNG images", on == 1) },
+				func(gtx C) D { return a.chip(gtx, &cs[0], "PDF", on == exportFormatPDF) },
+				func(gtx C) D { return a.chip(gtx, &cs[1], "PNG images", on == exportFormatPNG) },
+				func(gtx C) D { return a.chip(gtx, &cs[2], "Docs", on == exportFormatDocs) },
 			)
 		}),
 	)

@@ -988,7 +988,7 @@ func (a *App) newNotebook() {
 
 func (a *App) doOpen() {
 	a.async(func() func() {
-		rc, err := a.chooseFile("dott", "ink", "xopp", "xoj", "pdf")
+		rc, err := a.chooseFile("dott", "ink", "xopp", "xoj", "pdf", "docx")
 		if err != nil {
 			return a.pickFailed(err)
 		}
@@ -1252,6 +1252,10 @@ func (a *App) encodeFor(path string) ([]byte, error) { return encodeDoc(a.doc, p
 // Snapshot.
 func encodeDoc(d *document.Document, path string) ([]byte, error) {
 	var buf bytes.Buffer
+	if document.IsDOCX(path) {
+		err := export.DOCX(&buf, d)
+		return buf.Bytes(), err
+	}
 	if !document.IsDott(path) {
 		err := document.Save(&buf, d)
 		return buf.Bytes(), err
@@ -1330,7 +1334,7 @@ func (a *App) doSave(as bool, quiet bool) {
 		})
 		return
 	}
-	// Save as: prepare both formats; the chosen file name's extension
+	// Save as: prepare formats; the chosen file name's extension
 	// decides which one is written.
 	ext := filepath.Ext(a.path)
 	if ext == "" || strings.EqualFold(ext, ".ink") {
@@ -1338,20 +1342,45 @@ func (a *App) doSave(as bool, quiet bool) {
 	}
 	inkData, err1 := a.encodeFor("x.dott")
 	xoppData, err2 := a.encodeFor("x.xopp")
-	if err1 != nil || err2 != nil {
+	var docxData []byte
+	var err3 error
+	if document.IsDOCX(a.path) {
+		docxData, err3 = a.encodeFor("x.docx")
+	}
+	if err1 != nil || err2 != nil || err3 != nil {
 		a.notify("Save failed")
 		return
 	}
+	snap := a.doc.Snapshot()
 	a.async(func() func() {
 		wc, err := a.exp.CreateFile(a.baseName() + ext)
 		if err != nil {
 			return a.pickFailed(err)
 		}
 		data := xoppData
-		if f, ok := wc.(interface{ Name() string }); ok && document.IsDott(f.Name()) || !ok && ext == ".dott" {
-			data = inkData
+		if f, ok := wc.(interface{ Name() string }); ok {
+			switch {
+			case document.IsDOCX(f.Name()):
+				if docxData != nil {
+					data = docxData
+				} else if d, derr := encodeDoc(snap, f.Name()); derr == nil {
+					data = d
+				} else {
+					err = derr
+				}
+			case document.IsDott(f.Name()):
+				data = inkData
+			}
+		} else {
+			if document.IsDOCX(ext) && docxData != nil {
+				data = docxData
+			} else if ext == ".dott" {
+				data = inkData
+			}
 		}
-		_, err = io.Copy(wc, bytes.NewReader(data))
+		if err == nil {
+			_, err = io.Copy(wc, bytes.NewReader(data))
+		}
 		if cerr := wc.Close(); err == nil {
 			err = cerr
 		}

@@ -905,7 +905,7 @@ func (a *App) newNotebook() {
 
 func (a *App) doOpen() {
 	a.async(func() func() {
-		rc, err := a.exp.ChooseFile("dott", "ink", "xopp", "xoj", "pdf")
+		rc, err := a.exp.ChooseFile("dott", "ink", "xopp", "xoj", "pdf", "docx")
 		if err != nil {
 			return nil
 		}
@@ -1153,6 +1153,10 @@ func (a *App) encodeFor(path string) ([]byte, error) { return encodeDoc(a.doc, p
 // Snapshot.
 func encodeDoc(d *document.Document, path string) ([]byte, error) {
 	var buf bytes.Buffer
+	if document.IsDOCX(path) {
+		err := export.DOCX(&buf, d)
+		return buf.Bytes(), err
+	}
 	if !document.IsDott(path) {
 		err := document.Save(&buf, d)
 		return buf.Bytes(), err
