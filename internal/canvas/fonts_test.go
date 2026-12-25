@@ -10,7 +10,8 @@ func TestParseFont(t *testing.T) {
 		"Caveat Bold":         {"Caveat", true, false},
 		"Patrick Hand Italic": {"Patrick Hand", false, true},
 		"monospace":           {"Mono", false, false},
-		"Comic Neue":          {"Sans", false, false},
+		"Comic Neue":          {"Comic Neue", false, false},
+		"Unknown Font":        {"Sans", false, false},
 	} {
 		f, b, i := ParseFont(attr)
 		if f != want[0] || b != want[1] || i != want[2] {

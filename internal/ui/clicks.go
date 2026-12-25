@@ -320,6 +320,10 @@ func (a *App) handleClicks(gtx C) {
 	for _, dd := range []*fontDrop{&a.panelFont, &a.fmtFont} {
 		if dd.btn.Clicked(gtx) {
 			dd.open = !dd.open
+			if dd.open {
+				dd.search.SetText("")
+				dd.focusSearch = true
+			}
 			a.fmtMoreOpen = false
 		}
 		for i, f := range canvas.FontFamilies {

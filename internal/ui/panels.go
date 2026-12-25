@@ -7,9 +7,11 @@ import (
 	"math"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"gioui.org/f32"
 	"gioui.org/font"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -1664,12 +1666,14 @@ func (a *App) defaultSummary() string {
 	return size + " · " + style + " · " + col
 }
 
-// fontDrop is a font-family dropdown.
+// fontDrop is a searchable font-family dropdown.
 type fontDrop struct {
-	btn   widget.Clickable
-	open  bool
-	items [16]widget.Clickable
-	list  widget.List
+	btn         widget.Clickable
+	open        bool
+	items       [32]widget.Clickable
+	list        widget.List
+	search      widget.Editor
+	focusSearch bool
 }
 
 // fontRow: a font dropdown (each font previewed in itself) and B / I / U.
@@ -1990,43 +1994,87 @@ func (a *App) fontDropdown(gtx C, dd *fontDrop, cur string) D {
 func (a *App) fontMenu(gtx C, dd *fontDrop, cur string) D {
 	gtx.Constraints.Min = image.Point{}
 	gtx.Constraints.Max.X = gtx.Dp(290)
-	return card(gtx, func(gtx C) D {
-		var rows []layout.FlexChild
-		for k, f := range canvas.Families {
-			k, f := k, f
-			if k == 3 { // built-ins, then handwriting
-				rows = append(rows, layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 4, Left: 8}.Layout(gtx, func(gtx C) D { return a.title(gtx, "HANDWRITING") })
-				}))
-			}
-			rows = append(rows, layout.Rigid(func(gtx C) D {
-				return dd.items[k].Layout(gtx, func(gtx C) D {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					m := op.Record(gtx.Ops)
-					dims := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Flexed(1, func(gtx C) D {
-								l := material.Body1(a.th, f.Name)
-								l.Font, l.TextSize, l.Color = canvas.GioFont(f.Name, false, false), unit.Sp(19), cText
-								return l.Layout(gtx)
-							}),
-							layout.Rigid(func(gtx C) D { return a.rawText(gtx, f.Hint, cMuted, 11) }),
-						)
-					})
-					call := m.Stop()
-					r := image.Rectangle{Max: dims.Size}
-					switch {
-					case f.Name == cur:
-						paint.FillShape(gtx.Ops, color.NRGBA{cAccent.R, cAccent.G, cAccent.B, 0x55}, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
-					case dd.items[k].Hovered():
-						paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
-					}
-					call.Add(gtx.Ops)
-					return dims
-				})
-			}))
+	dd.list.Axis = layout.Vertical
+	dd.search.SingleLine = true
+	if dd.focusSearch {
+		dd.focusSearch = false
+		gtx.Execute(key.FocusCmd{Tag: &dd.search})
+	}
+	q := strings.ToLower(strings.TrimSpace(dd.search.Text()))
+	var filtered []int
+	for k, f := range canvas.Families {
+		if q == "" || strings.Contains(strings.ToLower(f.Name+" "+f.Hint), q) {
+			filtered = append(filtered, k)
 		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	}
+	return card(gtx, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
+					ed := material.Editor(a.th, &dd.search, "Search fonts…")
+					ed.TextSize = unit.Sp(13)
+					ed.Color = cText
+					ed.HintColor = cMuted
+					return layout.Inset{Top: 4, Bottom: 4, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
+						m := op.Record(gtx.Ops)
+						d := ed.Layout(gtx)
+						call := m.Stop()
+						r := image.Rectangle{Max: image.Pt(gtx.Constraints.Max.X, d.Size.Y+gtx.Dp(4))}
+						paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, gtx.Dp(6)).Op(gtx.Ops))
+						call.Add(gtx.Ops)
+						return D{Size: r.Size()}
+					})
+				})
+			}),
+			layout.Rigid(func(gtx C) D {
+				lgtx := gtx
+				lgtx.Constraints.Max.Y = gtx.Dp(280)
+				if len(filtered) == 0 {
+					return layout.Inset{Top: 8, Bottom: 8, Left: 10}.Layout(gtx, func(gtx C) D {
+						return a.rawText(gtx, "No matching fonts", cMuted, 12)
+					})
+				}
+				return dd.list.Layout(lgtx, len(filtered), func(gtx C, idx int) D {
+					k := filtered[idx]
+					f := canvas.Families[k]
+					drawRow := func(gtx C) D {
+						return dd.items[k].Layout(gtx, func(gtx C) D {
+							gtx.Constraints.Min.X = gtx.Constraints.Max.X
+							m := op.Record(gtx.Ops)
+							dims := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+								return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+									layout.Flexed(1, func(gtx C) D {
+										l := material.Body1(a.th, f.Name)
+										l.Font, l.TextSize, l.Color = canvas.GioFont(f.Name, false, false), unit.Sp(19), cText
+										return l.Layout(gtx)
+									}),
+									layout.Rigid(func(gtx C) D { return a.rawText(gtx, f.Hint, cMuted, 11) }),
+								)
+							})
+							call := m.Stop()
+							r := image.Rectangle{Max: dims.Size}
+							switch {
+							case f.Name == cur:
+								paint.FillShape(gtx.Ops, color.NRGBA{cAccent.R, cAccent.G, cAccent.B, 0x55}, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+							case dd.items[k].Hovered():
+								paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+							}
+							call.Add(gtx.Ops)
+							return dims
+						})
+					}
+					if q == "" && f.Hand && (k == 0 || !canvas.Families[k-1].Hand) {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx C) D {
+								return layout.Inset{Top: 4, Left: 8}.Layout(gtx, func(gtx C) D { return a.title(gtx, "HANDWRITING") })
+							}),
+							layout.Rigid(drawRow),
+						)
+					}
+					return drawRow(gtx)
+				})
+			}),
+		)
 	})
 }
 

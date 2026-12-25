@@ -55,6 +55,7 @@ type settingsState struct {
 	startHome, startLast                    widget.Clickable
 	homeGrid, homeList                      widget.Clickable
 	styleFonts                              []widget.Clickable
+	styleFontDrop                           fontDrop
 	styleSizes                              [6]widget.Clickable
 	stylePresets                            [3]widget.Clickable
 	styleBold, styleItalic                  widget.Clickable
@@ -215,6 +216,18 @@ func (a *App) settingsClicks(gtx C) {
 	for i := range s.styleFonts {
 		if i < len(canvas.FontFamilies) && s.styleFonts[i].Clicked(gtx) {
 			fam, styleChanged = canvas.FontFamilies[i], true
+		}
+	}
+	if s.styleFontDrop.btn.Clicked(gtx) {
+		s.styleFontDrop.open = !s.styleFontDrop.open
+		if s.styleFontDrop.open {
+			s.styleFontDrop.search.SetText("")
+			s.styleFontDrop.focusSearch = true
+		}
+	}
+	for i, f := range canvas.FontFamilies {
+		if s.styleFontDrop.items[i].Clicked(gtx) {
+			fam, s.styleFontDrop.open, styleChanged = f, false, true
 		}
 	}
 	for i := range s.stylePresets {
@@ -498,7 +511,7 @@ func (a *App) settingsView(gtx C) D {
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx C) D { return flow(gtx, presets...) }),
-			layout.Rigid(func(gtx C) D { return flow(gtx, fonts...) }),
+			layout.Rigid(func(gtx C) D { return a.fontDropdown(gtx, &s.styleFontDrop, fam) }),
 			layout.Rigid(func(gtx C) D { return flow(gtx, styles...) }),
 		)
 	}

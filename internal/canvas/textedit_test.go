@@ -483,3 +483,40 @@ func TestEditorSelectAllUndoAndDelay(t *testing.T) {
 		t.Error("the default 2 s delay outlived 3 s")
 	}
 }
+
+func TestSelectionBarStyleAndColorClick(t *testing.T) {
+	c, frame := addPageCanvas(t)
+	page := c.Doc.Pages[0]
+	c.startText(page, f32.Pt(100, 100))
+	c.editor.SetText("hello world")
+	// Backward selection of "world" (11 -> 6) must still show the selection bar.
+	c.editor.SetCaret(11, 6)
+	frame()
+	if c.editing == nil || len(c.editing.selBarRects) < 11 {
+		t.Fatalf("selection bar not laid out: rects=%d", len(c.editing.selBarRects))
+	}
+
+	// Clicking the Bold button (index 0) must keep editing open and bold only "world".
+	bRect := c.editing.selBarRects[0]
+	bMid := f32.Pt(float32(bRect.Min.X+bRect.Dx()/2), float32(bRect.Min.Y+bRect.Dy()/2))
+	frame(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: bMid})
+	frame(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: bMid})
+	if c.editing == nil {
+		t.Fatal("clicking selection bar committed/closed the text box")
+	}
+	if got := c.editor.Text(); got != "hello **world**" {
+		t.Fatalf("after bold click: got %q, want %q", got, "hello **world**")
+	}
+
+	// Clicking a colour swatch (index 10 = blue) must colour only "world".
+	cRect := c.editing.selBarRects[10]
+	cMid := f32.Pt(float32(cRect.Min.X+cRect.Dx()/2), float32(cRect.Min.Y+cRect.Dy()/2))
+	frame(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: cMid})
+	frame(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: cMid})
+	if c.editing == nil {
+		t.Fatal("clicking colour swatch committed/closed the text box")
+	}
+	if got := c.editor.Text(); got != "hello {c:#2b7affff}**world**{/c}" {
+		t.Fatalf("after colour click: got %q, want %q", got, "hello {c:#2b7affff}**world**{/c}")
+	}
+}

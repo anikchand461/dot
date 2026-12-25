@@ -1199,9 +1199,11 @@ func (c *Canvas) handleEvents(gtx layout.Context) {
 			stats.Active(gtx.Now)
 			// A press inside the rich text box is the box's own pointer
 			// handling (caret placement and selection), not a click on the page.
-			if te := c.editing; te != nil && te.rich && te.cell == nil && !te.centered &&
-				image.Pt(int(e.Position.X), int(e.Position.Y)).In(c.editRect) {
-				continue
+			if te := c.editing; te != nil && te.rich && te.cell == nil && !te.centered {
+				p := image.Pt(int(e.Position.X), int(e.Position.Y))
+				if p.In(c.editRect) || p.In(te.selBarBox) {
+					continue
+				}
 			}
 			if c.editing != nil {
 				c.commitText()

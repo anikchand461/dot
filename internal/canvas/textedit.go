@@ -200,10 +200,12 @@ func (c *Canvas) layoutRichEditor(gtx layout.Context, te *textEdit, at f32.Point
 	// The "/" command menu, above the box's own decorations.
 	if te.slashOn {
 		c.drawSlashMenu(gtx, te, at, lay, caret)
+		te.selBarBox = image.Rectangle{}
 		te.selBarRects = te.selBarRects[:0]
 	} else if selStart != selEnd && !c.ReadOnly {
 		c.drawSelectionBar(gtx, te, at, lay, selStart, selEnd)
 	} else {
+		te.selBarBox = image.Rectangle{}
 		te.selBarRects = te.selBarRects[:0]
 	}
 
@@ -883,8 +885,8 @@ func (c *Canvas) toggleSelectionMarker(marker string) {
 	c.editor.SetCaret(a+ml, b+ml)
 }
 
-// drawSelectionBar draws a floating formatting pill above the active text
-// selection for one-click inline styles and alignment.
+// drawSelectionBar draws a floating formatting pill below the active text
+// selection for one-click inline styles, alignment, and text colour.
 func (c *Canvas) drawSelectionBar(gtx layout.Context, te *textEdit, at f32.Point, lay RichEditLayout, selStart, selEnd int) {
 	type barBtn struct {
 		label  string
@@ -904,6 +906,15 @@ func (c *Canvas) drawSelectionBar(gtx layout.Context, te *textEdit, at f32.Point
 		{label: "R", align: "right"},
 		{label: "J", align: "justify"},
 	}
+	swatches := []color.NRGBA{
+		te.color,
+		{0x2b, 0x7a, 0xff, 0xff}, // blue
+		{0xe5, 0x39, 0x35, 0xff}, // red
+		{0x2e, 0xa0, 0x43, 0xff}, // green
+		{0xf5, 0x9e, 0x0b, 0xff}, // amber
+		{0x9c, 0x27, 0xb0, 0xff}, // purple
+		{0x00, 0xac, 0xc1, 0xff}, // teal
+	}
 
 	// Handle clicks from the previous frame's pill rects.
 	for {
@@ -917,29 +928,47 @@ func (c *Canvas) drawSelectionBar(gtx layout.Context, te *textEdit, at f32.Point
 		}
 		p := image.Pt(int(e.Position.X), int(e.Position.Y))
 		for i, r := range te.selBarRects {
-			if i < len(btns) && p.In(r) {
+			if !p.In(r) {
+				continue
+			}
+			if i < len(btns) {
 				b := btns[i]
 				if b.marker != "" {
 					c.toggleSelectionMarker(b.marker)
 				} else if b.align != "" {
 					c.SetTextAlign(b.align)
 				}
-				gtx.Execute(key.FocusCmd{Tag: &c.editor})
-				break
+			} else if si := i - len(btns); si >= 0 && si < len(swatches) {
+				col := swatches[si]
+				hex := document.ColorString(col)
+				c.applySelectionSpanUpdate(func(sp document.RichSpan) document.RichSpan {
+					if col == te.color {
+						sp.Color = ""
+					} else {
+						sp.Color = hex
+					}
+					return sp
+				})
 			}
+			gtx.Execute(key.FocusCmd{Tag: &c.editor})
+			break
 		}
 	}
 
-	rects := lay.selectionRects(selStart, selEnd)
+	a, b := min(selStart, selEnd), max(selStart, selEnd)
+	rects := lay.selectionRects(a, b)
 	if len(rects) == 0 {
+		te.selBarBox = image.Rectangle{}
 		te.selBarRects = te.selBarRects[:0]
 		return
 	}
 	first := rects[0]
 	last := rects[len(rects)-1]
 	btnW, btnH, pad := gtx.Dp(26), gtx.Dp(26), gtx.Dp(4)
+	rowGap := gtx.Dp(2)
+	swH := gtx.Dp(22)
 	barW := pad*2 + len(btns)*btnW
-	barH := pad*2 + btnH
+	barH := pad*2 + btnH + rowGap + swH
 	cx := int(at.X + (first.MinX+first.MaxX)*0.5*c.scale)
 	bx := max(gtx.Dp(4), min(cx-barW/2, c.view.X-barW-gtx.Dp(4)))
 	// Place below the selection so it never collides with the textbox toolbar above.
@@ -948,6 +977,7 @@ func (c *Canvas) drawSelectionBar(gtx layout.Context, te *textEdit, at f32.Point
 		by = max(gtx.Dp(4), int(at.Y+first.MinY*c.scale)-barH-gtx.Dp(8))
 	}
 	bar := image.Rect(bx, by, bx+barW, by+barH)
+	te.selBarBox = bar
 
 	dark := document.IsDark(te.page.Background.Color)
 	bg := color.NRGBA{0xff, 0xff, 0xff, 0xf6}
@@ -986,6 +1016,22 @@ func (c *Canvas) drawSelectionBar(gtx layout.Context, te *textEdit, at f32.Point
 		off := op.Offset(r.Min.Add(image.Pt((btnW-lblW)/2, (btnH-gtx.Dp(16))/2))).Push(gtx.Ops)
 		widget.Label{LineHeightScale: 1, MaxLines: 1}.Layout(lgtx, sh, GioFont("Sans", b.bold, b.italic), unit.Sp(12), b.label, call)
 		off.Pop()
+	}
+
+	// Second row: colour swatches for the selected text portion.
+	swY := by + pad + btnH + rowGap
+	swStep := (barW - pad*2) / len(swatches)
+	dotR := gtx.Dp(7)
+	for i, sw := range swatches {
+		r := image.Rect(bx+pad+i*swStep, swY, bx+pad+(i+1)*swStep, swY+swH)
+		te.selBarRects = append(te.selBarRects, r)
+		cPt := r.Min.Add(image.Pt(r.Dx()/2, r.Dy()/2))
+		dot := image.Rect(cPt.X-dotR, cPt.Y-dotR, cPt.X+dotR, cPt.Y+dotR)
+		paint.FillShape(gtx.Ops, sw, clip.Ellipse(dot).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, border, clip.Stroke{
+			Path:  clip.Ellipse(dot).Path(gtx.Ops),
+			Width: float32(gtx.Dp(1)),
+		}.Op())
 	}
 
 	area := clip.Rect(bar).Push(gtx.Ops)

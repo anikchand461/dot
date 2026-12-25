@@ -1228,6 +1228,7 @@ type textEdit struct {
 	slashSel   int
 	slashRects []image.Rectangle // the menu's rows on screen, for pointer hits
 	// floating selection toolbar rects on screen
+	selBarBox   image.Rectangle
 	selBarRects []image.Rectangle
 }
 
@@ -1388,6 +1389,12 @@ func (c *Canvas) SetTextStyle(family string, bold, italic bool, size float32, co
 				} else {
 					sp.Color = hex
 				}
+				return sp
+			})
+		}
+		if bold == te.bold && italic == te.italic && family == te.family && size == te.size && col == te.color {
+			c.applySelectionSpanUpdate(func(sp document.RichSpan) document.RichSpan {
+				sp.Color = ""
 				return sp
 			})
 		}
