@@ -172,3 +172,42 @@ func TestHeadings(t *testing.T) {
 		t.Error("a subtitle continued onto the next line")
 	}
 }
+
+func TestRichBlocksIndentAndAlign(t *testing.T) {
+	lines := ParseRich("### Subhead\n> Quoted\n  - nested\n    [x] deep")
+	if len(lines) != 4 {
+		t.Fatalf("got %d lines, want 4", len(lines))
+	}
+	if lines[0].Kind != Heading3Line || lines[0].Spans[0].Text != "Subhead" {
+		t.Errorf("line 0 = %+v", lines[0])
+	}
+	if lines[1].Kind != QuoteLine || lines[1].Spans[0].Text != "Quoted" {
+		t.Errorf("line 1 = %+v", lines[1])
+	}
+	if lines[2].Kind != BulletLine || lines[2].Indent != 1 || lines[2].Spans[0].Text != "nested" {
+		t.Errorf("line 2 = %+v", lines[2])
+	}
+	if lines[3].Kind != TaskDoneLine || lines[3].Indent != 2 || lines[3].Spans[0].Text != "deep" {
+		t.Errorf("line 3 = %+v", lines[3])
+	}
+
+	next, d := IndentLine("- item", 1)
+	if d != 2 || next != "  - item" {
+		t.Errorf("IndentLine(+1) = %q, %d", next, d)
+	}
+	next, d = IndentLine("  - item", -1)
+	if d != -2 || next != "- item" {
+		t.Errorf("IndentLine(-1) = %q, %d", next, d)
+	}
+
+	if m, _, ok := ContinueMarker("  - nested"); !ok || m != "  - " {
+		t.Errorf("ContinueMarker(nested) = %q, %v", m, ok)
+	}
+	if m, _, ok := ContinueMarker("> quote"); !ok || m != "> " {
+		t.Errorf("ContinueMarker(quote) = %q, %v", m, ok)
+	}
+
+	if NormalizeAlign("CENTER") != "center" || NormalizeAlign("bogus") != "left" {
+		t.Errorf("NormalizeAlign failed")
+	}
+}

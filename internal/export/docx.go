@@ -305,8 +305,12 @@ func (b *docxBuilder) writeRichLine(line document.RichLine, font string, halfPts
 		b.docBuf.WriteString(`<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>`)
 	case document.Heading2Line:
 		b.docBuf.WriteString(`<w:pPr><w:pStyle w:val="Heading2"/></w:pPr>`)
+	case document.Heading3Line:
+		b.docBuf.WriteString(`<w:pPr><w:pStyle w:val="Heading3"/></w:pPr>`)
 	case document.BulletLine:
-		b.docBuf.WriteString(`<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>`)
+		fmt.Fprintf(&b.docBuf, `<w:pPr><w:numPr><w:ilvl w:val="%d"/><w:numId w:val="1"/></w:numPr></w:pPr>`, line.Indent)
+	case document.QuoteLine:
+		b.docBuf.WriteString(`<w:pPr><w:ind w:left="360"/><w:pBdr><w:left w:val="single" w:sz="18" w:space="12" w:color="4A86E8"/></w:pBdr></w:pPr>`)
 	case document.TaskLine:
 		b.writeRun("☐ ", font, halfPts, colHex, bold, italic, false, false, false)
 	case document.TaskDoneLine:
@@ -316,7 +320,7 @@ func (b *docxBuilder) writeRichLine(line document.RichLine, font string, halfPts
 	// Headings in Google Docs use the Heading1/Heading2 style size unless overridden;
 	// omit explicit size on headings so Google Docs heading hierarchy works naturally.
 	runHalfPts := halfPts
-	if line.Kind == document.Heading1Line || line.Kind == document.Heading2Line {
+	if line.Kind == document.Heading1Line || line.Kind == document.Heading2Line || line.Kind == document.Heading3Line {
 		runHalfPts = 0
 	}
 

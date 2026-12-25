@@ -459,6 +459,9 @@ func (pw *pdfWriter) richOps(b *bytes.Buffer, e *document.RawElement, size float
 			fmt.Fprintf(b, "%s rg %s %s %s %s re f\n", rgb(ink), f(mx), f(my), f(s), f(s))
 			fmt.Fprintf(b, "1 1 1 RG %s w 1 J 1 j %s %s m %s %s l %s %s l S\n", f(max(0.8, s*0.13)),
 				f(mx+s*0.24), f(my+s*0.52), f(mx+s*0.43), f(my+s*0.72), f(mx+s*0.78), f(my+s*0.3))
+		case document.QuoteLine:
+			barW := max(2, s*0.14)
+			fmt.Fprintf(b, "%s rg %s %s %s %s re f\n", rgb(ink), f(mx), f(my), f(barW), f(s))
 		}
 	}
 }

@@ -21,10 +21,22 @@ import (
 // shown exactly as written.
 
 const (
-	RichAttr      = "inkRich"
-	WrapAttr      = "inkWrap"
-	UnderlineAttr = "inkUnderline"
+	RichAttr       = "inkRich"
+	WrapAttr       = "inkWrap"
+	UnderlineAttr  = "inkUnderline"
+	AlignAttr      = "inkAlign"      // "", "left", "center", "right", "justify"
+	LineHeightAttr = "inkLineHeight" // e.g. "1.15", "1.35", "1.5", "1.8"
 )
+
+// NormalizeAlign returns one of "left", "center", "right", or "justify".
+func NormalizeAlign(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "center", "right", "justify":
+		return strings.ToLower(strings.TrimSpace(s))
+	default:
+		return "left"
+	}
+}
 
 // IsRich reports whether e is a formatted text box.
 func IsRich(e *RawElement) bool { return e != nil && e.Name == "text" && e.Attr(RichAttr) == "1" }
@@ -39,6 +51,8 @@ const (
 	TaskDoneLine // [x]
 	Heading1Line // #
 	Heading2Line // ##
+	Heading3Line // ###
+	QuoteLine    // >
 )
 
 // RichSpan is a run of text in one style.
@@ -53,9 +67,10 @@ type RichSpan struct {
 // RichLine is one line as written (before wrapping): its kind, its text
 // in spans, and which line of the source text it is.
 type RichLine struct {
-	Kind  LineKind
-	Spans []RichSpan
-	Src   int
+	Kind   LineKind
+	Indent int
+	Spans  []RichSpan
+	Src    int
 }
 
 // RichSpanPos is a RichSpan and the rune offsets [Start, End) of its
@@ -70,6 +85,7 @@ type RichSpanPos struct {
 // its bullet/task marker, and Src is the source line index.
 type RichLinePos struct {
 	Kind       LineKind
+	Indent     int
 	Src        int
 	Start, End int
 	Prefix     int
@@ -80,8 +96,8 @@ type RichLinePos struct {
 func ParseRich(text string) []RichLine {
 	var out []RichLine
 	for i, line := range strings.Split(text, "\n") {
-		kind, rest := lineKind(line)
-		out = append(out, RichLine{Kind: kind, Spans: parseSpans(rest), Src: i})
+		kind, indent, rest, _ := lineKindIndentPrefix(line)
+		out = append(out, RichLine{Kind: kind, Indent: indent, Spans: parseSpans(rest), Src: i})
 	}
 	return out
 }
@@ -94,7 +110,7 @@ func ParseRichPos(text string) []RichLinePos {
 	base := 0
 	for i, line := range strings.Split(text, "\n") {
 		r := []rune(line)
-		kind, rest, prefix := lineKindPrefix(line)
+		kind, indent, rest, prefix := lineKindIndentPrefix(line)
 		spans := parseSpansPos(rest)
 		for j := range spans {
 			spans[j].Start += base + prefix
@@ -102,6 +118,7 @@ func ParseRichPos(text string) []RichLinePos {
 		}
 		out = append(out, RichLinePos{
 			Kind:   kind,
+			Indent: indent,
 			Src:    i,
 			Start:  base,
 			End:    base + len(r),
@@ -115,49 +132,113 @@ func ParseRichPos(text string) []RichLinePos {
 
 // ContinueMarker reports the marker a new line inherits when Enter is
 // pressed on line: bullets continue as bullets, and tasks (ticked or not)
-// start a new open task. prefix is the rune length of line's own marker.
+// start a new open task, and quotes continue as quotes. prefix is the rune
+// length of line's own marker.
 func ContinueMarker(line string) (marker string, prefix int, ok bool) {
-	kind, _, n := lineKindPrefix(line)
+	kind, indent, rest, n := lineKindIndentPrefix(line)
+	pad := strings.Repeat("  ", indent)
 	switch kind {
 	case BulletLine:
-		return "- ", n, true
+		return pad + "- ", n, true
 	case TaskLine, TaskDoneLine:
-		return "[ ] ", n, true
+		return pad + "[ ] ", n, true
+	case QuoteLine:
+		if strings.TrimSpace(rest) == "" {
+			return "", n, false
+		}
+		return "> ", n, true
 	}
 	return "", 0, false
+}
+
+// IndentLine adjusts a list/task line's indentation by delta levels (+1 or -1),
+// returning the updated line and the rune-count change.
+func IndentLine(line string, delta int) (string, int) {
+	kind, indent, _, _ := lineKindIndentPrefix(line)
+	if kind != BulletLine && kind != TaskLine && kind != TaskDoneLine {
+		return line, 0
+	}
+	next := indent + delta
+	if next < 0 {
+		next = 0
+	}
+	if next > 4 {
+		next = 4
+	}
+	if next == indent {
+		return line, 0
+	}
+	if next > indent {
+		add := strings.Repeat("  ", next-indent)
+		return add + line, len([]rune(add))
+	}
+	rem := (indent - next) * 2
+	return line[rem:], -rem
 }
 
 // HiddenPrefix is the rune length of the marker a line starts with that
 // the rich layout hides (a bullet, task or heading marker), or 0 for a
 // plain line. An editor uses it to remove a whole marker in one step.
 func HiddenPrefix(line string) int {
-	_, _, n := lineKindPrefix(line)
+	_, _, _, n := lineKindIndentPrefix(line)
 	return n
 }
 
 // lineKind is a line's kind and the text after its marker.
 func lineKind(line string) (LineKind, string) {
-	kind, rest, _ := lineKindPrefix(line)
+	kind, _, rest, _ := lineKindIndentPrefix(line)
 	return kind, rest
 }
 
 // lineKindPrefix is lineKind and the rune length of the marker it took off.
 func lineKindPrefix(line string) (LineKind, string, int) {
+	kind, _, rest, n := lineKindIndentPrefix(line)
+	return kind, rest, n
+}
+
+// lineKindIndentPrefix parses optional leading 2-space indentation for list/task
+// lines along with the line's kind, remaining text, and hidden marker rune length.
+func lineKindIndentPrefix(line string) (LineKind, int, string, int) {
+	spaces := 0
+	for spaces < len(line) && line[spaces] == ' ' {
+		spaces++
+	}
+	indent := min(4, spaces/2)
+	if indent > 0 {
+		trimmed := line[indent*2:]
+		for _, m := range []struct {
+			prefix string
+			kind   LineKind
+		}{{"[ ] ", TaskLine}, {"[x] ", TaskDoneLine}, {"[X] ", TaskDoneLine}, {"- ", BulletLine}, {"* ", BulletLine}, {"• ", BulletLine}} {
+			if strings.HasPrefix(trimmed, m.prefix) {
+				return m.kind, indent, trimmed[len(m.prefix):], indent*2 + len([]rune(m.prefix))
+			}
+		}
+		if trimmed == "[ ]" {
+			return TaskLine, indent, "", indent*2 + 3
+		}
+		if trimmed == "[x]" || trimmed == "[X]" {
+			return TaskDoneLine, indent, "", indent*2 + 3
+		}
+	}
 	for _, m := range []struct {
 		prefix string
 		kind   LineKind
-	}{{"## ", Heading2Line}, {"# ", Heading1Line}, {"[ ] ", TaskLine}, {"[x] ", TaskDoneLine}, {"[X] ", TaskDoneLine}, {"- ", BulletLine}, {"* ", BulletLine}, {"• ", BulletLine}} {
+	}{{"### ", Heading3Line}, {"## ", Heading2Line}, {"# ", Heading1Line}, {"> ", QuoteLine}, {"[ ] ", TaskLine}, {"[x] ", TaskDoneLine}, {"[X] ", TaskDoneLine}, {"- ", BulletLine}, {"* ", BulletLine}, {"• ", BulletLine}} {
 		if strings.HasPrefix(line, m.prefix) {
-			return m.kind, line[len(m.prefix):], len([]rune(m.prefix))
+			return m.kind, 0, line[len(m.prefix):], len([]rune(m.prefix))
 		}
 	}
 	if line == "[ ]" {
-		return TaskLine, "", 3
+		return TaskLine, 0, "", 3
 	}
 	if line == "[x]" || line == "[X]" {
-		return TaskDoneLine, "", 3
+		return TaskDoneLine, 0, "", 3
 	}
-	return PlainLine, line, 0
+	if line == ">" {
+		return QuoteLine, 0, "", 1
+	}
+	return PlainLine, 0, line, 0
 }
 
 // parseSpans splits a line at its * and ** markers. A marker opens only

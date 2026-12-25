@@ -64,6 +64,13 @@ var (
 		{0x4f, 0xc3, 0xff, 0x7f}, {0xff, 0xa0, 0x40, 0x7f}, {0xb3, 0x88, 0xff, 0x7f},
 	}
 	textSizes = []float32{10, 12, 14, 18, 24, 32}
+	textAligns = []struct {
+		label, value string
+	}{{"Left", "left"}, {"Center", "center"}, {"Right", "right"}, {"Justify", "justify"}}
+	textLineHeights = []struct {
+		label string
+		val   float32
+	}{{"1.15", 1.15}, {"1.35", 1.35}, {"1.5", 1.5}, {"1.8", 1.8}}
 
 	// Paper colours: light, tinted and dark.
 	paperPresets = [...]struct {
@@ -542,6 +549,8 @@ type App struct {
 	eraseModes                                                       [2]widget.Clickable
 	textSizeBtns                                                     [6]widget.Clickable
 	textPresetBtns                                                   [3]widget.Clickable
+	textAlignBtns                                                    [4]widget.Clickable
+	textLineHeightBtns                                               [4]widget.Clickable
 	penW, hiW, erW, sensF, smoothF                                   widget.Float
 	taperB, snapB, hlSnapB                                           widget.Bool
 	selCleanInk                                                      widget.Clickable

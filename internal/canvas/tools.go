@@ -1186,9 +1186,11 @@ type textEdit struct {
 	center  f32.Point
 	boxW    float32
 	// rich: a formatted box (bold, lists, tasks); wrap: its width, or 0.
-	rich      bool
-	underline bool // box-wide underline, separate from inline __ markers
-	wrap      float32
+	rich       bool
+	underline  bool // box-wide underline, separate from inline __ markers
+	align      string
+	lineHeight float32
+	wrap       float32
 	// cell: typing in a table's cell (table.go).
 	cell *cellEdit
 	// live rich editing: layout cache, caret blink, and pointer selection.
@@ -1206,6 +1208,8 @@ type textEdit struct {
 	slashOn    bool
 	slashSel   int
 	slashRects []image.Rectangle // the menu's rows on screen, for pointer hits
+	// floating selection toolbar rects on screen
+	selBarRects []image.Rectangle
 }
 
 func (c *Canvas) startText(page *document.Page, pt f32.Point) {
@@ -1214,7 +1218,8 @@ func (c *Canvas) startText(page *document.Page, pt f32.Point) {
 		return
 	}
 	te := &textEdit{page: page, size: c.TextSize, color: c.PenColor, layer: page.TopLayer(), focus: true,
-		family: c.TextFont, bold: c.TextBold, italic: c.TextItalic, underline: c.TextUnderline, rich: true}
+		family: c.TextFont, bold: c.TextBold, italic: c.TextItalic, underline: c.TextUnderline,
+		align: c.textAlign, lineHeight: c.textLineHeight, rich: true}
 	c.typedAt = time.Time{}
 	for li := len(page.Layers) - 1; li >= 0 && te.old == nil; li-- {
 		l := page.Layers[li]
@@ -1234,6 +1239,8 @@ func (c *Canvas) startText(page *document.Page, pt f32.Point) {
 		te.size, te.color = te.old.Float("size"), te.old.Color()
 		te.family, te.bold, te.italic = ParseFont(te.old.Attr("font"))
 		te.underline = te.old.Attr(document.UnderlineAttr) == "1"
+		te.align = te.old.Attr(document.AlignAttr)
+		te.lineHeight = te.old.Float(document.LineHeightAttr)
 		te.rich, te.wrap = document.IsRich(te.old), te.old.Float(document.WrapAttr)
 		if te.old.Attr("inkBg") != "" {
 			w, h := measureText(te.old.Attr("font"), te.size, te.old.Text())
@@ -1341,6 +1348,50 @@ func (c *Canvas) UnderlineActive() bool {
 	return c.TextUnderline
 }
 
+// SetTextAlign changes the alignment ("left", "center", "right", "justify")
+// for new text and for the rich text box being edited.
+func (c *Canvas) SetTextAlign(align string) {
+	a := document.NormalizeAlign(align)
+	if a == "left" {
+		a = ""
+	}
+	c.textAlign = a
+	if te := c.editing; te != nil {
+		te.align = a
+		te.focus = true
+	}
+}
+
+// TextAlign returns the active alignment ("left", "center", "right", "justify").
+func (c *Canvas) TextAlign() string {
+	if te := c.editing; te != nil {
+		return document.NormalizeAlign(te.align)
+	}
+	return document.NormalizeAlign(c.textAlign)
+}
+
+// SetTextLineHeight changes the line-height scale (e.g. 1.15, 1.35, 1.5, 1.8)
+// for new text and for the rich text box being edited.
+func (c *Canvas) SetTextLineHeight(lh float32) {
+	c.textLineHeight = lh
+	if te := c.editing; te != nil {
+		te.lineHeight = lh
+		te.focus = true
+	}
+}
+
+// TextLineHeight returns the active line-height scale (default 1.15).
+func (c *Canvas) TextLineHeight() float32 {
+	lh := c.textLineHeight
+	if te := c.editing; te != nil {
+		lh = te.lineHeight
+	}
+	if lh <= 0 {
+		return 1.15
+	}
+	return lh
+}
+
 // TextPreset is a named text style for new and edited text: a title,
 // subtitle or paragraph.
 type TextPreset struct {
@@ -1376,6 +1427,23 @@ func setUnderlineAttr(el *document.RawElement, on bool) {
 	}
 }
 
+func setAlignAttr(el *document.RawElement, align string) {
+	a := document.NormalizeAlign(align)
+	if a == "left" {
+		el.DelAttr(document.AlignAttr)
+	} else {
+		el.SetAttr(document.AlignAttr, a)
+	}
+}
+
+func setLineHeightAttr(el *document.RawElement, lh float32) {
+	if lh <= 0 || lh == 1.15 {
+		el.DelAttr(document.LineHeightAttr)
+	} else {
+		el.SetAttr(document.LineHeightAttr, document.FormatNum(lh))
+	}
+}
+
 func (c *Canvas) commitText() {
 	te := c.editing
 	c.editing = nil
@@ -1394,8 +1462,17 @@ func (c *Canvas) commitText() {
 		te.page.Touch()
 		o := te.old
 		sameUnderline := te.underline == (o.Attr(document.UnderlineAttr) == "1")
+		sameAlign := document.NormalizeAlign(te.align) == document.NormalizeAlign(o.Attr(document.AlignAttr))
+		curLH := o.Float(document.LineHeightAttr)
+		if curLH <= 0 {
+			curLH = 1.15
+		}
+		newLH := te.lineHeight
+		if newLH <= 0 {
+			newLH = 1.15
+		}
 		if txt == o.Text() && fontAttr == o.Attr("font") && te.size == o.Float("size") && te.color == o.Color() &&
-			te.rich == document.IsRich(o) && sameUnderline {
+			te.rich == document.IsRich(o) && sameUnderline && sameAlign && curLH == newLH {
 			return
 		}
 		var repl []document.Item
@@ -1438,6 +1515,11 @@ func (c *Canvas) textNow(te *textEdit) document.Item {
 			setUnderlineAttr(n, te.rich && te.underline)
 			if te.rich {
 				n.SetAttr(document.RichAttr, "1")
+				setAlignAttr(n, te.align)
+				setLineHeightAttr(n, te.lineHeight)
+			} else {
+				n.DelAttr(document.AlignAttr)
+				n.DelAttr(document.LineHeightAttr)
 			}
 			if te.onArrow {
 				p := centredAt(te.mid, fontAttr, te.size, txt)
@@ -1467,6 +1549,8 @@ func (c *Canvas) textNow(te *textEdit) document.Item {
 		if te.rich {
 			el.SetAttr(document.RichAttr, "1")
 			setUnderlineAttr(el, te.underline)
+			setAlignAttr(el, te.align)
+			setLineHeightAttr(el, te.lineHeight)
 			if te.wrap > 0 {
 				el.SetAttr(document.WrapAttr, document.FormatNum(te.wrap))
 			}

@@ -307,6 +307,16 @@ func (a *App) handleClicks(gtx C) {
 			restyle()
 		}
 	}
+	for i := range a.textAlignBtns {
+		if a.textAlignBtns[i].Clicked(gtx) {
+			cv.SetTextAlign(textAligns[i].value)
+		}
+	}
+	for i := range a.textLineHeightBtns {
+		if a.textLineHeightBtns[i].Clicked(gtx) {
+			cv.SetTextLineHeight(textLineHeights[i].val)
+		}
+	}
 	for _, dd := range []*fontDrop{&a.panelFont, &a.fmtFont} {
 		if dd.btn.Clicked(gtx) {
 			dd.open = !dd.open

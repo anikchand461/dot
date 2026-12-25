@@ -156,11 +156,13 @@ type Canvas struct {
 	// FillColor fills new shapes and is what the Fill tool pours;
 	// A == 0 means "no fill" (the Fill tool then removes fills).
 	FillColor     color.NRGBA
-	TextSize      float32
-	TextFont      string // "Sans", "Serif", "Mono"
-	TextBold      bool
-	TextItalic    bool
-	TextUnderline bool
+	TextSize       float32
+	TextFont       string // "Sans", "Serif", "Mono"
+	TextBold       bool
+	TextItalic     bool
+	TextUnderline  bool
+	textAlign      string  // "", "left", "center", "right", "justify"
+	textLineHeight float32 // 0 uses default 1.15
 	// SelectBox makes the Select tool drag out a rectangle (like most
 	// apps) instead of a free-hand lasso.
 	SelectBox bool
@@ -263,8 +265,9 @@ type Canvas struct {
 	editor       widget.Editor
 	editing      *textEdit
 	editRect     image.Rectangle
-	editPointer  uint8     // pointer target for the rich text box being edited
-	slashPointer uint8     // pointer target for the "/" command menu
+	editPointer   uint8     // pointer target for the rich text box being edited
+	slashPointer  uint8     // pointer target for the "/" command menu
+	selBarPointer uint8     // pointer target for the floating selection toolbar
 	typedAt      time.Time // when typing last changed the box's text
 	// TypingIdleFor is how long after typing stops the text box's format
 	// bar stays away; 0 means the default (2 s).

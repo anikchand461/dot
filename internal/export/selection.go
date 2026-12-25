@@ -222,6 +222,9 @@ func svgRich(s *strings.Builder, e *document.RawElement, size float32) {
 			fmt.Fprintf(s, `<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>`+"\n", f(mx), f(my), f(sz), f(sz), f(sz*0.18), col)
 			fmt.Fprintf(s, `<polyline points="%s,%s %s,%s %s,%s" fill="none" stroke="#ffffff" stroke-width="%s"/>`+"\n",
 				f(mx+sz*0.24), f(my+sz*0.52), f(mx+sz*0.43), f(my+sz*0.72), f(mx+sz*0.78), f(my+sz*0.3), f(max(0.8, sz*0.13)))
+		case document.QuoteLine:
+			barW := max(2, sz*0.14)
+			fmt.Fprintf(s, `<rect x="%s" y="%s" width="%s" height="%s" rx="%s" %s/>`+"\n", f(mx), f(my), f(barW), f(sz), f(barW/2), col)
 		}
 	}
 	s.WriteString("</g>\n")

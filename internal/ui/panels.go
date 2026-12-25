@@ -660,6 +660,30 @@ func (a *App) stylePanel(gtx C) D {
 				}
 				return flow(gtx, cs...)
 			},
+			"ALIGN",
+			func(gtx C) D {
+				cur := cv.TextAlign()
+				var cs []layout.Widget
+				for i, al := range textAligns {
+					i, al := i, al
+					cs = append(cs, func(gtx C) D {
+						return a.rawChip(gtx, &a.textAlignBtns[i], al.label, cur == al.value)
+					})
+				}
+				return flow(gtx, cs...)
+			},
+			"SPACING",
+			func(gtx C) D {
+				cur := cv.TextLineHeight()
+				var cs []layout.Widget
+				for i, lh := range textLineHeights {
+					i, lh := i, lh
+					cs = append(cs, func(gtx C) D {
+						return a.rawChip(gtx, &a.textLineHeightBtns[i], lh.label, cur == lh.val)
+					})
+				}
+				return flow(gtx, cs...)
+			},
 			func(gtx C) D {
 				return a.text(gtx, "Click the page to type. Click existing text to edit it. Esc to finish.", cMuted, 12)
 			},

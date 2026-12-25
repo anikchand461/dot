@@ -298,3 +298,51 @@ func TestFormatText(t *testing.T) {
 		t.Fatalf("task: %q", c.editor.Text())
 	}
 }
+
+func TestLayoutRichAlignAndSpacing(t *testing.T) {
+	measure := func(_ string, size float32, s string) float32 {
+		return float32(len([]rune(s))) * size * 0.5
+	}
+	e := document.NewText(f32.Pt(0, 0), 12, document.Black, "hi")
+	e.SetAttr(document.RichAttr, "1")
+	e.SetAttr(document.WrapAttr, "200")
+	e.SetAttr(document.AlignAttr, "center")
+	layCenter := LayoutRich(e, measure)
+	if len(layCenter.Runs) != 1 || layCenter.Runs[0].X <= 50 {
+		t.Fatalf("center run X = %v, expected > 50", layCenter.Runs)
+	}
+
+	e.SetAttr(document.AlignAttr, "right")
+	layRight := LayoutRich(e, measure)
+	if len(layRight.Runs) != 1 || layRight.Runs[0].X <= layCenter.Runs[0].X {
+		t.Fatalf("right run X = %v, expected > center (%v)", layRight.Runs, layCenter.Runs[0].X)
+	}
+
+	// Justify spreads words across the wrap width on non-final wrapped lines.
+	ej := document.NewText(f32.Pt(0, 0), 12, document.Black, "one two three four five six seven")
+	ej.SetAttr(document.RichAttr, "1")
+	ej.SetAttr(document.WrapAttr, "120")
+	ej.SetAttr(document.AlignAttr, "justify")
+	layJust := LayoutRich(ej, measure)
+	if len(layJust.Runs) < 3 {
+		t.Fatalf("expected multiple runs for justified wrapped text, got %d", len(layJust.Runs))
+	}
+
+	// LineHeightAttr increases total height.
+	e.SetText("line1\nline2")
+	e.SetAttr(document.AlignAttr, "left")
+	hDefault := LayoutRich(e, measure).H
+	e.SetAttr(document.LineHeightAttr, "1.8")
+	hTall := LayoutRich(e, measure).H
+	if hTall <= hDefault {
+		t.Fatalf("expected lineHeight 1.8 height (%v) > default (%v)", hTall, hDefault)
+	}
+
+	// QuoteLine and nested BulletLine emit marks with expected kinds/indents.
+	eq := document.NewText(f32.Pt(0, 0), 12, document.Black, "> quoted\n  - nested")
+	eq.SetAttr(document.RichAttr, "1")
+	layQ := LayoutRich(eq, measure)
+	if len(layQ.Marks) != 2 || layQ.Marks[0].Kind != document.QuoteLine || layQ.Marks[1].Indent != 1 {
+		t.Fatalf("unexpected marks: %+v", layQ.Marks)
+	}
+}

@@ -48,11 +48,19 @@ func (r RichRun) FontAttr(family string, boxBold, boxItalic bool) string {
 	return FontAttr(family, boxBold || r.Bold, boxItalic || r.Italic)
 }
 
-// RichMark is a line's bullet or checkbox, in a Size square at X, Y.
+// RichMark is a line's bullet, checkbox, or quote bar, in a Size square at X, Y.
 type RichMark struct {
 	Kind       document.LineKind
+	Indent     int
 	X, Y, Size float32
 	Src        int // the source line, to tick
+}
+
+// RichStyle holds box-wide formatting options for a rich text box.
+type RichStyle struct {
+	Underline  bool
+	Align      string
+	LineHeight float32
 }
 
 // RichLayout is a formatted text box, laid out.
@@ -93,7 +101,12 @@ type RichEditLayout struct {
 // LayoutRich lays out e, measuring with measure (a font attribute, size
 // and text give a width in pt).
 func LayoutRich(e *document.RawElement, measure func(fontAttr string, size float32, s string) float32) RichLayout {
-	out, _ := layoutRich(e.Text(), e.Attr("font"), e.Float("size"), e.Float(document.WrapAttr), measure, e.Attr(document.UnderlineAttr) == "1", false)
+	st := RichStyle{
+		Underline:  e.Attr(document.UnderlineAttr) == "1",
+		Align:      e.Attr(document.AlignAttr),
+		LineHeight: e.Float(document.LineHeightAttr),
+	}
+	out, _ := layoutRich(e.Text(), e.Attr("font"), e.Float("size"), e.Float(document.WrapAttr), measure, st, false)
 	return out
 }
 
@@ -107,7 +120,12 @@ func LayoutRichEdit(text, fontAttr string, size, wrap float32, measure func(font
 // LayoutRichEditWithUnderline is LayoutRichEdit with a box-wide underline
 // style in addition to any inline underline markers.
 func LayoutRichEditWithUnderline(text, fontAttr string, size, wrap float32, measure func(fontAttr string, size float32, s string) float32, underline bool) RichEditLayout {
-	_, ed := layoutRich(text, fontAttr, size, wrap, measure, underline, true)
+	return LayoutRichEditStyled(text, fontAttr, size, wrap, measure, RichStyle{Underline: underline})
+}
+
+// LayoutRichEditStyled is LayoutRichEdit with full box-wide styling.
+func LayoutRichEditStyled(text, fontAttr string, size, wrap float32, measure func(fontAttr string, size float32, s string) float32, style RichStyle) RichEditLayout {
+	_, ed := layoutRich(text, fontAttr, size, wrap, measure, style, true)
 	return ed
 }
 
@@ -124,17 +142,25 @@ func lineStyle(kind document.LineKind, size float32) (float32, bool) {
 		return size * TextPresets[0].Size / para, true
 	case document.Heading2Line:
 		return size * TextPresets[1].Size / para, false
+	case document.Heading3Line:
+		return size * 18 / para, true
 	}
 	return size, false
 }
 
-func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, float32, string) float32, boxUnderline, edit bool) (RichLayout, RichEditLayout) {
+func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, float32, string) float32, style RichStyle, edit bool) (RichLayout, RichEditLayout) {
 	if size <= 0 {
 		size = 12
 	}
+	lineScale := style.LineHeight
+	if lineScale <= 0 {
+		lineScale = 1.15
+	}
+	align := document.NormalizeAlign(style.Align)
 	fam, boxBold, boxItalic := ParseFont(fontAttr)
-	lh := size * 1.15 * 1.08 // the line height labels use, with a little air
+	lh := size * lineScale * 1.08 // the line height labels use, with a little air
 	indent := size * 1.35
+	paraGap := size * 0.25
 	var out RichLayout
 	var ed RichEditLayout
 	out.LineH = lh
@@ -144,21 +170,39 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 			ed.Stops[i].Line = -1
 		}
 	}
+	type visualLine struct {
+		runStart, runEnd int
+		markIdx          int
+		lineBoxIdx       int
+		x0, visEndX      float32
+		lastInPara       bool
+		runStopRanges    [][2]int // per-run [rawStart, rawEnd) for justify
+	}
+	var vlines []visualLine
 	y := float32(0)
 	attr := func(b, i bool) string { return FontAttr(fam, boxBold || b, boxItalic || i) }
-	for _, line := range document.ParseRichPos(text) {
+	for lineIdx, line := range document.ParseRichPos(text) {
+		if lineIdx > 0 {
+			y += paraGap
+		}
 		lsize, lbold := lineStyle(line.Kind, size)
-		llh := lsize * 1.15 * 1.08 // this line's height
+		llh := lsize * lineScale * 1.08 // this line's height
 		x0 := float32(0)
+		markIdx := -1
 		switch line.Kind {
 		case document.BulletLine, document.TaskLine, document.TaskDoneLine:
-			out.Marks = append(out.Marks, RichMark{Kind: line.Kind, X: size * 0.1, Y: y + (lh-size*0.8)/2, Size: size * 0.8, Src: line.Src})
-			x0 = indent
+			indOff := float32(line.Indent) * indent
+			markIdx = len(out.Marks)
+			out.Marks = append(out.Marks, RichMark{Kind: line.Kind, Indent: line.Indent, X: indOff + size*0.1, Y: y + (lh-size*0.8)/2, Size: size * 0.8, Src: line.Src})
+			x0 = indOff + indent
+		case document.QuoteLine:
+			markIdx = len(out.Marks)
+			out.Marks = append(out.Marks, RichMark{Kind: document.QuoteLine, X: size * 0.15, Y: y + llh*0.08, Size: llh * 0.84, Src: line.Src})
+			x0 = size * 0.9
 		}
 		done := line.Kind == document.TaskDoneLine
-		curLine := -1
+		curLine := len(ed.Lines)
 		if edit {
-			curLine = len(ed.Lines)
 			ed.Lines = append(ed.Lines, RichLineBox{X0: x0, Y: y, H: llh})
 			ed.lineRange = append(ed.lineRange, [2]int{line.Start, line.End})
 			for i := line.Start; i < line.Start+line.Prefix && i < len(ed.Stops); i++ {
@@ -186,13 +230,32 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 			}
 		}
 		x := x0
+		visEndX := x0
+		lineRunStart := len(out.Runs)
+		var lineRunRanges [][2]int
 		var cur *RichRun
+		pushVisualLine := func(lastInPara bool) {
+			vlines = append(vlines, visualLine{
+				runStart:      lineRunStart,
+				runEnd:        len(out.Runs),
+				markIdx:       markIdx,
+				lineBoxIdx:    curLine,
+				x0:            x0,
+				visEndX:       visEndX,
+				lastInPara:    lastInPara,
+				runStopRanges: lineRunRanges,
+			})
+			markIdx = -1
+			lineRunRanges = nil
+		}
 		newLine := func() {
 			if x > out.W {
 				out.W = x
 			}
+			pushVisualLine(false)
 			y += llh
-			x, cur = x0, nil
+			x, visEndX, cur = x0, x0, nil
+			lineRunStart = len(out.Runs)
 			if edit {
 				curLine = len(ed.Lines)
 				ed.Lines = append(ed.Lines, RichLineBox{X0: x0, Y: y, H: llh})
@@ -200,13 +263,15 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 		}
 		for _, w := range words {
 			wb := w.bold || lbold // a # title is bold however it is written
-			wu := w.underline || boxUnderline
+			wu := w.underline || style.Underline
 			a := attr(wb, w.italic)
 			if w.code {
 				a = FontAttr("Mono", boxBold || wb, boxItalic || w.italic)
 			}
 			ww := measure(a, lsize, w.text)
-			if wrap > 0 && x > x0 && x+measure(a, lsize, strings.TrimRight(w.text, " ")) > wrap {
+			trimmed := strings.TrimRight(w.text, " ")
+			tw := measure(a, lsize, trimmed)
+			if wrap > 0 && x > x0 && x+tw > wrap {
 				newLine()
 				if strings.TrimSpace(w.text) == "" {
 					if edit {
@@ -222,11 +287,18 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 					continue // no space at the start of a wrapped line
 				}
 			}
-			if cur != nil && cur.Bold == wb && cur.Italic == w.italic && cur.Underline == wu && cur.Strike == w.strike && cur.Code == w.code && cur.Link == w.link {
+			if align != "justify" && cur != nil && cur.Bold == wb && cur.Italic == w.italic && cur.Underline == wu && cur.Strike == w.strike && cur.Code == w.code && cur.Link == w.link {
 				cur.Text += w.text
+				if len(lineRunRanges) > 0 {
+					lineRunRanges[len(lineRunRanges)-1][1] = w.rawStart + len([]rune(w.text))
+				}
 			} else {
 				out.Runs = append(out.Runs, RichRun{X: x, Y: y, Text: w.text, Bold: wb, Italic: w.italic, Underline: wu, Strike: w.strike, Code: w.code, Link: w.link, Done: done, Size: lsize})
 				cur = &out.Runs[len(out.Runs)-1]
+				lineRunRanges = append(lineRunRanges, [2]int{w.rawStart, w.rawStart + len([]rune(w.text))})
+			}
+			if trimmed != "" {
+				visEndX = x + tw
 			}
 			if edit {
 				wr := []rune(w.text)
@@ -245,6 +317,7 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 		if x > out.W {
 			out.W = x
 		}
+		pushVisualLine(true)
 		y += llh
 	}
 	if wrap > 0 {
@@ -285,6 +358,55 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 				}
 			}
 		}
+	}
+	// Apply horizontal alignment (center, right, justify) across all visual lines.
+	if align != "left" && out.W > 0 {
+		boxW := out.W
+		for _, vl := range vlines {
+			if vl.visEndX >= boxW {
+				continue
+			}
+			switch align {
+			case "center", "right":
+				dx := boxW - vl.visEndX
+				if align == "center" {
+					dx /= 2
+				}
+				for ri := vl.runStart; ri < vl.runEnd; ri++ {
+					out.Runs[ri].X += dx
+				}
+				if vl.markIdx >= 0 && vl.markIdx < len(out.Marks) {
+					out.Marks[vl.markIdx].X += dx
+				}
+				if edit && vl.lineBoxIdx >= 0 && vl.lineBoxIdx < len(ed.Lines) {
+					ed.Lines[vl.lineBoxIdx].X0 += dx
+					for si := range ed.Stops {
+						if ed.Stops[si].Line == vl.lineBoxIdx {
+							ed.Stops[si].X += dx
+						}
+					}
+				}
+			case "justify":
+				nRuns := vl.runEnd - vl.runStart
+				if wrap > 0 && !vl.lastInPara && nRuns > 1 {
+					gap := (boxW - vl.visEndX) / float32(nRuns-1)
+					for g := 1; g < nRuns; g++ {
+						shift := float32(g) * gap
+						out.Runs[vl.runStart+g].X += shift
+						if edit && g < len(vl.runStopRanges) {
+							rng := vl.runStopRanges[g]
+							for si := max(0, rng[0]); si <= min(rng[1], len(ed.Stops)-1); si++ {
+								if ed.Stops[si].Line == vl.lineBoxIdx {
+									ed.Stops[si].X += shift
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if edit {
 		ed.RichLayout = out
 	}
 	return out, ed
@@ -417,7 +539,7 @@ type richEntry struct {
 
 // richLayout is e's layout for the screen, cached.
 func richLayout(e *document.RawElement) RichLayout {
-	key := e.Inner + "\x00" + e.Attr("font") + "\x00" + e.Attr("size") + "\x00" + e.Attr(document.WrapAttr) + "\x00" + e.Attr(document.UnderlineAttr)
+	key := e.Inner + "\x00" + e.Attr("font") + "\x00" + e.Attr("size") + "\x00" + e.Attr(document.WrapAttr) + "\x00" + e.Attr(document.UnderlineAttr) + "\x00" + e.Attr(document.AlignAttr) + "\x00" + e.Attr(document.LineHeightAttr)
 	richCache.Lock()
 	if c, ok := richCache.m[e]; ok && c.key == key {
 		richCache.Unlock()
@@ -450,14 +572,18 @@ func drawRich(ops *op.Ops, e *document.RawElement, sh *text.Shaper) {
 	}
 	lay := richLayout(e)
 	defer op.Affine(f32.AffineId().Offset(f32.Pt(e.Float("x"), e.Float("y")))).Push(ops).Pop()
-	drawRichLayout(ops, lay, size, e.Attr("font"), e.Color(), sh)
+	drawRichLayout(ops, lay, size, e.Attr("font"), e.Color(), sh, e.Float(document.LineHeightAttr))
 }
 
 // drawRichLayout draws a formatted box's runs in their styles, then its
 // bullets and checkboxes, with the box's corner at the ops origin.
-func drawRichLayout(ops *op.Ops, lay RichLayout, size float32, fontAttr string, ink color.NRGBA, sh *text.Shaper) {
+func drawRichLayout(ops *op.Ops, lay RichLayout, size float32, fontAttr string, ink color.NRGBA, sh *text.Shaper, lineScale ...float32) {
 	if size <= 0 {
 		size = 12
+	}
+	ls := float32(1.15)
+	if len(lineScale) > 0 && lineScale[0] > 0 {
+		ls = lineScale[0]
 	}
 	fam, boxBold, boxItalic := ParseFont(fontAttr)
 	faded := ink
@@ -469,7 +595,7 @@ func drawRichLayout(ops *op.Ops, lay RichLayout, size float32, fontAttr string, 
 		if rsize <= 0 {
 			rsize = size
 		}
-		rlineh := rsize * 1.15 * 1.08
+		rlineh := rsize * ls * 1.08
 		col := ink
 		if r.Done {
 			col = faded
@@ -486,7 +612,7 @@ func drawRichLayout(ops *op.Ops, lay RichLayout, size float32, fontAttr string, 
 		paint.ColorOp{Color: col}.Add(ops)
 		c := m.Stop()
 		at := op.Affine(f32.AffineId().Offset(f32.Pt(r.X, r.Y))).Push(ops)
-		d := widget.Label{LineHeightScale: 1.15}.Layout(gtx, sh, GioFont(rfam, rb, ri), unit.Sp(rsize), r.Text, c)
+		d := widget.Label{LineHeightScale: ls}.Layout(gtx, sh, GioFont(rfam, rb, ri), unit.Sp(rsize), r.Text, c)
 		at.Pop()
 		w := float32(d.Size.X)
 		if r.Done || r.Strike { // struck through
@@ -511,10 +637,32 @@ func drawMark(ops *op.Ops, mk RichMark, ink color.NRGBA) {
 	case document.BulletLine:
 		r := s * 0.2
 		c := f32.Pt(mk.X+s*0.45, mk.Y+s*0.5)
-		var p clip.Path
-		p.Begin(ops)
-		circle(&p, c, r)
-		paint.FillShape(ops, ink, clip.Outline{Path: p.End()}.Op())
+		switch {
+		case mk.Indent == 1:
+			var p clip.Path
+			p.Begin(ops)
+			circle(&p, c, r)
+			paint.FillShape(ops, ink, clip.Stroke{Path: p.End(), Width: max(0.8, s*0.1)}.Op())
+		case mk.Indent >= 2:
+			hs := r * 0.9
+			rect := image.Rect(int((c.X-hs)*64), int((c.Y-hs)*64), int((c.X+hs)*64), int((c.Y+hs)*64))
+			t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(1.0/64, 1.0/64))).Push(ops)
+			paint.FillShape(ops, ink, clip.Rect(rect).Op())
+			t.Pop()
+		default:
+			var p clip.Path
+			p.Begin(ops)
+			circle(&p, c, r)
+			paint.FillShape(ops, ink, clip.Outline{Path: p.End()}.Op())
+		}
+	case document.QuoteLine:
+		barW := max(2, s*0.14)
+		barCol := Accent
+		barCol.A = uint8(float32(ink.A) * 0.85)
+		rect := image.Rect(int(mk.X*64), int(mk.Y*64), int((mk.X+barW)*64), int((mk.Y+s)*64))
+		t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(1.0/64, 1.0/64))).Push(ops)
+		paint.FillShape(ops, barCol, clip.UniformRRect(rect, int(barW*32)).Op(ops))
+		t.Pop()
 	case document.TaskLine, document.TaskDoneLine:
 		w := max(0.8, s*0.09)
 		box := clip.RRect{Rect: image.Rect(int(mk.X*64), int(mk.Y*64), int((mk.X+s)*64), int((mk.Y+s)*64)), NW: int(s * 64 * 0.18), NE: int(s * 64 * 0.18), SW: int(s * 64 * 0.18), SE: int(s * 64 * 0.18)}
