@@ -320,7 +320,7 @@ func (a *App) canvasArea(gtx C) D {
 	if actionsW == 0 {
 		actionsW = gtx.Dp(300)
 	}
-	if dw := max(a.morph.fullW, a.lastDock.Dx()); dw > 0 && (size.X+dw)/2+gtx.Dp(12) > size.X-gtx.Dp(edge)-actionsW {
+	if dw := max(a.morph.fullW, a.lastDock.Dx()); a.cfg.WorkspaceLayout != "bottom" && dw > 0 && (size.X+dw)/2+gtx.Dp(12) > size.X-gtx.Dp(edge)-actionsW {
 		actionsTop = unit.Dp(float32(a.lastDock.Max.Y)/gtx.Metric.PxPerDp) + 8
 		top = actionsTop + 54
 	}
@@ -328,12 +328,15 @@ func (a *App) canvasArea(gtx C) D {
 	// a panel they control is open), keeping the page uncluttered.
 	topRight := a.cfg.KeepButtons || !touchUI && a.hoverNear(gtx, "tr", image.Rect(size.X-gtx.Dp(400), 0, size.X, gtx.Dp(actionsTop)+gtx.Dp(100))) ||
 		a.showPages || a.showSetup || a.showHelp || a.tourUI.on || a.stickerUI.on
-	bottomLeft := a.cfg.KeepButtons || !touchUI && a.hoverNear(gtx, "bl", image.Rect(0, size.Y-gtx.Dp(110), gtx.Dp(380), size.Y)) || a.showMenu
+	wsLayout := a.cfg.WorkspaceLayout
+	topLeftMenu := wsLayout == "bottom"
+	bottomLeft := a.cfg.KeepButtons || !touchUI && (topLeftMenu && a.hoverNear(gtx, "tl", image.Rect(0, 0, gtx.Dp(380), gtx.Dp(110))) ||
+		!topLeftMenu && a.hoverNear(gtx, "bl", image.Rect(0, size.Y-gtx.Dp(110), gtx.Dp(380), size.Y))) || a.showMenu
 	// The zoom buttons, bottom right, likewise: there when the pointer is.
 	bottomRight := a.cfg.KeepButtons || a.tourUI.on || !touchUI && a.hoverNear(gtx, "br", image.Rect(size.X-gtx.Dp(420), size.Y-gtx.Dp(110), size.X, size.Y))
 	// A tablet puts its top buttons on one row with the tools, when they fit.
 	oneRow, dockRect := false, image.Rectangle{}
-	if touchUI && topRight && !a.focus {
+	if touchUI && topRight && !a.focus && wsLayout != "bottom" {
 		if d, act, ok := a.tabletTopBar(gtx, edge); ok {
 			oneRow, dockRect, top = true, d, 64
 			a.tourUI.actions, a.actionsW = act, act.Dx()
@@ -365,7 +368,11 @@ func (a *App) canvasArea(gtx C) D {
 	}
 	dock := dockRect
 	if !oneRow {
-		dock = atRect(gtx, layout.N, layout.Inset{Top: edge}, a.dock)
+		if wsLayout == "bottom" {
+			dock = atRect(gtx, layout.S, layout.Inset{Bottom: edge}, a.dock)
+		} else {
+			dock = atRect(gtx, layout.N, layout.Inset{Top: edge}, a.dock)
+		}
 	}
 	a.tourUI.dock, a.lastDock = dock, dock
 	// The colour & thickness button comes just before the favourites.
@@ -379,12 +386,21 @@ func (a *App) canvasArea(gtx C) D {
 	a.instRow(gtx)
 	a.selectionBar(gtx)
 	quick := a.quickFor()
-	a.pop(gtx, "quickbar", func() bool { return a.showStyle && quick }, popSlide(gtx, 0, -10), func(gtx C) {
-		at(gtx, layout.N, layout.Inset{Top: top}, a.quickBar)
-	})
-	a.pop(gtx, &a.showStyle, func() bool { return a.showStyle && !quick }, popSlide(gtx, 0, -10), func(gtx C) {
-		at(gtx, layout.N, layout.Inset{Top: top}, a.stylePanel)
-	})
+	if wsLayout == "bottom" {
+		a.pop(gtx, "quickbar", func() bool { return a.showStyle && quick }, popSlide(gtx, 0, 10), func(gtx C) {
+			at(gtx, layout.S, layout.Inset{Bottom: 68}, a.quickBar)
+		})
+		a.pop(gtx, &a.showStyle, func() bool { return a.showStyle && !quick }, popSlide(gtx, 0, 10), func(gtx C) {
+			at(gtx, layout.S, layout.Inset{Bottom: 68}, a.stylePanel)
+		})
+	} else {
+		a.pop(gtx, "quickbar", func() bool { return a.showStyle && quick }, popSlide(gtx, 0, -10), func(gtx C) {
+			at(gtx, layout.N, layout.Inset{Top: top}, a.quickBar)
+		})
+		a.pop(gtx, &a.showStyle, func() bool { return a.showStyle && !quick }, popSlide(gtx, 0, -10), func(gtx C) {
+			at(gtx, layout.N, layout.Inset{Top: top}, a.stylePanel)
+		})
+	}
 	a.findClicks(gtx)
 	a.pop(gtx, &a.liveUI, popOpen(&a.liveUI.on), popSlide(gtx, 28, 0), func(gtx C) {
 		at(gtx, layout.E, layout.Inset{Right: rightPanels, Top: top, Bottom: 70}, a.livePanel)
@@ -395,7 +411,11 @@ func (a *App) canvasArea(gtx C) D {
 	a.zoomBar(gtx)
 	if fv > 0 {
 		done := focusSlide(gtx, fv, 1)
-		a.tourUI.menu = atRect(gtx, layout.SW, layout.UniformInset(edge), func(gtx C) D {
+		menuAlign := layout.SW
+		if topLeftMenu {
+			menuAlign = layout.NW
+		}
+		a.tourUI.menu = atRect(gtx, menuAlign, layout.UniformInset(edge), func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(a.menuPill),
 				layout.Rigid(func(gtx C) D {
@@ -950,6 +970,11 @@ func (a *App) selectionBar(gtx C) {
 		if a.cv.SelectionAttr(plot.SpecAttr) != "" { // a graph: change its formulas
 			ch = append(ch, layout.Rigid(func(gtx C) D {
 				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.graphUI.edit, "Edit graph", true) })
+			}), layout.Rigid(vsep))
+		}
+		if a.cv.CanLabelLine() {
+			ch = append(ch, layout.Rigid(func(gtx C) D {
+				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D { return a.chip(gtx, &a.selAddText, "Add text", false) })
 			}), layout.Rigid(vsep))
 		}
 		if label, ok := a.cv.SelectionEval(); ok { // a text box with math or units

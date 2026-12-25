@@ -493,7 +493,7 @@ type App struct {
 	templates                              []*template
 	presets                                []*template // in Page setup
 	stickersBtn, selSticker                widget.Clickable
-	selExport, selExportBack               widget.Clickable
+	selExport, selExportBack, selAddText   widget.Clickable
 	selCopyPNG, selPNG, selSVG             widget.Clickable
 	selExporting                           bool // the selection bar shows its export choices
 	// Split view: pane is a second app on the right of this window; this

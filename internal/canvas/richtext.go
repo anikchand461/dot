@@ -35,15 +35,19 @@ type RichRun struct {
 	Underline    bool
 	Strike, Code bool
 	Link         string
+	Color        string  // inline colour override ("#rrggbb[aa]")
+	Font         string  // inline font family override
 	Done         bool    // on a ticked task: drawn faded
-	Size         float32 // 0: the box's size; headings are bigger
+	Size         float32 // 0: the box's size; headings or inline size spans are explicit
 }
 
-// FontAttr is the run's font attribute: code in Mono, the rest in family,
-// with the box's and run's bold/italic.
+// FontAttr is the run's font attribute: code in Mono, else inline Font
+// if set, else family, with the box's and run's bold/italic.
 func (r RichRun) FontAttr(family string, boxBold, boxItalic bool) string {
 	if r.Code {
 		family = "Mono"
+	} else if r.Font != "" {
+		family = r.Font
 	}
 	return FontAttr(family, boxBold || r.Bold, boxItalic || r.Italic)
 }
@@ -219,13 +223,15 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 			underline    bool
 			strike, code bool
 			link         string
+			color, font  string
+			size         float32
 			rawStart     int
 		}
 		var words []word
 		for _, sp := range line.Spans {
 			off := sp.Start
 			for _, w := range splitKeepSpaces(sp.Text) {
-				words = append(words, word{w, sp.Bold, sp.Italic, sp.Underline, sp.Strike, sp.Code, sp.Link, off})
+				words = append(words, word{w, sp.Bold, sp.Italic, sp.Underline, sp.Strike, sp.Code, sp.Link, sp.Color, sp.Font, sp.Size, off})
 				off += len([]rune(w))
 			}
 		}
@@ -264,13 +270,20 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 		for _, w := range words {
 			wb := w.bold || lbold // a # title is bold however it is written
 			wu := w.underline || style.Underline
+			wsize := lsize
+			if w.size > 0 {
+				wsize = w.size
+			}
 			a := attr(wb, w.italic)
+			if w.font != "" {
+				a = FontAttr(w.font, boxBold || wb, boxItalic || w.italic)
+			}
 			if w.code {
 				a = FontAttr("Mono", boxBold || wb, boxItalic || w.italic)
 			}
-			ww := measure(a, lsize, w.text)
+			ww := measure(a, wsize, w.text)
 			trimmed := strings.TrimRight(w.text, " ")
-			tw := measure(a, lsize, trimmed)
+			tw := measure(a, wsize, trimmed)
 			if wrap > 0 && x > x0 && x+tw > wrap {
 				newLine()
 				if strings.TrimSpace(w.text) == "" {
@@ -287,13 +300,13 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 					continue // no space at the start of a wrapped line
 				}
 			}
-			if align != "justify" && cur != nil && cur.Bold == wb && cur.Italic == w.italic && cur.Underline == wu && cur.Strike == w.strike && cur.Code == w.code && cur.Link == w.link {
+			if align != "justify" && cur != nil && cur.Bold == wb && cur.Italic == w.italic && cur.Underline == wu && cur.Strike == w.strike && cur.Code == w.code && cur.Link == w.link && cur.Color == w.color && cur.Font == w.font && cur.Size == wsize {
 				cur.Text += w.text
 				if len(lineRunRanges) > 0 {
 					lineRunRanges[len(lineRunRanges)-1][1] = w.rawStart + len([]rune(w.text))
 				}
 			} else {
-				out.Runs = append(out.Runs, RichRun{X: x, Y: y, Text: w.text, Bold: wb, Italic: w.italic, Underline: wu, Strike: w.strike, Code: w.code, Link: w.link, Done: done, Size: lsize})
+				out.Runs = append(out.Runs, RichRun{X: x, Y: y, Text: w.text, Bold: wb, Italic: w.italic, Underline: wu, Strike: w.strike, Code: w.code, Link: w.link, Color: w.color, Font: w.font, Done: done, Size: wsize})
 				cur = &out.Runs[len(out.Runs)-1]
 				lineRunRanges = append(lineRunRanges, [2]int{w.rawStart, w.rawStart + len([]rune(w.text))})
 			}
@@ -305,7 +318,7 @@ func layoutRich(text, fontAttr string, size, wrap float32, measure func(string, 
 				px := x
 				for k := 0; k <= len(wr); k++ {
 					if k > 0 {
-						px = x + measure(a, lsize, string(wr[:k]))
+						px = x + measure(a, wsize, string(wr[:k]))
 					}
 					if idx := w.rawStart + k; idx >= 0 && idx < len(ed.Stops) {
 						ed.Stops[idx] = RichStop{X: px, Y: y, Line: curLine, Click: true}
@@ -597,8 +610,13 @@ func drawRichLayout(ops *op.Ops, lay RichLayout, size float32, fontAttr string, 
 		}
 		rlineh := rsize * ls * 1.08
 		col := ink
+		if r.Color != "" {
+			if parsed, ok := document.ParseColor(r.Color); ok {
+				col = parsed
+			}
+		}
 		if r.Done {
-			col = faded
+			col.A = uint8(float32(col.A) * 0.5)
 		}
 		if r.Link != "" {
 			col = Accent
@@ -882,18 +900,21 @@ type richChar struct {
 	sp  document.RichSpan
 }
 
-// formatRichSelection applies bold, italic or underline to the visible text
-// selected by [s,e) in text. If all of it already has the style it is removed;
-// mixed styles are normalized to all styled rather than wrapped in nested
-// markers. It returns the new text and selection range.
+// formatRichSelection applies bold, italic, underline, strike, or code to the
+// visible text selected by [s,e) in text. If all of it already has the style it
+// is removed; mixed styles are normalized to all styled rather than wrapped in
+// nested markers. It returns the new text and selection range.
 func formatRichSelection(text string, s, e int, kind string) (string, int, int, bool) {
-	lines := document.ParseRichPos(text)
 	hasStyle := func(sp document.RichSpan) bool {
 		switch kind {
 		case "italic":
 			return sp.Italic
 		case "underline":
 			return sp.Underline
+		case "strike":
+			return sp.Strike
+		case "code":
+			return sp.Code
 		default:
 			return sp.Bold
 		}
@@ -904,13 +925,41 @@ func formatRichSelection(text string, s, e int, kind string) (string, int, int, 
 			sp.Italic = on
 		case "underline":
 			sp.Underline = on
+		case "strike":
+			sp.Strike = on
+		case "code":
+			sp.Code = on
 		default:
 			sp.Bold = on
 		}
 		return sp
 	}
+	return editRichSelection(text, s, e, func(selected []richChar) (func(document.RichSpan) document.RichSpan, bool) {
+		allStyled := true
+		for _, ch := range selected {
+			if !unicode.IsSpace(ch.r) && !hasStyle(ch.sp) {
+				allStyled = false
+				break
+			}
+		}
+		target := !allStyled
+		return func(sp document.RichSpan) document.RichSpan { return setStyle(sp, target) }, true
+	})
+}
+
+// applyRichSelectionAttr applies a colour, font, or size update to the visible
+// text selected by [s,e) in text, returning the rebuilt text and selection.
+func applyRichSelectionAttr(text string, s, e int, fn func(document.RichSpan) document.RichSpan) (string, int, int, bool) {
+	return editRichSelection(text, s, e, func(_ []richChar) (func(document.RichSpan) document.RichSpan, bool) {
+		return fn, true
+	})
+}
+
+func editRichSelection(text string, s, e int, plan func(selected []richChar) (func(document.RichSpan) document.RichSpan, bool)) (string, int, int, bool) {
+	lines := document.ParseRichPos(text)
 	lineChars := make([][]richChar, len(lines))
-	allStyled, anyVisible := true, false
+	var selected []richChar
+	anyVisible := false
 	firstLine, firstOld := -1, -1
 	lastLine, lastOld := -1, -1
 	for li, ln := range lines {
@@ -918,21 +967,18 @@ func formatRichSelection(text string, s, e int, kind string) (string, int, int, 
 			rs := []rune(sp.Text)
 			for k, ch := range rs {
 				old := sp.Start + k
-				rs := sp.RichSpan
-				lineChars[li] = append(lineChars[li], richChar{ch, old, rs})
+				rc := richChar{ch, old, sp.RichSpan}
+				lineChars[li] = append(lineChars[li], rc)
 				if old < s || old >= e {
 					continue
 				}
+				selected = append(selected, rc)
 				if firstLine < 0 {
 					firstLine, firstOld = li, old
 				}
 				lastLine, lastOld = li, old
-				if unicode.IsSpace(ch) {
-					continue
-				}
-				anyVisible = true
-				if !hasStyle(rs) {
-					allStyled = false
+				if !unicode.IsSpace(ch) {
+					anyVisible = true
 				}
 			}
 		}
@@ -940,7 +986,10 @@ func formatRichSelection(text string, s, e int, kind string) (string, int, int, 
 	if !anyVisible || firstLine < 0 {
 		return text, s, e, false
 	}
-	target := !allStyled
+	update, ok := plan(selected)
+	if !ok {
+		return text, s, e, false
+	}
 
 	r := []rune(text)
 	type builtLine struct {
@@ -954,7 +1003,7 @@ func formatRichSelection(text string, s, e int, kind string) (string, int, int, 
 		chars := lineChars[li]
 		changed := false
 		for _, ch := range chars {
-			if ch.old >= s && ch.old < e && !unicode.IsSpace(ch.r) && hasStyle(ch.sp) != target {
+			if ch.old >= s && ch.old < e && !sameRichStyle(ch.sp, update(ch.sp)) {
 				changed = true
 				break
 			}
@@ -966,7 +1015,7 @@ func formatRichSelection(text string, s, e int, kind string) (string, int, int, 
 		// Apply the target style to every selected rune on this line.
 		for i := range chars {
 			if chars[i].old >= s && chars[i].old < e {
-				chars[i].sp = setStyle(chars[i].sp, target)
+				chars[i].sp = update(chars[i].sp)
 			}
 		}
 		prefix := string(r[ln.Start : ln.Start+ln.Prefix])
@@ -1010,7 +1059,9 @@ func formatRichSelection(text string, s, e int, kind string) (string, int, int, 
 
 // sameRichStyle compares two spans' style (ignoring their text).
 func sameRichStyle(a, b document.RichSpan) bool {
-	return a.Bold == b.Bold && a.Italic == b.Italic && a.Underline == b.Underline && a.Strike == b.Strike && a.Code == b.Code && a.Link == b.Link
+	return a.Bold == b.Bold && a.Italic == b.Italic && a.Underline == b.Underline &&
+		a.Strike == b.Strike && a.Code == b.Code && a.Link == b.Link &&
+		a.Color == b.Color && a.Font == b.Font && a.Size == b.Size
 }
 
 // emitRichRun writes a run of adjacent visible runes in canonical marker
@@ -1090,6 +1141,21 @@ func emitRichStyled(out *[]rune, run []richChar, st document.RichSpan, mapping m
 
 func emitRichWrapped(out *[]rune, run []richChar, st document.RichSpan, mapping map[int]int) {
 	switch {
+	case st.Color != "":
+		*out = append(*out, []rune("{c:"+st.Color+"}")...)
+		st.Color = ""
+		emitRichWrapped(out, run, st, mapping)
+		*out = append(*out, []rune("{/c}")...)
+	case st.Font != "":
+		*out = append(*out, []rune("{f:"+st.Font+"}")...)
+		st.Font = ""
+		emitRichWrapped(out, run, st, mapping)
+		*out = append(*out, []rune("{/f}")...)
+	case st.Size > 0:
+		*out = append(*out, []rune("{s:"+document.FormatNum(st.Size)+"}")...)
+		st.Size = 0
+		emitRichWrapped(out, run, st, mapping)
+		*out = append(*out, []rune("{/s}")...)
 	case st.Strike:
 		*out = append(*out, '~', '~')
 		st.Strike = false

@@ -89,7 +89,8 @@ func TestArrowToolSticksToBoxes(t *testing.T) {
 	layer.Items = []document.Item{boxAt(f32.Pt(60, 60), f32.Pt(140, 120)), boxAt(f32.Pt(300, 260), f32.Pt(380, 320))}
 	c.Tool, c.ShapeKind = Shape, ink.Arrow
 	frame()
-	drag(frame, c.toScreen(page, f32.Pt(100, 90)), c.toScreen(page, f32.Pt(340, 290)))
+	// Drag between the boxes' side connectors (right edge of box 0 to left edge of box 1).
+	drag(frame, c.toScreen(page, f32.Pt(140, 90)), c.toScreen(page, f32.Pt(300, 290)))
 	boxes, arrows := strokes(page)
 	if len(arrows) != 1 {
 		t.Fatalf("%d arrows drawn", len(arrows))
@@ -100,6 +101,16 @@ func TestArrowToolSticksToBoxes(t *testing.T) {
 	}
 	if pointInPoly(a.Ctrl[2], boxes[1].Points) {
 		t.Fatal("arrow end is inside the box, not on its edge")
+	}
+
+	// Drawing from box interiors (away from connectors) must not auto-attach.
+	drag(frame, c.toScreen(page, f32.Pt(100, 90)), c.toScreen(page, f32.Pt(340, 290)))
+	_, arrows = strokes(page)
+	if len(arrows) != 2 {
+		t.Fatalf("%d arrows drawn", len(arrows))
+	}
+	if arrows[1].Bind != 0 {
+		t.Fatalf("arrow drawn from box interior auto-attached: bind %d", arrows[1].Bind)
 	}
 
 	// Dragging the arrow alone takes it off its boxes.

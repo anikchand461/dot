@@ -53,15 +53,23 @@ func Constrain(kind Shape, a, b f32.Point) f32.Point {
 	return a.Add(f32.Pt(m*sx, m*sy))
 }
 
-// arrowHead returns the two barb points of an arrow ending at b, coming from a.
-func arrowHead(a, b f32.Point) (f32.Point, f32.Point, bool) {
+// arrowHeadSized returns the two barb points of an arrow ending at b, coming
+// from a, scaling gradually with totalLen so small arrows stay recognizable
+// without oversized heads and double-headed arrows leave room for both ends.
+func arrowHeadSized(a, b f32.Point, totalLen float32, double bool) (f32.Point, f32.Point, bool) {
 	d := b.Sub(a)
 	l := hypot(d)
-	if l < 1e-3 {
+	if l < 1e-3 || totalLen < 1e-3 {
 		return b, b, false
 	}
 	u := d.Div(l)
-	head := min(l*0.35, 14)
+	ratio, floorCap := float32(0.24), float32(6)
+	floorRatio := float32(0.32)
+	if double {
+		ratio, floorCap, floorRatio = 0.19, 5.2, 0.26
+	}
+	head := min(totalLen*ratio, 14)
+	head = max(head, min(totalLen*floorRatio, floorCap))
 	back := b.Sub(u.Mul(head))
 	n := f32.Pt(-u.Y, u.X).Mul(head * 0.55)
 	return back.Add(n), back.Sub(n), true
@@ -118,14 +126,15 @@ func Build(kind Shape, a, b f32.Point) []f32.Point {
 	case Line:
 		return []f32.Point{a, b}
 	case Arrow:
-		h1, h2, ok := arrowHead(a, b)
+		h1, h2, ok := arrowHeadSized(a, b, hypot(b.Sub(a)), false)
 		if !ok {
 			return []f32.Point{a, b}
 		}
 		return []f32.Point{a, b, h1, b, h2}
 	case DoubleArrow:
-		h1, h2, ok := arrowHead(a, b)
-		t1, t2, _ := arrowHead(b, a)
+		l := hypot(b.Sub(a))
+		h1, h2, ok := arrowHeadSized(a, b, l, true)
+		t1, t2, _ := arrowHeadSized(b, a, l, true)
 		if !ok {
 			return []f32.Point{a, b}
 		}
@@ -320,18 +329,32 @@ func Curve(kind Shape, a, c, b f32.Point) []f32.Point {
 	if kind == Line {
 		return body
 	}
+	return attachArrowHeads(kind, body)
+}
+
+// attachArrowHeads appends arrowheads to a polyline curve using its full arc
+// length so small or curved arrows keep crisp, noticeable heads.
+func attachArrowHeads(kind Shape, body []f32.Point) []f32.Point {
+	if len(body) < 2 || kind == Line {
+		return body
+	}
+	var totalLen float32
+	for i := 1; i < len(body); i++ {
+		totalLen += hypot(body[i].Sub(body[i-1]))
+	}
 	head := func(tip, from f32.Point) []f32.Point {
-		h1, h2, ok := arrowHead(from, tip)
+		h1, h2, ok := arrowHeadSized(from, tip, totalLen, kind == DoubleArrow)
 		if !ok {
 			return nil
 		}
 		return []f32.Point{h1, tip, h2}
 	}
-	// Direction near each end, sampled a little way in for stability.
-	end := head(b, at(0.9))
+	sample := max(1, min(3, len(body)-1))
+	a, b := body[0], body[len(body)-1]
+	end := head(b, body[len(body)-1-sample])
 	var out []f32.Point
 	if kind == DoubleArrow {
-		if st := head(a, at(0.1)); st != nil {
+		if st := head(a, body[sample]); st != nil {
 			out = append(out, st[0], st[1], st[2], a)
 		}
 	}
@@ -350,6 +373,58 @@ func MidPoint(a, c, b f32.Point) f32.Point {
 // ControlFor returns the control point that makes the curve pass through m.
 func ControlFor(a, m, b f32.Point) f32.Point {
 	return m.Mul(2).Sub(a.Add(b).Mul(0.5))
+}
+
+// Spline builds a line/arrow through pts: for 3 points it uses the quadratic
+// Bézier Curve(kind, pts[0], pts[1], pts[2]); for 4+ points it builds a smooth
+// Catmull-Rom spline passing through every point in pts.
+func Spline(kind Shape, pts []f32.Point) []f32.Point {
+	if len(pts) < 3 {
+		return nil
+	}
+	if len(pts) == 3 {
+		return Curve(kind, pts[0], pts[1], pts[2])
+	}
+	const steps = 16
+	var body []f32.Point
+	n := len(pts)
+	get := func(i int) f32.Point {
+		if i < 0 {
+			return pts[0].Mul(2).Sub(pts[1])
+		}
+		if i >= n {
+			return pts[n-1].Mul(2).Sub(pts[n-2])
+		}
+		return pts[i]
+	}
+	for i := 0; i < n-1; i++ {
+		p0, p1, p2, p3 := get(i-1), get(i), get(i+1), get(i+2)
+		for s := 0; s < steps; s++ {
+			t := float32(s) / steps
+			t2, t3 := t*t, t*t*t
+			// Centripetal-like uniform Catmull-Rom (0.5 tension).
+			q := p1.Mul(2).
+				Add(p2.Sub(p0).Mul(t)).
+				Add(p0.Mul(2).Sub(p1.Mul(5)).Add(p2.Mul(4)).Sub(p3).Mul(t2)).
+				Add(p1.Mul(3).Sub(p0).Sub(p2.Mul(3)).Add(p3).Mul(t3)).
+				Mul(0.5)
+			body = append(body, q)
+		}
+	}
+	body = append(body, pts[n-1])
+	return attachArrowHeads(kind, body)
+}
+
+// SplineMid returns the visual midpoint of a Ctrl slice (3-point Bézier or
+// multi-spot spline).
+func SplineMid(pts []f32.Point) f32.Point {
+	if len(pts) < 3 {
+		return f32.Point{}
+	}
+	if len(pts) == 3 {
+		return MidPoint(pts[0], pts[1], pts[2])
+	}
+	return pts[len(pts)/2]
 }
 
 // Bendable reports whether a shape is a line or arrow (curves can bend).

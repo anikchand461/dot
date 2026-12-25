@@ -179,12 +179,12 @@ func (c *Canvas) SetSelectionFillOpacity(a uint8, live bool) {
 // and the rest among closed shapes.
 func (c *Canvas) SetSelectionShape(kind ink.Shape) {
 	c.strokeStyle(func(n *document.Stroke) bool {
-		if len(n.Ctrl) == 3 {
+		if len(n.Ctrl) >= 3 {
 			if !kind.Bendable() || n.Shape == ink.ShapeNames[kind] {
 				return false
 			}
 			n.Shape = ink.ShapeNames[kind]
-			n.Points = ink.Curve(kind, n.Ctrl[0], n.Ctrl[1], n.Ctrl[2])
+			n.Points = ink.Spline(kind, n.Ctrl)
 			return true
 		}
 		if !kind.Closed() || !reshapeable(n) {

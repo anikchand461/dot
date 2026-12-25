@@ -62,6 +62,7 @@ type settingsState struct {
 	penDot, penCross                        widget.Clickable
 	art, labels, askTrash, keepButtons      widget.Bool
 	liquid, typingHide                      widget.Bool
+	layoutTop, layoutBottom                 widget.Clickable
 	backup, clearRecent                     widget.Clickable
 	backing                                 bool      // a backup is being made
 	library                                 string    // "15 files, 120 MB. "
@@ -256,6 +257,15 @@ func (a *App) settingsClicks(gtx C) {
 		keep()
 	} else {
 		s.keepButtons.Value = a.cfg.KeepButtons
+	}
+	for _, lo := range []struct {
+		w   *widget.Clickable
+		val string
+	}{{&s.layoutTop, ""}, {&s.layoutBottom, "bottom"}} {
+		if lo.w.Clicked(gtx) {
+			a.cfg.WorkspaceLayout = lo.val
+			keep()
+		}
 	}
 	if s.backup.Clicked(gtx) {
 		a.backUp()
@@ -561,6 +571,10 @@ func (a *App) settingsView(gtx C) D {
 		{"Eraser removes", "", pick(segment{&s.eraseWhole, "Whole strokes", a.cv.EraserMode == canvas.EraseStroke}, segment{&s.erasePrecise, "Only what it touches", a.cv.EraserMode == canvas.ErasePartial})},
 		{"Pen pointer", "What the pen and highlighter show.", pick(segment{&s.penDot, "Dot", !a.cv.PenCrosshair}, segment{&s.penCross, "System cursor", a.cv.PenCrosshair})},
 		{"Keep buttons in view", "Undo, pages and the rest don't hide in the corners.", on(&s.keepButtons, "Keep buttons in view")},
+		{"Workspace layout", "Where the tool bar sits in a notebook.", pick(
+			segment{&s.layoutTop, "Top", a.cfg.WorkspaceLayout != "bottom"},
+			segment{&s.layoutBottom, "Bottom", a.cfg.WorkspaceLayout == "bottom"},
+		)},
 		{"Liquid tool bar", "The tool bar melts into a circle while you write, and flows back out when you need it. Off: the normal tool bar.", on(&s.liquid, "Liquid tool bar")},
 		{"Customise tool bar", "Put the tools in your order, and hide the ones you don't use.", button(&a.barUI.edit, gSetup, "Customise…")},
 	}}

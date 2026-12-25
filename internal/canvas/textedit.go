@@ -303,6 +303,26 @@ func (c *Canvas) richKeys(gtx layout.Context) {
 			}
 		}
 	}
+	for {
+		ev, ok := gtx.Event(key.Filter{Focus: &c.editor, Name: "X", Required: key.ModShortcut | key.ModShift})
+		if !ok {
+			break
+		}
+		e, ok := ev.(key.Event)
+		if ok && e.State == key.Press && gtx.Focused(&c.editor) {
+			c.applyInlineRichToggle("strike")
+		}
+	}
+	for {
+		ev, ok := gtx.Event(key.Filter{Focus: &c.editor, Name: "E", Required: key.ModShortcut})
+		if !ok {
+			break
+		}
+		e, ok := ev.(key.Event)
+		if ok && e.State == key.Press && gtx.Focused(&c.editor) && !e.Modifiers.Contain(key.ModShift) {
+			c.applyInlineRichToggle("code")
+		}
+	}
 }
 
 // richEnter splits the line at the selection, giving a bullet or task line
@@ -786,9 +806,53 @@ func (c *Canvas) applySmartTypography() string {
 	return ""
 }
 
+// applyInlineRichToggle toggles an inline style ("bold", "italic", "underline",
+// "strike", "code") on the current text selection.
+func (c *Canvas) applyInlineRichToggle(kind string) bool {
+	te := c.editing
+	if te == nil || !te.rich {
+		return false
+	}
+	start, end := c.editor.Selection()
+	a, b := min(start, end), max(start, end)
+	if a >= b {
+		return false
+	}
+	next, ns, ne, ok := formatRichSelection(c.editor.Text(), a, b, kind)
+	if !ok {
+		return false
+	}
+	c.editor.SetText(next)
+	c.editor.SetCaret(ns, ne)
+	te.focus = true
+	return true
+}
+
 // toggleSelectionMarker wraps or unwraps the selected text with marker
 // (e.g., "**", "*", "__", "~~", "`").
 func (c *Canvas) toggleSelectionMarker(marker string) {
+	switch marker {
+	case "**":
+		if c.applyInlineRichToggle("bold") {
+			return
+		}
+	case "*":
+		if c.applyInlineRichToggle("italic") {
+			return
+		}
+	case "__":
+		if c.applyInlineRichToggle("underline") {
+			return
+		}
+	case "~~":
+		if c.applyInlineRichToggle("strike") {
+			return
+		}
+	case "`":
+		if c.applyInlineRichToggle("code") {
+			return
+		}
+	}
 	txt := c.editor.Text()
 	r := []rune(txt)
 	start, end := c.editor.Selection()
@@ -872,15 +936,16 @@ func (c *Canvas) drawSelectionBar(gtx layout.Context, te *textEdit, at f32.Point
 		return
 	}
 	first := rects[0]
+	last := rects[len(rects)-1]
 	btnW, btnH, pad := gtx.Dp(26), gtx.Dp(26), gtx.Dp(4)
 	barW := pad*2 + len(btns)*btnW
 	barH := pad*2 + btnH
 	cx := int(at.X + (first.MinX+first.MaxX)*0.5*c.scale)
 	bx := max(gtx.Dp(4), min(cx-barW/2, c.view.X-barW-gtx.Dp(4)))
-	by := int(at.Y+first.MinY*c.scale) - barH - gtx.Dp(8)
-	if by < gtx.Dp(4) {
-		last := rects[len(rects)-1]
-		by = min(c.view.Y-barH-gtx.Dp(4), int(at.Y+last.MaxY*c.scale)+gtx.Dp(8))
+	// Place below the selection so it never collides with the textbox toolbar above.
+	by := int(at.Y+last.MaxY*c.scale) + gtx.Dp(8)
+	if by > c.view.Y-barH-gtx.Dp(4) {
+		by = max(gtx.Dp(4), int(at.Y+first.MinY*c.scale)-barH-gtx.Dp(8))
 	}
 	bar := image.Rect(bx, by, bx+barW, by+barH)
 

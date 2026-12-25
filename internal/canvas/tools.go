@@ -78,8 +78,12 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 	// A shape just drawn stays selected with the Shape tool, its handles
 	// working, until the next one is started.
 	if (c.Tool == Select || c.Tool == Shape) && c.sel != nil {
-		if i, ok := c.bendHandleAt(e.Position); ok {
-			c.startBend(i)
+		if i, addSeg, ok := c.bendHandleAt(e.Position); ok {
+			if addSeg >= 0 {
+				c.startAddBend(addSeg, c.local(c.sel.page, e.Position))
+			} else {
+				c.startBend(i)
+			}
 			return
 		}
 		if i, ok := c.sproutHandleAt(e.Position); ok {
@@ -766,13 +770,28 @@ func (c *Canvas) drawSelectionChrome(gtx layout.Context) {
 		}
 		paint.FillShape(gtx.Ops, Accent, clip.Stroke{Path: arc.End(), Width: max(1, float32(gtx.Dp(1.2)))}.Op())
 	}
-	// Bend handles: ends (white) and the middle (filled) of a line/arrow.
+	// Bend handles: ends (white), curve spots (filled), and "+" ghost spots
+	// between handles to add more curve spots.
 	if hs, ok := c.bendHandles(); ok {
+		if adds, ok := c.bendAddHandles(); ok {
+			for _, q := range adds {
+				pr := gtx.Dp(5)
+				rect := image.Rect(int(q.X)-pr, int(q.Y)-pr, int(q.X)+pr, int(q.Y)+pr)
+				c := Accent
+				c.A = 140
+				paint.FillShape(gtx.Ops, c, clip.Ellipse(rect).Op(gtx.Ops))
+				bar := max(1, gtx.Dp(1))
+				arm := max(2, gtx.Dp(2.5))
+				white := color.NRGBA{255, 255, 255, 220}
+				paint.FillShape(gtx.Ops, white, clip.Rect{Min: image.Pt(int(q.X)-arm, int(q.Y)-bar/2), Max: image.Pt(int(q.X)+arm, int(q.Y)+(bar+1)/2)}.Op())
+				paint.FillShape(gtx.Ops, white, clip.Rect{Min: image.Pt(int(q.X)-bar/2, int(q.Y)-arm), Max: image.Pt(int(q.X)+(bar+1)/2, int(q.Y)+arm)}.Op())
+			}
+		}
 		for i, q := range hs {
 			pr := gtx.Dp(7)
 			rect := image.Rect(int(q.X)-pr, int(q.Y)-pr, int(q.X)+pr, int(q.Y)+pr)
 			paint.FillShape(gtx.Ops, Accent, clip.Ellipse(rect).Op(gtx.Ops))
-			if i != 1 {
+			if i == 0 || i == len(hs)-1 {
 				paint.FillShape(gtx.Ops, color.NRGBA{255, 255, 255, 255}, clip.Ellipse(rect.Inset(gtx.Dp(2))).Op(gtx.Ops))
 			}
 		}
@@ -1320,9 +1339,61 @@ func (c *Canvas) wakeAfterTyping(gtx layout.Context) {
 	}
 }
 
-// SetTextStyle changes the font/style/size/colour for new text and for the
-// text being edited, keeping the keyboard focus in the text box.
+// HasTextSelection reports whether a rich text box is being edited with a
+// non-empty selection range.
+func (c *Canvas) HasTextSelection() bool {
+	if c.editing == nil {
+		return false
+	}
+	s, e := c.editor.Selection()
+	return s != e
+}
+
+// SetTextStyle changes the font/style/size/colour for the active text
+// selection (when editing rich text with a selection), or for new text and the
+// whole text box being edited, keeping the keyboard focus in the text box.
 func (c *Canvas) SetTextStyle(family string, bold, italic bool, size float32, col color.NRGBA) {
+	if te := c.editing; te != nil && te.rich && c.HasTextSelection() {
+		if bold != te.bold {
+			c.applyInlineRichToggle("bold")
+		}
+		if italic != te.italic {
+			c.applyInlineRichToggle("italic")
+		}
+		if family != te.family {
+			c.applySelectionSpanUpdate(func(sp document.RichSpan) document.RichSpan {
+				if family == te.family {
+					sp.Font = ""
+				} else {
+					sp.Font = family
+				}
+				return sp
+			})
+		}
+		if size != te.size {
+			c.applySelectionSpanUpdate(func(sp document.RichSpan) document.RichSpan {
+				if size <= 0 || size == te.size {
+					sp.Size = 0
+				} else {
+					sp.Size = size
+				}
+				return sp
+			})
+		}
+		if col != te.color {
+			hex := document.ColorString(col)
+			c.applySelectionSpanUpdate(func(sp document.RichSpan) document.RichSpan {
+				if col == te.color {
+					sp.Color = ""
+				} else {
+					sp.Color = hex
+				}
+				return sp
+			})
+		}
+		te.focus = true
+		return
+	}
 	c.TextFont, c.TextBold, c.TextItalic, c.TextSize = family, bold, italic, size
 	if te := c.editing; te != nil {
 		te.family, te.bold, te.italic, te.size, te.color = family, bold, italic, size, col
@@ -1330,9 +1401,30 @@ func (c *Canvas) SetTextStyle(family string, bold, italic bool, size float32, co
 	}
 }
 
-// SetTextUnderline changes the box-wide underline style for new text and
-// for the rich text box being edited. Inline __ markers are left untouched.
+func (c *Canvas) applySelectionSpanUpdate(fn func(document.RichSpan) document.RichSpan) {
+	te := c.editing
+	if te == nil || !te.rich {
+		return
+	}
+	s, e := c.editor.Selection()
+	a, b := min(s, e), max(s, e)
+	if a >= b {
+		return
+	}
+	if next, ns, ne, ok := applyRichSelectionAttr(c.editor.Text(), a, b, fn); ok {
+		c.editor.SetText(next)
+		c.editor.SetCaret(ns, ne)
+		te.focus = true
+	}
+}
+
+// SetTextUnderline changes the inline underline on the active selection (when
+// editing rich text with a selection), or the box-wide underline style.
 func (c *Canvas) SetTextUnderline(on bool) {
+	if te := c.editing; te != nil && te.rich && c.HasTextSelection() {
+		c.applyInlineRichToggle("underline")
+		return
+	}
 	c.TextUnderline = on
 	if te := c.editing; te != nil {
 		te.underline = on
@@ -1771,37 +1863,73 @@ type bendState struct {
 	llayer   *document.Layer
 }
 
-// bendHandles: on-screen start, middle and end of a selected line/arrow.
-func (c *Canvas) bendHandles() ([3]f32.Point, bool) {
-	var hs [3]f32.Point
+// bendHandles: on-screen start, curve spots, and end of a selected line/arrow.
+func (c *Canvas) bendHandles() ([]f32.Point, bool) {
 	if c.sel == nil || len(c.sel.items) != 1 || c.sel.lifted {
-		return hs, false
+		return nil, false
 	}
 	s, ok := c.sel.items[0].item.(*document.Stroke)
-	if !ok || len(s.Ctrl) != 3 {
-		return hs, false
+	if !ok || len(s.Ctrl) < 3 {
+		return nil, false
 	}
 	if c.bend != nil {
 		s = c.bend.cur
 	}
-	a, ctl, b := s.Ctrl[0], s.Ctrl[1], s.Ctrl[2]
-	for i, p := range []f32.Point{a, ink.MidPoint(a, ctl, b), b} {
+	hs := make([]f32.Point, len(s.Ctrl))
+	if len(s.Ctrl) == 3 {
+		a, ctl, b := s.Ctrl[0], s.Ctrl[1], s.Ctrl[2]
+		hs[0] = c.toScreen(c.sel.page, a)
+		hs[1] = c.toScreen(c.sel.page, ink.MidPoint(a, ctl, b))
+		hs[2] = c.toScreen(c.sel.page, b)
+		return hs, true
+	}
+	for i, p := range s.Ctrl {
 		hs[i] = c.toScreen(c.sel.page, p)
 	}
 	return hs, true
 }
 
-func (c *Canvas) bendHandleAt(p f32.Point) (int, bool) {
+// bendAddHandles returns on-screen midpoint "+" handles between adjacent
+// bendHandles where the segment is long enough to avoid crowding.
+func (c *Canvas) bendAddHandles() ([]f32.Point, bool) {
+	if c.bend != nil {
+		return nil, false
+	}
+	hs, ok := c.bendHandles()
+	if !ok || len(hs) < 2 {
+		return nil, false
+	}
+	adds := make([]f32.Point, len(hs)-1)
+	any := false
+	for i := 0; i < len(hs)-1; i++ {
+		if hypot(hs[i+1].Sub(hs[i])) >= 36 {
+			adds[i] = hs[i].Add(hs[i+1]).Mul(0.5)
+			any = true
+		} else {
+			adds[i] = f32.Pt(-1e9, -1e9)
+		}
+	}
+	return adds, any
+}
+
+func (c *Canvas) bendHandleAt(p f32.Point) (handle int, addSeg int, ok bool) {
 	hs, ok := c.bendHandles()
 	if !ok {
-		return 0, false
+		return 0, -1, false
 	}
 	for i, q := range hs {
 		if hypot(q.Sub(p)) < 13 {
-			return i, true
+			return i, -1, true
 		}
 	}
-	return 0, false
+	if adds, ok := c.bendAddHandles(); ok {
+		for i, q := range adds {
+			if hypot(q.Sub(p)) < 11 {
+				return 0, i, true
+			}
+		}
+	}
+	return 0, -1, false
 }
 
 func (c *Canvas) startBend(i int) {
@@ -1817,9 +1945,58 @@ func (c *Canvas) startBend(i int) {
 	c.gesture, c.gPage = gBend, c.sel.page
 }
 
+func (c *Canvas) startAddBend(seg int, pt f32.Point) {
+	si := c.sel.items[0]
+	old := si.item.(*document.Stroke)
+	cur := old.Clone()
+	// Convert 3-point quadratic Bézier to on-curve waypoints before inserting.
+	if len(cur.Ctrl) == 3 {
+		cur.Ctrl[1] = ink.MidPoint(cur.Ctrl[0], cur.Ctrl[1], cur.Ctrl[2])
+	}
+	ins := seg + 1
+	if ins < 1 {
+		ins = 1
+	}
+	if ins > len(cur.Ctrl)-1 {
+		ins = len(cur.Ctrl) - 1
+	}
+	ctrl := make([]f32.Point, 0, len(cur.Ctrl)+1)
+	ctrl = append(ctrl, cur.Ctrl[:ins]...)
+	ctrl = append(ctrl, pt)
+	ctrl = append(ctrl, cur.Ctrl[ins:]...)
+	cur.Ctrl = ctrl
+	cur.Points = ink.Spline(ink.ShapeByName(cur.Shape), cur.Ctrl)
+	cur.Invalidate()
+
+	c.bend = &bendState{old: old, cur: cur, layer: si.layer, handle: ins}
+	c.bend.sa, c.bend.sb = stuckShapes(c.sel.page, old)
+	if c.bend.label, c.bend.llayer = arrowLabel(c.sel.page, old); c.bend.label != nil {
+		c.skip[c.bend.label] = true
+	}
+	c.skip[old] = true
+	c.sel.page.Touch()
+	c.gesture, c.gPage = gBend, c.sel.page
+}
+
 func (c *Canvas) dragBend(pt f32.Point) {
 	bs := c.bend
 	s := bs.cur
+	if len(s.Ctrl) > 3 {
+		last := len(s.Ctrl) - 1
+		s.Ctrl[bs.handle] = pt
+		s.Points = ink.Spline(ink.ShapeByName(s.Shape), s.Ctrl)
+		s.Invalidate()
+		switch bs.handle {
+		case 0:
+			bs.sa = c.snapTarget(c.gPage, pt, bs.sb)
+			c.hot = [2]*document.Stroke{bs.sa, nil}
+		case last:
+			bs.sb = c.snapTarget(c.gPage, pt, bs.sa)
+			c.hot = [2]*document.Stroke{nil, bs.sb}
+		}
+		aim(s, bs.sa, bs.sb)
+		return
+	}
 	a, ctl, b := s.Ctrl[0], s.Ctrl[1], s.Ctrl[2]
 	mid := ink.MidPoint(a, ctl, b)
 	switch bs.handle {
@@ -1864,6 +2041,65 @@ func (c *Canvas) finishBend() {
 	}
 	c.History.Do(c.Doc, batch)
 	c.sel = newSelection(c.gPage, items)
+}
+
+// CanLabelLine reports whether the selection is a single line or arrow that can
+// hold an inline label.
+func (c *Canvas) CanLabelLine() bool {
+	return c.selectedLine() != nil
+}
+
+func (c *Canvas) selectedLine() *document.Stroke {
+	if c.sel == nil || len(c.sel.items) == 0 || len(c.sel.items) > 2 {
+		return nil
+	}
+	var line *document.Stroke
+	for _, si := range c.sel.items {
+		if s, ok := si.item.(*document.Stroke); ok && len(s.Ctrl) >= 3 {
+			if line != nil {
+				return nil
+			}
+			line = s
+		}
+	}
+	if line == nil {
+		return nil
+	}
+	if len(c.sel.items) == 2 {
+		lb, _ := arrowLabel(c.sel.page, line)
+		hasLabel := false
+		for _, si := range c.sel.items {
+			if si.item == lb {
+				hasLabel = true
+			}
+		}
+		if !hasLabel {
+			return nil
+		}
+	}
+	return line
+}
+
+// EditLineLabel starts editing the inline text label on the selected line or
+// arrow, creating one centred on the line if none exists yet.
+func (c *Canvas) EditLineLabel() {
+	s := c.selectedLine()
+	if s == nil || c.ReadOnly {
+		return
+	}
+	page := c.sel.page
+	lb, _ := arrowLabel(page, s)
+	pt := arrowMid(s)
+	if lb != nil {
+		if b, ok := document.ItemBounds(lb); ok {
+			pt = b.Min.Add(b.Max).Mul(0.5)
+		}
+	}
+	c.ClearSelection()
+	c.startText(page, pt)
+	if te := c.editing; te != nil && te.old == nil {
+		te.color = s.Color
+	}
 }
 
 // labelIn sets up a text edit as a label for shape s: wrapped to the

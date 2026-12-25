@@ -445,6 +445,9 @@ func (a *App) handleClicks(gtx C) {
 	if a.selEval.Clicked(gtx) {
 		cv.EvalSelection()
 	}
+	if a.selAddText.Clicked(gtx) {
+		cv.EditLineLabel()
+	}
 	for _, b := range []struct {
 		c interface {
 			Clicked(C) bool

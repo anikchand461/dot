@@ -83,14 +83,20 @@ func (a *App) updateMorph(gtx C) {
 }
 
 // dockZone is where the pointer opens the bar: over the orb, or where the
-// bar would be, a little below it too.
+// bar would be, a little into the canvas too.
 func (a *App) dockZone(gtx C) image.Rectangle {
 	d := a.lastDock
 	if d.Empty() {
 		return image.Rectangle{}
 	}
-	cx, half := (d.Min.X+d.Max.X)/2, max(a.morph.fullW, d.Dx())/2+gtx.Dp(16)
-	return image.Rect(cx-half, 0, cx+half, d.Max.Y+gtx.Dp(28))
+	switch a.cfg.WorkspaceLayout {
+	case "bottom":
+		cx, half := (d.Min.X+d.Max.X)/2, max(a.morph.fullW, d.Dx())/2+gtx.Dp(16)
+		return image.Rect(cx-half, d.Min.Y-gtx.Dp(28), cx+half, gtx.Constraints.Max.Y)
+	default:
+		cx, half := (d.Min.X+d.Max.X)/2, max(a.morph.fullW, d.Dx())/2+gtx.Dp(16)
+		return image.Rect(cx-half, 0, cx+half, d.Max.Y+gtx.Dp(28))
+	}
 }
 
 // morphClicks handles the orb: tapping it opens the bar. Like every

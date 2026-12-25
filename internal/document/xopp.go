@@ -460,7 +460,7 @@ func writeStroke(b *bufio.Writer, s *Stroke) {
 		writeAttr(b, "inkVerts", strings.Join(v, " "))
 		writeAttr(b, "inkCorner", num(s.Corner))
 	}
-	if s.Shape != "" && len(s.Ctrl) == 3 {
+	if s.Shape != "" && len(s.Ctrl) >= 3 {
 		writeAttr(b, "inkShape", s.Shape)
 		var c []string
 		for _, p := range s.Ctrl {

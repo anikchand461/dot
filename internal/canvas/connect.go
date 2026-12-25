@@ -109,9 +109,10 @@ func stuckTo(s *document.Stroke, p f32.Point, w float32) bool {
 
 // stuckShapes finds the shapes an arrow's stuck ends are on.
 func stuckShapes(page *document.Page, s *document.Stroke) (a, b *document.Stroke) {
-	if s.Bind == 0 || len(s.Ctrl) != 3 {
+	if s.Bind == 0 || len(s.Ctrl) < 3 {
 		return nil, nil
 	}
+	end := len(s.Ctrl) - 1
 	for _, l := range page.Layers {
 		for _, it := range l.Items {
 			sh, ok := it.(*document.Stroke)
@@ -122,7 +123,7 @@ func stuckShapes(page *document.Page, s *document.Stroke) (a, b *document.Stroke
 			if s.Bind&document.BindStart != 0 && stuckTo(sh, s.Ctrl[0], s.Width) {
 				a = sh
 			}
-			if s.Bind&document.BindEnd != 0 && stuckTo(sh, s.Ctrl[2], s.Width) {
+			if s.Bind&document.BindEnd != 0 && stuckTo(sh, s.Ctrl[end], s.Width) {
 				b = sh
 			}
 		}
@@ -130,10 +131,24 @@ func stuckShapes(page *document.Page, s *document.Stroke) (a, b *document.Stroke
 	return a, b
 }
 
-// snapTarget is the topmost shape on page that pt is in or just outside
-// of, other than not.
+// connectorPoints returns the 4 side-handle connector points of s (top, right,
+// bottom, left midpoints of its bounding box).
+func connectorPoints(s *document.Stroke) [4]f32.Point {
+	b := s.Bounds()
+	mx := (b.Min.X + b.Max.X) * 0.5
+	my := (b.Min.Y + b.Max.Y) * 0.5
+	return [4]f32.Point{
+		{X: mx, Y: b.Min.Y},
+		{X: b.Max.X, Y: my},
+		{X: mx, Y: b.Max.Y},
+		{X: b.Min.X, Y: my},
+	}
+}
+
+// snapTarget is the topmost shape on page whose side connector pt is near,
+// other than not. Points inside or elsewhere on a box do not auto-attach.
 func (c *Canvas) snapTarget(page *document.Page, pt f32.Point, not *document.Stroke) *document.Stroke {
-	reach := bindReach / c.scale
+	reach := (bindReach + 4) / c.scale
 	var near *document.Stroke
 	nearD := reach
 	for li := len(page.Layers) - 1; li >= 0; li-- {
@@ -146,11 +161,10 @@ func (c *Canvas) snapTarget(page *document.Page, pt f32.Point, not *document.Str
 			if !ok || s == not || !connectable(s) || !s.Bounds().Expand(reach).Contains(pt) {
 				continue
 			}
-			if pointInPoly(pt, s.Points) {
-				return s
-			}
-			if d := outlineDist(pt, s.Points); d < nearD {
-				near, nearD = s, d
+			for _, cp := range connectorPoints(s) {
+				if d := hypot(pt.Sub(cp)); d < nearD {
+					near, nearD = s, d
+				}
 			}
 		}
 	}
@@ -160,6 +174,29 @@ func (c *Canvas) snapTarget(page *document.Page, pt f32.Point, not *document.Str
 // aim re-points a connector's ends at the shapes they're stuck to (nil:
 // that end stays put), keeping any bend, and sets its Bind bits.
 func aim(s *document.Stroke, sa, sb *document.Stroke) {
+	if len(s.Ctrl) < 3 {
+		return
+	}
+	if sa != nil && sa == sb {
+		sb = nil
+	}
+	if len(s.Ctrl) > 3 {
+		n := len(s.Ctrl)
+		a, b := s.Ctrl[0], s.Ctrl[n-1]
+		s.Bind = 0
+		if sa != nil {
+			s.Bind |= document.BindStart
+			a = edgePoint(sa, s.Ctrl[1], s.Width)
+		}
+		if sb != nil {
+			s.Bind |= document.BindEnd
+			b = edgePoint(sb, s.Ctrl[n-2], s.Width)
+		}
+		s.Ctrl[0], s.Ctrl[n-1] = a, b
+		s.Points = ink.Spline(ink.ShapeByName(s.Shape), s.Ctrl)
+		s.Invalidate()
+		return
+	}
 	a, ctl, b := s.Ctrl[0], s.Ctrl[1], s.Ctrl[2]
 	bend := ink.MidPoint(a, ctl, b).Sub(a.Add(b).Mul(0.5))
 	s.Bind = 0

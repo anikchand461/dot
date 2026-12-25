@@ -394,7 +394,7 @@ func (c *Canvas) SelectionStyle() (SelStyle, bool) {
 			st.Fills, st.Fill = true, s.Fill
 		}
 		st.Shapes = st.Shapes || reshapeable(s)
-		st.Lines = st.Lines || len(s.Ctrl) == 3
+		st.Lines = st.Lines || len(s.Ctrl) >= 3
 		if !st.Rects {
 			if lo, hi, ok := rectBox(s); ok {
 				st.Rects = true
@@ -590,7 +590,7 @@ func (c *Canvas) arrowAt(page *document.Page, pt f32.Point) *document.Stroke {
 			continue
 		}
 		for i := len(l.Items) - 1; i >= 0; i-- {
-			if s, ok := l.Items[i].(*document.Stroke); ok && !s.Locked && len(s.Ctrl) == 3 && hits(s, pt, 6/c.scale) {
+			if s, ok := l.Items[i].(*document.Stroke); ok && !s.Locked && len(s.Ctrl) >= 3 && hits(s, pt, 6/c.scale) {
 				return s
 			}
 		}
@@ -598,11 +598,11 @@ func (c *Canvas) arrowAt(page *document.Page, pt f32.Point) *document.Stroke {
 	return nil
 }
 
-func arrowMid(s *document.Stroke) f32.Point { return ink.MidPoint(s.Ctrl[0], s.Ctrl[1], s.Ctrl[2]) }
+func arrowMid(s *document.Stroke) f32.Point { return ink.SplineMid(s.Ctrl) }
 
 // arrowLabel finds the label sitting on arrow s.
 func arrowLabel(page *document.Page, s *document.Stroke) (*document.RawElement, *document.Layer) {
-	if len(s.Ctrl) != 3 {
+	if len(s.Ctrl) < 3 {
 		return nil, nil
 	}
 	mid := arrowMid(s)

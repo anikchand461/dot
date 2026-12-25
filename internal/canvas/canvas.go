@@ -954,7 +954,7 @@ func (c *Canvas) cursor() pointer.Cursor {
 		if c.rotHandleAt(c.hover) {
 			return pointer.CursorGrab
 		}
-		if _, ok := c.bendHandleAt(c.hover); ok {
+		if _, _, ok := c.bendHandleAt(c.hover); ok {
 			return pointer.CursorPointer
 		}
 		if i, ok := c.handleAt(c.hover); ok {

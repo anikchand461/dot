@@ -1,6 +1,7 @@
 package document
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -62,6 +63,9 @@ type RichSpan struct {
 	Underline    bool
 	Strike, Code bool
 	Link         string
+	Color        string  // "#rrggbb" or "#rrggbbaa"; empty inherits box colour
+	Font         string  // font family name; empty inherits box font
+	Size         float32 // pt; 0 inherits box/line size
 }
 
 // RichLine is one line as written (before wrapping): its kind, its text
@@ -267,6 +271,8 @@ func parseSpansPos(s string) []RichSpanPos {
 // richState is the inline style open at a point while parsing.
 type richState struct {
 	bold, italic, underline, strike bool
+	color, font                     string
+	size                            float32
 }
 
 // parseRange parses r[start:end] into spans, appending them to out. link is
@@ -277,8 +283,12 @@ func parseRange(r []rune, start, end int, st richState, link string, out *[]Rich
 	flush := func(at int) {
 		if cur.Len() > 0 {
 			*out = append(*out, RichSpanPos{
-				RichSpan: RichSpan{Text: cur.String(), Bold: st.bold, Italic: st.italic, Underline: st.underline, Strike: st.strike, Link: link},
-				Start:    curStart, End: at,
+				RichSpan: RichSpan{
+					Text: cur.String(), Bold: st.bold, Italic: st.italic,
+					Underline: st.underline, Strike: st.strike, Link: link,
+					Color: st.color, Font: st.font, Size: st.size,
+				},
+				Start: curStart, End: at,
 			})
 			cur.Reset()
 		}
@@ -360,8 +370,12 @@ func parseRange(r []rune, start, end int, st richState, link string, out *[]Rich
 				if ce > cs {
 					flush(i)
 					*out = append(*out, RichSpanPos{
-						RichSpan: RichSpan{Text: string(r[cs:ce]), Bold: st.bold, Italic: st.italic, Underline: st.underline, Strike: st.strike, Code: true, Link: link},
-						Start:    cs, End: ce,
+						RichSpan: RichSpan{
+							Text: string(r[cs:ce]), Bold: st.bold, Italic: st.italic,
+							Underline: st.underline, Strike: st.strike, Code: true, Link: link,
+							Color: st.color, Font: st.font, Size: st.size,
+						},
+						Start: cs, End: ce,
 					})
 					i = close + n
 					continue
@@ -371,6 +385,15 @@ func parseRange(r []rune, start, end int, st richState, link string, out *[]Rich
 				write(i + k)
 			}
 			i += n
+		case '{':
+			if innerStart, innerEnd, nextIdx, nextSt, ok := parseStyleTag(r, i, end, st); ok {
+				flush(i)
+				parseRange(r, innerStart, innerEnd, nextSt, link, out)
+				i = nextIdx
+				continue
+			}
+			write(i)
+			i++
 		case '[':
 			if link == "" {
 				if labelEnd, url, close, ok := linkAt(r, i, end); ok && strings.TrimSpace(string(r[i+1:labelEnd])) != "" {
@@ -542,3 +565,67 @@ func ToggleTask(text string, i int) string {
 // RichSize, set by the canvas, measures a formatted text box (wrapping
 // needs the fonts, which this package doesn't have).
 var RichSize func(e *RawElement) (w, h float32)
+
+// parseStyleTag parses an inline style tag at r[i]: {c:#hex}...{/c},
+// {f:Family}...{/f}, or {s:Size}...{/s}.
+func parseStyleTag(r []rune, i, end int, st richState) (innerStart, innerEnd, nextIdx int, nextSt richState, ok bool) {
+	if i+4 >= end || r[i] != '{' || r[i+2] != ':' {
+		return 0, 0, 0, st, false
+	}
+	tag := r[i+1]
+	if tag != 'c' && tag != 'f' && tag != 's' {
+		return 0, 0, 0, st, false
+	}
+	closeBrace := -1
+	for j := i + 3; j < end; j++ {
+		if r[j] == '}' {
+			closeBrace = j
+			break
+		}
+		if r[j] == '{' || r[j] == '\n' {
+			return 0, 0, 0, st, false
+		}
+	}
+	if closeBrace < 0 {
+		return 0, 0, 0, st, false
+	}
+	val := strings.TrimSpace(string(r[i+3 : closeBrace]))
+	if val == "" {
+		return 0, 0, 0, st, false
+	}
+	nextSt = st
+	switch tag {
+	case 'c':
+		if _, ok := ParseColor(val); !ok {
+			return 0, 0, 0, st, false
+		}
+		nextSt.color = val
+	case 'f':
+		nextSt.font = val
+	case 's':
+		v, err := strconv.ParseFloat(val, 32)
+		if err != nil || v <= 0 {
+			return 0, 0, 0, st, false
+		}
+		nextSt.size = float32(v)
+	}
+	closeTag := "{/" + string(tag) + "}"
+	openPrefix := "{" + string(tag) + ":"
+	depth := 1
+	for j := closeBrace + 1; j+4 <= end; j++ {
+		if r[j] == '{' {
+			if j+4 <= end && string(r[j:j+4]) == closeTag {
+				depth--
+				if depth == 0 {
+					return closeBrace + 1, j, j + 4, nextSt, true
+				}
+				j += 3
+				continue
+			}
+			if j+3 <= end && string(r[j:j+3]) == openPrefix {
+				depth++
+			}
+		}
+	}
+	return 0, 0, 0, st, false
+}

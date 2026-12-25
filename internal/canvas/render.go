@@ -150,7 +150,7 @@ func drawText(ops *op.Ops, e *document.RawElement, sh *text.Shaper) {
 	m = op.Record(ops)
 	d := lbl.Layout(gtx, sh, GioFont(fam, bold, italic), unit.Sp(size), e.Text(), col)
 	txt := m.Stop()
-	paint.FillShape(ops, bg, clip.Outline{Path: rectPath(ops, -3, -1, float32(d.Size.X)+3, float32(d.Size.Y)+1)}.Op())
+	paint.FillShape(ops, bg, clip.Outline{Path: rectPath(ops, -6, -2, float32(d.Size.X)+6, float32(d.Size.Y)+2)}.Op())
 	txt.Add(ops)
 }
 

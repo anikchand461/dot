@@ -210,6 +210,7 @@ var paletteSettings = []paletteSetting{
 	{"Writing", "Eraser removes", "", "eraser whole strokes partial"},
 	{"Writing", "Pen pointer", "", "cursor dot crosshair system mouse"},
 	{"Writing", "Keep buttons in view", "", "hide corners always show"},
+	{"Writing", "Workspace layout", "", "workspace dock position top bottom excalidraw alignment"},
 	{"Writing", "Liquid tool bar", "", "toolbar tool bar dock morphing morph melt circle compact normal classic hide"},
 	{"Writing", "Customise tool bar", "", "customize toolbar reorder order hide tools rearrange arrange"},
 	{"Notifications", "Badges and levels", "", "achievements pop-ups popups"},
