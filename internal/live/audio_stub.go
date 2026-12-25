@@ -14,14 +14,14 @@ type mic struct{}
 
 func newMic() *mic { return &mic{} }
 
-func (m *mic) start(bool) error { return errNoMic }
-
 func (m *mic) shutdown() {}
 
-func (m *mic) setOn(bool) {}
+func (m *mic) setRelay(bool) {}
+
+func (m *mic) setOn(bool, func(error)) {}
 
 func (m *mic) addSend(*webrtc.PeerConnection) error { return errNoMic }
 
 func (m *mic) removeSend(*webrtc.PeerConnection) {}
 
-func (m *mic) receive(*webrtc.TrackRemote) {}
+func (m *mic) receive(*webrtc.TrackRemote, *webrtc.PeerConnection) {}

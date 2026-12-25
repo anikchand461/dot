@@ -120,6 +120,7 @@ func (s *Session) audio() *mic {
 	if s.mic == nil {
 		s.mic = newMic()
 	}
+	s.mic.setRelay(s.hosting)
 	return s.mic
 }
 
@@ -142,19 +143,13 @@ func (s *Session) SetMic(on bool) {
 	s.mu.Lock()
 	s.micOn = on
 	s.mu.Unlock()
-	a := s.audio()
-	if on {
-		if err := a.start(true); err != nil {
-			s.mu.Lock()
-			s.note("Microphone unavailable: %v", err)
-			s.micOn = false
-			s.mu.Unlock()
-			return
-		}
-		a.setOn(true)
-		return
-	}
-	a.setOn(false)
+	s.audio().setOn(on, func(err error) {
+		s.mu.Lock()
+		s.note("Microphone unavailable: %v", err)
+		s.micOn = false
+		s.mu.Unlock()
+		s.wake()
+	})
 }
 
 // CanWrite reports whether this participant is allowed to edit the notebook.
@@ -483,7 +478,7 @@ func (s *Session) newLink(pc *webrtc.PeerConnection, who Person) *link {
 	l.onEnd = s.lost
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		if track.Kind() == webrtc.RTPCodecTypeAudio {
-			s.audio().receive(track)
+			s.audio().receive(track, pc)
 		}
 	})
 	pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
@@ -814,6 +809,9 @@ func (s *Session) moveOn() {
 	delete(s.cursors, old.ID)
 	if next.ID == s.Me.ID { // me
 		s.hosting, s.Me.Host, s.Me.ReadOnly = true, true, false
+		if s.mic != nil {
+			s.mic.setRelay(true)
+		}
 		s.invited = map[string]bool{}
 		for i, p := range s.people {
 			s.colors = max(s.colors, p.Color)
