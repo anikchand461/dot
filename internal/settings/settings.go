@@ -83,6 +83,10 @@ type Settings struct {
 	// PlainToolbar is the normal tool bar, always open, instead of the
 	// liquid one that melts into a circle while you write.
 	PlainToolbar bool `json:",omitempty"`
+	// DockStyle chooses the workspace tool bar style: "", "liquid" (default
+	// morphing bar), "simple" (always-open bar), or "radial" (on-demand
+	// circular tool wheel at the cursor).
+	DockStyle string `json:",omitempty"`
 	// WorkspaceLayout places the tool dock in a notebook: "", "top" (default
 	// top-center dock) or "bottom" (bottom-center dock + top corners).
 	WorkspaceLayout string `json:",omitempty"`

@@ -102,13 +102,30 @@ func (a *App) toolActive(t canvas.Tool) bool {
 func (a *App) handleClicks(gtx C) {
 	a.instClicks(gtx)
 	if a.calcUI.dockBtn.Clicked(gtx) {
+		a.closeRadial()
 		a.toggleCalc(gtx)
 	}
 	a.morphClicks(gtx)
+	a.radialClicks(gtx)
 	cv := a.cv
+	radialMode := a.dockStyle() == "radial" && a.radial.open
 	for i := range a.tools {
 		if a.tools[i].Clicked(gtx) {
 			t := toolOrder[i]
+			if radialMode {
+				if a.toolActive(t) {
+					a.setRadialSub(!a.radial.sub, gtx.Now)
+				} else {
+					cv.SetTool(t)
+					a.arrowSel, cv.SelectBox = false, false
+					if t == canvas.Pen || t == canvas.Highlighter || t == canvas.Shape || t == canvas.Fill || t == canvas.Eraser {
+						a.setRadialSub(true, gtx.Now)
+					} else {
+						a.closeRadial()
+					}
+				}
+				continue
+			}
 			if a.toolActive(t) {
 				a.showStyle = !a.showStyle // tap the active tool for its options
 			} else {
@@ -120,14 +137,27 @@ func (a *App) handleClicks(gtx C) {
 		}
 	}
 	if a.arrowBtn.Clicked(gtx) {
-		if a.arrowSel && cv.Tool == canvas.Select {
-			a.showStyle = !a.showStyle
+		if radialMode {
+			if a.arrowSel && cv.Tool == canvas.Select {
+				a.setRadialSub(!a.radial.sub, gtx.Now)
+			} else {
+				a.pickArrow()
+				a.closeRadial()
+			}
 		} else {
-			a.pickArrow()
+			if a.arrowSel && cv.Tool == canvas.Select {
+				a.showStyle = !a.showStyle
+			} else {
+				a.pickArrow()
+			}
 		}
 	}
 	if a.styleBtn.Clicked(gtx) {
-		a.showStyle = !a.showStyle
+		if radialMode {
+			a.setRadialSub(!a.radial.sub, gtx.Now)
+		} else {
+			a.showStyle = !a.showStyle
+		}
 	}
 	if a.backdrop.Clicked(gtx) {
 		a.showMenu, a.showStyle, a.showHelp = false, false, false

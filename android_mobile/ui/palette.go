@@ -15,6 +15,7 @@ import (
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"dot/android_mobile/update"
+	"dot/internal/marks"
 )
 
 // The search palette (⌘P, Ctrl+P elsewhere): one box that finds anything in
@@ -304,7 +305,15 @@ func (a *App) paletteAll() []paletteItem {
 			g = gPDF
 		}
 		path := n.path
-		items = append(items, paletteItem{kind: palNotebook, label: n.name, where: where, icon: g, mod: n.mod,
+		m := marks.Of(path)
+		var words []string
+		if m.Pinned {
+			words = append(words, "pinned", "favourite", "favorite")
+		}
+		for _, t := range m.Tags {
+			words = append(words, "#"+t, t)
+		}
+		items = append(items, paletteItem{kind: palNotebook, label: n.name, where: where, words: strings.Join(words, " "), icon: g, mod: n.mod,
 			run: func(a *App, gtx C) {
 				switch {
 				case path == a.path && a.home:

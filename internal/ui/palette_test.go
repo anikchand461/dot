@@ -120,9 +120,9 @@ func TestPaletteFinds(t *testing.T) {
 		{"eras", "Eraser"},
 		{"split", "Split view"},
 		{"prsens", "Pressure sensitivity"},
-		{"liquid", "Liquid tool bar"},
-		{"morph", "Liquid tool bar"},
-		{"toolbar", "Liquid tool bar"},
+		{"liquid", "Tool bar: Liquid"},
+		{"morph", "Tool bar style"},
+		{"toolbar", "Tool bar style"},
 	} {
 		k.search(c.q)
 		if got := k.labels(); len(got) == 0 || got[0] != c.first {

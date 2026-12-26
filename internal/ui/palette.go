@@ -14,6 +14,7 @@ import (
 	"gioui.org/widget"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"dot/internal/marks"
 	"dot/internal/update"
 )
 
@@ -211,7 +212,7 @@ var paletteSettings = []paletteSetting{
 	{"Writing", "Pen pointer", "", "cursor dot crosshair system mouse"},
 	{"Writing", "Keep buttons in view", "", "hide corners always show"},
 	{"Writing", "Workspace layout", "", "workspace dock position top bottom excalidraw alignment"},
-	{"Writing", "Liquid tool bar", "", "toolbar tool bar dock morphing morph melt circle compact normal classic hide"},
+	{"Writing", "Tool bar style", "", "liquid toolbar tool bar dock morphing morph melt circle compact normal classic simple radial wheel"},
 	{"Writing", "Customise tool bar", "", "customize toolbar reorder order hide tools rearrange arrange"},
 	{"Notifications", "Badges and levels", "", "achievements pop-ups popups"},
 	{"Notifications", "Focus mode reminder", "", "hint"},
@@ -324,7 +325,15 @@ func (a *App) paletteAll() []paletteItem {
 			g = gPDF
 		}
 		path := n.path
-		items = append(items, paletteItem{kind: palNotebook, label: n.name, where: where, icon: g, mod: n.mod,
+		m := marks.Of(path)
+		var words []string
+		if m.Pinned {
+			words = append(words, "pinned", "favourite", "favorite")
+		}
+		for _, t := range m.Tags {
+			words = append(words, "#"+t, t)
+		}
+		items = append(items, paletteItem{kind: palNotebook, label: n.name, where: where, words: strings.Join(words, " "), icon: g, mod: n.mod,
 			run: func(a *App, gtx C) {
 				switch {
 				case path == a.path && a.home:

@@ -18,11 +18,13 @@ import (
 	"gioui.org/op/paint"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"dot/internal/account"
 	"dot/internal/canvas"
 	"dot/internal/document"
 	"dot/internal/ink"
 	"dot/internal/marks"
 	"dot/internal/plot"
+	"dot/internal/profile"
 	"dot/internal/settings"
 	"dot/internal/stats"
 )
@@ -148,6 +150,30 @@ func (a *App) paletteExtras() []paletteItem {
 			kind: palAction, label: "Take the tour", where: "Help",
 			words: "tour guide tutorial intro walk through", icon: gRight,
 			run: func(a *App, _ C) { a.startTour() },
+		},
+		paletteItem{
+			kind: palAction, label: "Tool bar: Liquid", where: "Workspace",
+			words: "toolbar dock liquid morph melt circle", icon: gSetup,
+			run: func(a *App, _ C) {
+				a.setDockStyle("liquid")
+				a.notify("Tool bar: Liquid")
+			},
+		},
+		paletteItem{
+			kind: palAction, label: "Tool bar: Simple", where: "Workspace",
+			words: "toolbar dock simple plain normal always open", icon: gSetup,
+			run: func(a *App, _ C) {
+				a.setDockStyle("simple")
+				a.notify("Tool bar: Simple")
+			},
+		},
+		paletteItem{
+			kind: palAction, label: "Tool bar: Radial wheel", where: "Workspace",
+			words: "toolbar dock radial wheel pie circle cursor", icon: gSetup,
+			run: func(a *App, _ C) {
+				a.setDockStyle("radial")
+				a.notify("Tool bar: Radial wheel (right-click or T)")
+			},
 		},
 		paletteItem{
 			kind: palAction, label: "Edit bar buttons", where: "Tools",
@@ -509,6 +535,127 @@ func (a *App) paletteExtras() []paletteItem {
 				a.homeUI.search.SetText("#" + tc.tag)
 				a.homeUI.list.Position = layout.Position{}
 			},
+		})
+	}
+
+	// 5. Stickers & sticker packs (notebook mode).
+	if !a.home {
+		if !a.stickerUI.loaded {
+			a.loadStickers()
+		}
+		for _, group := range [3][]*sticker{a.stickerUI.list, a.stickerUI.uml, a.stickerUI.sys} {
+			for _, st := range group {
+				st := st
+				where := "Sticker"
+				if st.section != "" {
+					where = "Sticker · " + st.section
+				} else if st.pack != "" {
+					where = "Sticker · " + st.pack
+				}
+				items = append(items, paletteItem{
+					kind:  palTool,
+					label: "Insert sticker: " + st.name,
+					where: where,
+					words: "sticker insert stamp " + st.search,
+					icon:  gPalTemplate,
+					run: func(a *App, _ C) {
+						a.cv.InsertItems(st.items)
+						a.notifyRaw("Inserted " + st.name)
+					},
+				})
+			}
+		}
+		if !touchUI {
+			items = append(items, paletteItem{
+				kind:  palAction,
+				label: "Browse sticker packs…",
+				where: "Stickers",
+				words: "stickers packs download install library",
+				icon:  gPalTemplate,
+				run:   func(a *App, _ C) { a.openPackDialog() },
+			})
+		}
+	}
+
+	// 6. Current notebook actions (notebook mode).
+	if !a.home && a.path != "" {
+		pinLabel := "Pin current notebook"
+		if marks.Of(a.path).Pinned {
+			pinLabel = "Unpin current notebook"
+		}
+		items = append(items, paletteItem{
+			kind:  palAction,
+			label: pinLabel,
+			where: "Current notebook",
+			words: "pin unpin star favourite favorite notebook",
+			icon:  gStar,
+			run: func(a *App, _ C) {
+				on := !marks.Of(a.path).Pinned
+				a.marked(marks.Pin(a.path, on))
+				if on {
+					a.notify("Pinned notebook")
+				} else {
+					a.notify("Unpinned notebook")
+				}
+			},
+		})
+		if !touchUI {
+			items = append(items, paletteItem{
+				kind:  palAction,
+				label: "Show current notebook in " + a.fileManagerName(),
+				where: "Current notebook",
+				words: "reveal finder explorer folder file path",
+				icon:  gPalFolder,
+				run:   func(a *App, _ C) { revealFile(a.path) },
+			})
+		}
+	}
+
+	// 7. Account & multi-account windows.
+	if account.Available() {
+		if s, ok := account.Current(); ok {
+			items = append(items, paletteItem{
+				kind:  palAction,
+				label: "Sign out (" + displayName(s.User) + ")",
+				where: "Account",
+				words: "google account sign out log out logout",
+				icon:  gRight,
+				run:   func(a *App, _ C) { a.signOut() },
+			})
+		} else {
+			items = append(items, paletteItem{
+				kind:  palAction,
+				label: "Sign in with Google",
+				where: "Account",
+				words: "google account sign in log in login sync",
+				icon:  gRight,
+				run:   func(a *App, _ C) { a.startSignIn() },
+			})
+		}
+	}
+	if !touchUI {
+		me := profile.Name()
+		for _, name := range profile.All() {
+			if name == me {
+				continue
+			}
+			name := name
+			items = append(items, paletteItem{
+				kind:  palAction,
+				label: "Switch account window: " + profileLabel(name),
+				where: "Accounts",
+				words: "profile account window switch open",
+				icon:  gWindow,
+				run:   func(a *App, _ C) { a.openProfile(name, false) },
+			})
+		}
+		items = append(items, paletteItem{
+			kind:  palAction,
+			label: "New window for another account",
+			where: "Accounts",
+			words: "profile account window new multi",
+			icon:  gWindow,
+			run:   func(a *App, _ C) { a.openProfile("", true) },
 		})
 	}
 

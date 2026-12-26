@@ -369,7 +369,19 @@ func (a *App) canvasArea(gtx C) D {
 		done()
 	}
 	dock := dockRect
-	if !oneRow {
+	radialOpen := a.dockStyle() == "radial" && (a.radial.open || a.radial.closing)
+	if a.dockStyle() == "radial" {
+		if !radialOpen {
+			if wsLayout == "bottom" {
+				dock = atRect(gtx, layout.S, layout.Inset{Bottom: edge}, a.radialOrb)
+			} else {
+				dock = atRect(gtx, layout.N, layout.Inset{Top: edge}, a.radialOrb)
+			}
+			a.radial.orbPos = image.Pt((dock.Min.X+dock.Max.X)/2, (dock.Min.Y+dock.Max.Y)/2)
+		} else {
+			dock = image.Rectangle{}
+		}
+	} else if !oneRow {
 		if wsLayout == "bottom" {
 			dock = atRect(gtx, layout.S, layout.Inset{Bottom: edge}, a.dock)
 		} else {
@@ -386,9 +398,18 @@ func (a *App) canvasArea(gtx C) D {
 	// between: its row of instruments hangs under it.
 	a.instBar.at = a.instAt(gtx, dock)
 	a.instRow(gtx)
-	a.selectionBar(gtx)
+	if !radialOpen {
+		a.selectionBar(gtx)
+	}
+	if radialOpen {
+		a.radialDock(gtx)
+	}
 	quick := a.quickFor()
-	if wsLayout == "bottom" {
+	if a.dockStyle() == "radial" {
+		a.pop(gtx, &a.showStyle, popOpen(&a.showStyle), popSlide(gtx, 28, 0), func(gtx C) {
+			at(gtx, layout.E, layout.Inset{Right: rightPanels, Top: top, Bottom: 70}, a.stylePanel)
+		})
+	} else if wsLayout == "bottom" {
 		a.pop(gtx, "quickbar", func() bool { return a.showStyle && quick }, popSlide(gtx, 0, 10), func(gtx C) {
 			at(gtx, layout.S, layout.Inset{Bottom: 68}, a.quickBar)
 		})
@@ -548,10 +569,19 @@ func (a *App) styleButton(gtx C) D {
 }
 
 func (a *App) stylePanel(gtx C) D {
-	// Wide, with the sections in two columns, so it rarely needs scrolling.
-	gtx.Constraints.Max.X = min(gtx.Dp(600), gtx.Constraints.Max.X-gtx.Dp(20))
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	gtx.Constraints.Max.Y -= gtx.Dp(60)
+	radialMode := a.dockStyle() == "radial"
+	if radialMode {
+		// Sleek single-column floating inspector (no 2-column table)
+		// keeping every single tool option accessible.
+		gtx.Constraints.Max.X = min(gtx.Dp(330), gtx.Constraints.Max.X-gtx.Dp(20))
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		gtx.Constraints.Max.Y -= gtx.Dp(80)
+	} else {
+		// Wide, with the sections in two columns, so it rarely needs scrolling.
+		gtx.Constraints.Max.X = min(gtx.Dp(600), gtx.Constraints.Max.X-gtx.Dp(20))
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		gtx.Constraints.Max.Y -= gtx.Dp(60)
+	}
 	cv := a.cv
 	// add takes section titles (strings, each starting a new section) and
 	// the widgets under them.
@@ -574,6 +604,13 @@ func (a *App) stylePanel(gtx C) D {
 			}
 			sections[len(sections)-1] = append(sections[len(sections)-1], w)
 		}
+	}
+	if radialMode {
+		add(func(gtx C) D {
+			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
+				return a.rawChip(gtx, &a.radial.backToWheel, "← Radial wheel", false)
+			})
+		})
 	}
 	colors := func(pal []color.NRGBA, cur color.NRGBA) layout.Widget {
 		return func(gtx C) D { return a.colorSection(gtx, pal, cur) }

@@ -17,6 +17,7 @@ import (
 	"gioui.org/op/paint"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"dot/internal/account"
 	"dot/internal/canvas"
 	"dot/internal/document"
 	"dot/internal/ink"
@@ -468,6 +469,75 @@ func (a *App) paletteExtras() []paletteItem {
 				a.homeUI.list.Position = layout.Position{}
 			},
 		})
+	}
+
+	// 5. Stickers (notebook mode).
+	if !a.home {
+		if !a.stickerUI.loaded {
+			a.loadStickers()
+		}
+		for _, st := range a.stickerUI.list {
+			st := st
+			name := strings.TrimSuffix(filepath.Base(st.path), filepath.Ext(st.path))
+			items = append(items, paletteItem{
+				kind:  palTool,
+				label: "Insert sticker: " + name,
+				where: "Sticker",
+				words: "sticker insert stamp " + strings.ToLower(name),
+				icon:  gPalTemplate,
+				run: func(a *App, _ C) {
+					a.cv.InsertItems(st.items)
+					a.notify("Inserted " + name)
+				},
+			})
+		}
+	}
+
+	// 6. Current notebook actions (notebook mode).
+	if !a.home && a.path != "" {
+		pinLabel := "Pin current notebook"
+		if marks.Of(a.path).Pinned {
+			pinLabel = "Unpin current notebook"
+		}
+		items = append(items, paletteItem{
+			kind:  palAction,
+			label: pinLabel,
+			where: "Current notebook",
+			words: "pin unpin star favourite favorite notebook",
+			icon:  gStar,
+			run: func(a *App, _ C) {
+				on := !marks.Of(a.path).Pinned
+				a.marked(marks.Pin(a.path, on))
+				if on {
+					a.notify("Pinned notebook")
+				} else {
+					a.notify("Unpinned notebook")
+				}
+			},
+		})
+	}
+
+	// 7. Account actions.
+	if account.Available() {
+		if s, ok := account.Current(); ok {
+			items = append(items, paletteItem{
+				kind:  palAction,
+				label: "Sign out (" + displayName(s.User) + ")",
+				where: "Account",
+				words: "google account sign out log out logout",
+				icon:  gRight,
+				run:   func(a *App, _ C) { a.signOut() },
+			})
+		} else {
+			items = append(items, paletteItem{
+				kind:  palAction,
+				label: "Sign in with Google",
+				where: "Account",
+				words: "google account sign in log in login sync",
+				icon:  gRight,
+				run:   func(a *App, _ C) { a.startSignIn() },
+			})
+		}
 	}
 
 	return items

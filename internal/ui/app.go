@@ -479,6 +479,7 @@ type App struct {
 	instBar                                instBarState // the ruler · set square · protractor button (instbar.go)
 	barUI                                  barState     // Customise tool bar (custombar.go)
 	morph                                  dockMorph    // the tool bar melting into a circle while you write (dockmorph.go)
+	radial                                 dockRadial   // on-demand circular tool wheel (dockradial.go)
 	findUI                                 findState
 	liveUI                                 liveState    // working on the notebook with others
 	liveCopy                               bool         // the notebook is someone else's, from a session: not saved by itself
@@ -1765,7 +1766,7 @@ func (a *App) layout(gtx C) {
 
 func (a *App) trackPointer(gtx C) {
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &a.pointerAt, Kinds: pointer.Move | pointer.Drag | pointer.Enter | pointer.Leave})
+		ev, ok := gtx.Event(pointer.Filter{Target: &a.pointerAt, Kinds: pointer.Move | pointer.Drag | pointer.Enter | pointer.Leave | pointer.Press})
 		if !ok {
 			return
 		}
@@ -1774,6 +1775,14 @@ func (a *App) trackPointer(gtx C) {
 				a.pointerAt = image.Pt(-1, -1)
 			} else {
 				a.pointerAt = image.Pt(int(e.Position.X), int(e.Position.Y))
+			}
+			if e.Kind == pointer.Press && e.Buttons.Contain(pointer.ButtonSecondary) &&
+				a.dockStyle() == "radial" && !a.home && !a.paletteUI.on && !a.settingsUI.over {
+				if a.radial.open {
+					a.closeRadial()
+				} else {
+					a.openRadial(a.pointerAt, gtx.Now)
+				}
 			}
 		}
 	}
@@ -1917,6 +1926,18 @@ func (a *App) handleKeys(gtx C) {
 		// The search palette is modal: it takes every key.
 		if a.paletteUI.on {
 			a.paletteKey(gtx, e, act)
+			continue
+		}
+		if a.radial.open && e.Name == key.NameEscape {
+			a.closeRadial()
+			continue
+		}
+		if a.dockStyle() == "radial" && !a.home && !a.typing(gtx) && e.Name == "R" && e.Modifiers == 0 {
+			if a.radial.open {
+				a.closeRadial()
+			} else {
+				a.openRadial(a.pointerAt, gtx.Now)
+			}
 			continue
 		}
 		// The export dialog is modal: Return exports, Esc closes.

@@ -62,7 +62,8 @@ type settingsState struct {
 	eraseWhole, erasePrecise                widget.Clickable
 	penDot, penCross                        widget.Clickable
 	art, labels, askTrash, keepButtons      widget.Bool
-	liquid, typingHide                      widget.Bool
+	typingHide                              widget.Bool
+	dockLiquid, dockSimple, dockRadial      widget.Clickable
 	layoutTop, layoutBottom                 widget.Clickable
 	backup, clearRecent                     widget.Clickable
 	backing                                 bool      // a backup is being made
@@ -291,12 +292,21 @@ func (a *App) settingsClicks(gtx C) {
 		keep()
 		a.notify("Recent list cleared")
 	}
+	if s.dockLiquid.Clicked(gtx) {
+		a.setDockStyle("liquid")
+	}
+	if s.dockSimple.Clicked(gtx) {
+		a.setDockStyle("simple")
+	}
+	if s.dockRadial.Clicked(gtx) {
+		a.setDockStyle("radial")
+	}
 	// A switch that's on means the setting isn't turned off.
 	for _, b := range []struct {
 		w   *widget.Bool
 		off *bool
 	}{{&s.motion, &motionOff}, {&s.badges, &a.cfg.NoBadgePops}, {&s.hint, &a.cfg.NoFocusHint}, {&s.updates, &a.cfg.NoUpdateCheck},
-		{&s.art, &a.cfg.NoPenArt}, {&s.labels, &a.cfg.NoFileLabels}, {&s.askTrash, &a.cfg.NoTrashAsk}, {&s.liquid, &a.cfg.PlainToolbar},
+		{&s.art, &a.cfg.NoPenArt}, {&s.labels, &a.cfg.NoFileLabels}, {&s.askTrash, &a.cfg.NoTrashAsk},
 		{&s.typingHide, &a.cfg.NoTypingHide}} {
 		if b.w.Update(gtx) {
 			*b.off = !b.w.Value
@@ -588,7 +598,11 @@ func (a *App) settingsView(gtx C) D {
 			segment{&s.layoutTop, "Top", a.cfg.WorkspaceLayout != "bottom"},
 			segment{&s.layoutBottom, "Bottom", a.cfg.WorkspaceLayout == "bottom"},
 		)},
-		{"Liquid tool bar", "The tool bar melts into a circle while you write, and flows back out when you need it. Off: the normal tool bar.", on(&s.liquid, "Liquid tool bar")},
+		{"Tool bar style", "Liquid melts into a circle; Simple stays open; Radial shows an orb and opens a tool wheel (click orb, right-click, or R).", pick(
+			segment{&s.dockLiquid, "Liquid", a.dockStyle() == "liquid"},
+			segment{&s.dockSimple, "Simple", a.dockStyle() == "simple"},
+			segment{&s.dockRadial, "Radial", a.dockStyle() == "radial"},
+		)},
 		{"Customise tool bar", "Put the tools in your order, and hide the ones you don't use.", button(&a.barUI.edit, gSetup, "Customise…")},
 	}}
 	notify := group{iconGlyph(icons.SocialNotifications), "Notifications", []setting{
