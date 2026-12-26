@@ -364,6 +364,9 @@ func writeBackground(b *bufio.Writer, bg Background) {
 		writeAttr(b, "type", "pixmap")
 		writeAttr(b, "domain", "absolute")
 		writeAttr(b, "filename", bg.ImagePath)
+		if bg.Color.A > 0 && bg.Color != White {
+			writeAttr(b, "color", colorString(bg.Color))
+		}
 		if bg.Soften > 0 {
 			writeAttr(b, "soften", num(bg.Soften))
 		}

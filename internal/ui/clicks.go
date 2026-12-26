@@ -675,6 +675,11 @@ func (a *App) handleClicks(gtx C) {
 		}
 	}
 	a.presetClicks(gtx)
+	for i := range a.paperTextureBtns {
+		if a.paperTextureBtns[i].Clicked(gtx) {
+			a.applyPaperTexture(paperTextures[i].file)
+		}
+	}
 	for i := range a.paperSizes {
 		if a.paperSizes[i].Clicked(gtx) {
 			s := document.PaperSizes[i]

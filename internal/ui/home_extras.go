@@ -222,5 +222,8 @@ func (a *App) refreshHomeStats(now time.Time) {
 		d := stats.Snapshot()
 		h.sum, h.badges, h.sumAt = stats.Summarise(d, now), len(d.Badges), now
 		h.news = stats.Unseen(d, now)
+		if h.news.Recaps == 0 && (len(stats.VisibleRecaps(d, now)) > 0 || len(stats.DueRecaps(d, now)) > 0) {
+			h.news.Recaps = 1
+		}
 	}
 }

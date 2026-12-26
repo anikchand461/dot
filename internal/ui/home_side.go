@@ -437,27 +437,15 @@ func (a *App) sideRow(gtx C, c *widget.Clickable, g glyph, label string, rail bo
 		t.Pop()
 		end := size.X - gtx.Dp(10)
 		if look.news > 0 {
-			n := fmt.Sprint(look.news)
-			if look.news > 9 {
-				n = "9+"
-			}
-			lg := gtx
-			lg.Constraints.Min = image.Point{}
-			m := recordWidget(lg, func(gtx C) D {
-				l := material.Body2(a.th, n)
-				l.Color, l.TextSize, l.Font.Weight = cWhite, unit.Sp(10.5), font.Bold
-				return layout.Inset{Left: 5, Right: 5}.Layout(gtx, l.Layout)
-			})
-			bw := max(m.dims.Size.X, m.dims.Size.Y)
-			at := image.Pt(end-bw, (size.Y-m.dims.Size.Y)/2)
+			dsz := gtx.Dp(8)
+			at := image.Pt(end-dsz, (size.Y-dsz)/2)
 			if rail {
-				at = image.Pt(size.X-bw, 0)
+				at = image.Pt(size.X-dsz-gtx.Dp(2), gtx.Dp(4))
 			}
-			b := image.Rectangle{Min: at, Max: at.Add(image.Pt(bw, m.dims.Size.Y))}
-			paint.FillShape(gtx.Ops, hueRed, clip.UniformRRect(b, b.Dy()/2).Op(gtx.Ops))
-			t := offset(gtx, at.X+(bw-m.dims.Size.X)/2, at.Y)
-			m.call.Add(gtx.Ops)
-			t.Pop()
+			dot := image.Rectangle{Min: at, Max: at.Add(image.Pt(dsz, dsz))}
+			halo := dot.Inset(-gtx.Dp(3))
+			paint.FillShape(gtx.Ops, withAlpha(hueGreen, 0x35), clip.Ellipse(halo).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, hueGreen, clip.Ellipse(dot).Op(gtx.Ops))
 			end = at.X - gtx.Dp(6)
 		}
 		if rail {

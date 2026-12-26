@@ -310,28 +310,45 @@ func TestRecaps(t *testing.T) {
 	if y.Months[10] != 3*3600 || y.Total != 3*3600 || !y.Year {
 		t.Errorf("year %+v", y.Months)
 	}
-	// On 3 January: December had no writing, so only the year is due.
-	due := DueRecaps(d, time.Date(2027, 1, 3, 9, 0, 0, 0, time.Local))
-	if len(due) != 1 || due[0] != "2026" {
-		t.Errorf("due %v, want [2026]", due)
+	// On 24 November, November's recap isn't due yet.
+	if due := DueRecaps(d, time.Date(2026, 11, 24, 9, 0, 0, 0, time.Local)); len(due) != 0 {
+		t.Errorf("24 Nov: %v, want none", due)
 	}
-	// On 2 December, November's is due; on 4 December it's too late.
+	// On 25 November through 2 December, November's recap is due.
+	if due := DueRecaps(d, time.Date(2026, 11, 25, 9, 0, 0, 0, time.Local)); len(due) != 1 || due[0] != "2026-11" {
+		t.Errorf("25 Nov: %v, want [2026-11]", due)
+	}
 	if due := DueRecaps(d, time.Date(2026, 12, 2, 9, 0, 0, 0, time.Local)); len(due) != 1 || due[0] != "2026-11" {
 		t.Errorf("2 Dec: %v, want [2026-11]", due)
 	}
-	if due := DueRecaps(d, time.Date(2026, 12, 4, 9, 0, 0, 0, time.Local)); len(due) != 0 {
-		t.Errorf("4 Dec: %v, want none", due)
+	// On 3 December it is past the 2nd, so it's no longer due.
+	if due := DueRecaps(d, time.Date(2026, 12, 3, 9, 0, 0, 0, time.Local)); len(due) != 0 {
+		t.Errorf("3 Dec: %v, want none", due)
 	}
-	// The year in review: 1–10 January only.
-	if due := DueRecaps(d, time.Date(2027, 1, 9, 9, 0, 0, 0, time.Local)); len(due) != 1 || due[0] != "2026" {
-		t.Errorf("9 Jan: %v, want [2026]", due)
+	// On 26 December: 2026's year in review is also due (25 Dec – 10 Jan).
+	if due := DueRecaps(d, time.Date(2026, 12, 26, 9, 0, 0, 0, time.Local)); len(due) != 1 || due[0] != "2026" {
+		t.Errorf("26 Dec: %v, want [2026]", due)
+	}
+	// On 3 January: December had no writing, so only the year is due.
+	if due := DueRecaps(d, time.Date(2027, 1, 3, 9, 0, 0, 0, time.Local)); len(due) != 1 || due[0] != "2026" {
+		t.Errorf("3 Jan: %v, want [2026]", due)
 	}
 	if due := DueRecaps(d, time.Date(2027, 1, 11, 9, 0, 0, 0, time.Local)); len(due) != 0 {
 		t.Errorf("11 Jan: %v, want none", due)
 	}
 	RecapMade("2026-11")
-	if due := DueRecaps(Snapshot(), time.Date(2026, 12, 2, 9, 0, 0, 0, time.Local)); len(due) != 0 {
+	if due := DueRecaps(Snapshot(), time.Date(2026, 11, 26, 9, 0, 0, 0, time.Local)); len(due) != 0 {
 		t.Errorf("after making November: %v", due)
+	}
+	// VisibleRecaps keeps November visible 25 Nov – 2 Dec, and hides it on 3 Dec.
+	if vis := VisibleRecaps(Snapshot(), time.Date(2026, 11, 26, 9, 0, 0, 0, time.Local)); len(vis) != 1 || vis[0] != "2026-11" {
+		t.Errorf("visible 26 Nov: %v, want [2026-11]", vis)
+	}
+	if vis := VisibleRecaps(Snapshot(), time.Date(2026, 12, 2, 20, 0, 0, 0, time.Local)); len(vis) != 1 || vis[0] != "2026-11" {
+		t.Errorf("visible 2 Dec: %v, want [2026-11]", vis)
+	}
+	if vis := VisibleRecaps(Snapshot(), time.Date(2026, 12, 3, 9, 0, 0, 0, time.Local)); len(vis) != 0 {
+		t.Errorf("visible 3 Dec: %v, want none", vis)
 	}
 }
 

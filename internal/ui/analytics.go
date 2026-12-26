@@ -54,11 +54,20 @@ type statsState struct {
 	yearAway widget.Clickable // outside the open year list: closes it
 	yearBtns []widget.Clickable
 
-	recapBtns  []widget.Clickable
-	recapOpen  string // the recap shown large ("" for none)
-	recapSave  widget.Clickable
-	recapShow  widget.Clickable // open the Recaps folder
-	recapClose widget.Clickable
+	recapBtns      []widget.Clickable
+	recapPreview   widget.Clickable
+	recapOpen      string // the recap shown large ("" for none)
+	recapSlide     int
+	recapSlideFrom int
+	recapSlideDir  int
+	recapSlideAt   time.Time
+	recapPrev      widget.Clickable
+	recapNext      widget.Clickable
+	recapTheme     int
+	recapThemeBtns [6]widget.Clickable
+	recapSave      widget.Clickable
+	recapShow      widget.Clickable // open the Recaps folder
+	recapClose     widget.Clickable
 
 	badgeBtns []widget.Clickable
 	open      int // the badge shown large; -1 for none
@@ -179,10 +188,24 @@ func (a *App) statsClicks(gtx C) {
 	if s.closeAll.Clicked(gtx) || s.closeBtn.Clicked(gtx) || s.recapClose.Clicked(gtx) {
 		s.open, s.recapOpen = -1, ""
 	}
-	keys := shownRecaps(s.data)
+	keys := shownRecaps(s.data, gtx.Now)
 	for i := range s.recapBtns {
 		if s.recapBtns[i].Clicked(gtx) && i < len(keys) {
-			s.recapOpen, s.openAt = keys[i], gtx.Now
+			s.recapOpen, s.recapSlide, s.recapSlideDir, s.recapSlideAt, s.openAt = keys[i], 0, 0, time.Time{}, gtx.Now
+		}
+	}
+	if s.recapPreview.Clicked(gtx) {
+		s.recapOpen, s.recapSlide, s.recapSlideDir, s.recapSlideAt, s.openAt = gtx.Now.Format("2006-01"), 0, 0, time.Time{}, gtx.Now
+	}
+	if s.recapPrev.Clicked(gtx) {
+		a.recapStep(-1, gtx.Now)
+	}
+	if s.recapNext.Clicked(gtx) {
+		a.recapStep(1, gtx.Now)
+	}
+	for i := range s.recapThemeBtns {
+		if s.recapThemeBtns[i].Clicked(gtx) && i < len(recapThemes) {
+			s.recapTheme = i
 		}
 	}
 	if s.recapSave.Clicked(gtx) && s.recapOpen != "" {
@@ -221,7 +244,7 @@ func (a *App) statsView(gtx C) D {
 	// Badges in rows of as many as fit.
 	cols := max(1, (width+gtx.Dp(14))/(gtx.Dp(230)+gtx.Dp(14)))
 	rows := (len(stats.Badges) + cols - 1) / cols
-	head := []layout.Widget{a.statsHeader, a.statsTiles, a.statsGraph, a.statsTools, a.badgesTitle}
+	head := []layout.Widget{a.statsHeader, a.recapBanner, a.statsTiles, a.statsGraph, a.statsTools, a.badgesTitle}
 	total := len(head) + rows + 1
 	d := a.scroll(&s.list).Layout(gtx, total, func(gtx C, i int) D {
 		in := layout.Inset{Left: padDp, Right: padDp}
@@ -279,15 +302,7 @@ func (a *App) statsHeader(gtx C) D {
 		layout.Rigid(func(gtx C) D {
 			return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
 				return panel(gtx, gtx.Constraints.Max.X, func(gtx C) D {
-					if fitsInRow(gtx, gtx.Dp(16), avatar, level, a.recapBox) {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(avatar), gap, layout.Flexed(1, level), layout.Rigid(a.recapBox))
-					}
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx C) D {
-							return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(avatar), gap, layout.Flexed(1, level))
-						}),
-						layout.Rigid(func(gtx C) D { return layout.Inset{Top: 12}.Layout(gtx, a.recapBox) }),
-					)
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(avatar), gap, layout.Flexed(1, level))
 				})
 			})
 		}),
@@ -1097,9 +1112,9 @@ func (a *App) xpBar(gtx C, lv levelState) D {
 	)
 }
 
-// shownRecaps are the recaps in the header's box: the newest few made.
-func shownRecaps(d stats.Data) []string {
-	keys := stats.MadeRecaps(d)
+// shownRecaps are the non-expired recaps (kept for 6 days), newest first.
+func shownRecaps(d stats.Data, now time.Time) []string {
+	keys := stats.VisibleRecaps(d, now)
 	if len(keys) > 3 {
 		keys = keys[:3]
 	}
@@ -1115,69 +1130,68 @@ func recapName(k string) string {
 	return t.Format("January 2006") + " recap"
 }
 
-// recapBox: a small box in the header with the recaps made so far (only
-// once there's one); clicking opens it large.
-func (a *App) recapBox(gtx C) D {
+// recapBanner is a prominent featured strip below the Analytics header
+// showing any active recap (kept for 6 days) and a live "This month" preview.
+func (a *App) recapBanner(gtx C) D {
 	s := &a.statsUI
-	keys := shownRecaps(s.data)
-	if len(keys) == 0 {
-		return D{}
-	}
+	keys := shownRecaps(s.data, gtx.Now)
 	if len(s.recapBtns) < len(keys) {
 		s.recapBtns = make([]widget.Clickable, len(keys)+3)
 	}
-	return layout.Inset{}.Layout(gtx, func(gtx C) D {
+	headline := gtx.Now.Format("January 2006") + " recap preview"
+	sub := "See your 5-slide story · auto-expires 6 days after a month ends"
+	if len(keys) > 0 {
+		headline = "Your " + recapName(keys[0]) + " is ready"
+		sub = "Available for 6 days · open to view your 5-slide story or save the card"
+	}
+	return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
 		m := recordWidget(gtx, func(gtx C) D {
-			return layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 8}.Layout(gtx, func(gtx C) D {
-				ch := []layout.FlexChild{layout.Rigid(func(gtx C) D {
-					return layout.Inset{Right: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, "Recaps", cMuted, 12) })
-				})}
+			return layout.Inset{Top: 14, Bottom: 14, Left: 18, Right: 18}.Layout(gtx, func(gtx C) D {
+				var actions []layout.FlexChild
 				for i, k := range keys {
-					hue := hueViolet
+					i, k := i, k
+					hue1, hue2 := hueViolet, huePink
 					if len(k) == 4 {
-						hue = huePink
+						hue1, hue2 = huePink, hueOrange
 					}
-					ch = append(ch, layout.Rigid(func(gtx C) D {
-						return layout.Inset{Left: 4}.Layout(gtx, func(gtx C) D {
-							return s.recapBtns[i].Layout(gtx, func(gtx C) D {
-								c := recordWidget(gtx, func(gtx C) D {
-									return layout.Inset{Top: 5, Bottom: 5, Left: 6, Right: 10}.Layout(gtx, func(gtx C) D {
-										return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-											layout.Rigid(func(gtx C) D {
-												sz := gtx.Dp(14)
-												badgeGlyphs["recap"](gtx, sz, onCard(hue))
-												return D{Size: image.Pt(sz, sz)}
-											}),
-											layout.Rigid(func(gtx C) D {
-												return layout.Inset{Left: 6}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, recapName(k), cText, 12.5) })
-											}),
-										)
-									})
-								})
-								r := image.Rectangle{Max: c.dims.Size}
-								bg := withAlpha(hue, 0x22)
-								if s.recapBtns[i].Hovered() {
-									bg = withAlpha(hue, 0x40)
-								}
-								paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, r.Dy()/2).Op(gtx.Ops))
-								c.call.Add(gtx.Ops)
-								return c.dims
-							})
+					actions = append(actions, layout.Rigid(func(gtx C) D {
+						return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
+							return a.gradientButton(gtx, &s.recapBtns[i], badgeGlyphs["recap"], "View "+recapName(k), hue1, hue2)
 						})
 					}))
 				}
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, ch...)
+				actions = append(actions, layout.Rigid(func(gtx C) D {
+					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
+						return a.flatButton(gtx, &s.recapPreview, badgeGlyphs["recap"], "This month", false)
+					})
+				}))
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						sz := gtx.Dp(26)
+						badgeGlyphs["recap"](gtx, sz, onCard(hueViolet))
+						return D{Size: image.Pt(sz, sz)}
+					}),
+					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(12), 0)} }),
+					layout.Flexed(1, func(gtx C) D {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx C) D { return a.rawText(gtx, headline, cText, 14) }),
+							layout.Rigid(func(gtx C) D { return a.rawText(gtx, sub, cMuted, 12) }),
+						)
+					}),
+					layout.Rigid(func(gtx C) D { return layout.Flex{Alignment: layout.Middle}.Layout(gtx, actions...) }),
+				)
 			})
 		})
 		r := image.Rectangle{Max: m.dims.Size}
-		paint.FillShape(gtx.Ops, withAlpha(cardBG, 0xd0), clip.UniformRRect(r, gtx.Dp(12)).Op(gtx.Ops))
-		paint.FillShape(gtx.Ops, cardLine, clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(12)).Path(gtx.Ops), Width: 1}.Op())
+		paint.FillShape(gtx.Ops, cardBG, clip.UniformRRect(r, gtx.Dp(14)).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, withAlpha(hueViolet, 0x55), clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(14)).Path(gtx.Ops), Width: 1}.Op())
 		m.call.Add(gtx.Ops)
 		return m.dims
 	})
 }
 
-// recapModal shows a recap large, with Save and the Recaps folder.
+// recapModal shows the 5-slide recap story, with colour swatches, audio mute,
+// slide navigation, Save and the Recaps folder.
 func (a *App) recapModal(gtx C, r stats.Recap) {
 	s := &a.statsUI
 	k := ease(float64(gtx.Now.Sub(s.openAt)) / float64(220*time.Millisecond))
@@ -1188,8 +1202,8 @@ func (a *App) recapModal(gtx C, r stats.Recap) {
 		paint.FillShape(gtx.Ops, color.NRGBA{0x08, 0x08, 0x0c, uint8(0x90 * k)}, clip.Rect{Max: gtx.Constraints.Max}.Op())
 		return D{Size: gtx.Constraints.Max}
 	})
-	// The card, scaled to fit with room for the buttons under it.
-	bar := gtx.Dp(64)
+	// The card, scaled to fit with room for the colour swatches and buttons under it.
+	bar := gtx.Dp(112)
 	cw, ch := gtx.Dp(recapW), gtx.Dp(recapH)
 	sc := min(1, float32(gtx.Constraints.Max.Y-bar-gtx.Dp(40))/float32(ch), float32(gtx.Constraints.Max.X-gtx.Dp(40))/float32(cw))
 	w, h := int(float32(cw)*sc), int(float32(ch)*sc)
@@ -1197,27 +1211,83 @@ func (a *App) recapModal(gtx C, r stats.Recap) {
 	o := paint.PushOpacity(gtx.Ops, float32(k))
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(sc, sc)).Offset(f32.Pt(float32(x), float32(y)))).Push(gtx.Ops)
 	s.cardBlock.Layout(gtx, func(gtx C) D { return D{Size: image.Pt(cw, ch)} })
-	drawRecap(gtx, a.th, r)
+	rt := recapThemes[clampIdx(s.recapTheme, len(recapThemes))]
+	p := float64(1)
+	if !s.recapSlideAt.IsZero() && s.recapSlideDir != 0 {
+		p = ease(float64(gtx.Now.Sub(s.recapSlideAt)) / float64(220*time.Millisecond))
+		if p < 1 {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}
+	drawRecapSlideAnim(gtx, a.th, r, rt, clampIdx(s.recapSlideFrom, recapSlideCount), clampIdx(s.recapSlide, recapSlideCount), s.recapSlideDir, p, true)
 	t.Pop()
 	bg := gtx
 	bg.Constraints = layout.Constraints{Max: gtx.Constraints.Max}
+	swatches := recordWidget(bg, func(gtx C) D {
+		var cs []layout.FlexChild
+		for i, thm := range recapThemes {
+			i, thm := i, thm
+			cs = append(cs, layout.Rigid(func(gtx C) D {
+				return layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx C) D {
+					return s.recapThemeBtns[i].Layout(gtx, func(gtx C) D {
+						sz := gtx.Dp(26)
+						rr := image.Rectangle{Max: image.Pt(sz, sz)}
+						ring := withAlpha(cText, 0x30)
+						if s.recapTheme == i {
+							ring = cText
+						}
+						paint.FillShape(gtx.Ops, ring, clip.Ellipse(rr).Op(gtx.Ops))
+						in := rr.Inset(gtx.Dp(2))
+						paint.FillShape(gtx.Ops, thm.bg, clip.Ellipse(in).Op(gtx.Ops))
+						dot := in.Inset(gtx.Dp(6))
+						paint.FillShape(gtx.Ops, thm.glow1, clip.Ellipse(dot).Op(gtx.Ops))
+						return D{Size: rr.Max}
+					})
+				})
+			}))
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, cs...)
+	})
+	st := offset(gtx, (gtx.Constraints.Max.X-swatches.dims.Size.X)/2, y+h+gtx.Dp(12))
+	swatches.call.Add(gtx.Ops)
+	st.Pop()
 	buttons := recordWidget(bg, func(gtx C) D {
-		return layout.Flex{}.Layout(gtx,
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx C) D {
-				return a.gradientButton(gtx, &s.recapSave, gExport, "Save image…", hueViolet, huePink)
+				return a.flatButton(gtx, &s.recapPrev, iconGlyph(icons.NavigationChevronLeft), "Back", false)
 			}),
-			layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(10), 0)} }),
+			layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(8), 0)} }),
 			layout.Rigid(func(gtx C) D {
-				return a.flatButton(gtx, &s.recapShow, iconGlyph(iconsFolder), "Open Recaps folder", false)
+				if s.recapSlide < recapSlideCount-1 {
+					return a.gradientButton(gtx, &s.recapNext, iconGlyph(icons.NavigationChevronRight), fmt.Sprintf("Next (%d/%d)", s.recapSlide+1, recapSlideCount), rt.glow1, rt.glow2)
+				}
+				return a.gradientButton(gtx, &s.recapSave, gExport, "Save image…", rt.glow1, rt.glow2)
 			}),
-			layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(10), 0)} }),
+			layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(8), 0)} }),
+			layout.Rigid(func(gtx C) D {
+				return a.flatButton(gtx, &s.recapShow, iconGlyph(iconsFolder), "Recaps", false)
+			}),
+			layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(8), 0)} }),
 			layout.Rigid(func(gtx C) D { return a.flatButton(gtx, &s.recapClose, gClose, "Close", false) }),
 		)
 	})
-	bt := offset(gtx, (gtx.Constraints.Max.X-buttons.dims.Size.X)/2, y+h+gtx.Dp(14)) // centred under the card
+	bt := offset(gtx, (gtx.Constraints.Max.X-buttons.dims.Size.X)/2, y+h+gtx.Dp(48)) // centred under the swatches
 	buttons.call.Add(gtx.Ops)
 	bt.Pop()
 	o.Pop()
+}
+
+// recapStep advances or rewinds the recap story slide with a smooth transition.
+func (a *App) recapStep(delta int, now time.Time) {
+	s := &a.statsUI
+	next := s.recapSlide + delta
+	if next < 0 || next >= recapSlideCount {
+		return
+	}
+	s.recapSlideFrom = s.recapSlide
+	s.recapSlide = next
+	s.recapSlideDir = delta
+	s.recapSlideAt = now
 }
 
 // dropStats lets go of the Analytics page's numbers and buttons once it's

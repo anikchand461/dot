@@ -81,7 +81,8 @@ var (
 		{"Cream", color.NRGBA{0xf8, 0xf3, 0xe6, 0xff}}, {"Legal pad", color.NRGBA{0xff, 0xf6, 0xb8, 0xff}},
 		{"Mint", color.NRGBA{0xe4, 0xf4, 0xe8, 0xff}}, {"Sky", color.NRGBA{0xe3, 0xef, 0xfb, 0xff}},
 		{"Blush", color.NRGBA{0xfb, 0xe8, 0xec, 0xff}}, {"Lavender", color.NRGBA{0xee, 0xe8, 0xfb, 0xff}},
-		{"Light grey", color.NRGBA{0xe9, 0xe9, 0xec, 0xff}}, {"Slate", color.NRGBA{0x26, 0x28, 0x2e, 0xff}},
+		{"Light grey", color.NRGBA{0xe9, 0xe9, 0xec, 0xff}}, {"Slate blue", color.NRGBA{0x74, 0x88, 0xa8, 0xff}},
+		{"Kraft", color.NRGBA{0xb0, 0x89, 0x5c, 0xff}}, {"Slate", color.NRGBA{0x26, 0x28, 0x2e, 0xff}},
 		{"Navy", color.NRGBA{0x14, 0x1f, 0x3a, 0xff}}, {"Forest", color.NRGBA{0x15, 0x2e, 0x24, 0xff}},
 		{"Chalkboard", color.NRGBA{0x2f, 0x3d, 0x35, 0xff}}, {"Charcoal", color.NRGBA{0x1b, 0x1b, 0x1e, 0xff}},
 		{"Black", document.Black},
@@ -454,6 +455,7 @@ type App struct {
 	recentClicks                   [10]widget.Clickable
 	customPen, customPaper         widget.Clickable
 	paperPresetBtns                [len(paperPresets)]widget.Clickable
+	paperTextureBtns               [4]widget.Clickable
 	paperOld                       []document.PageFormat
 	unlimitedBtn                   widget.Clickable
 	paperPages                     []*document.Page
@@ -2029,6 +2031,12 @@ func (a *App) handleKeys(gtx C) {
 		}
 		if a.home { // Home: only app-level shortcuts
 			switch {
+			case a.statsUI.on && a.statsUI.recapOpen != "" && (e.Name == key.NameLeftArrow || e.Name == key.NameRightArrow || e.Name == key.NameSpace || e.Name == key.NameReturn || e.Name == key.NameEnter):
+				if e.Name == key.NameLeftArrow {
+					a.recapStep(-1, gtx.Now)
+				} else {
+					a.recapStep(1, gtx.Now)
+				}
 			case cmd && e.Name == "V":
 				a.paste()
 			case a.homeApp(act), a.homeKey(e):

@@ -1343,6 +1343,8 @@ func (a *App) setupPanel(gtx C) D {
 			return flow(gtx, tiles...)
 		},
 		a.presetTiles,
+		title("PAPER TEXTURE"),
+		a.paperTextureTiles,
 		title("BACKGROUND IMAGE"),
 		func(gtx C) D {
 			ws := []layout.Widget{func(gtx C) D { return a.chip(gtx, &a.bgImageBtn, "Choose image…", false) }}
