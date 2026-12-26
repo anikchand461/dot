@@ -55,7 +55,6 @@ type statsState struct {
 	yearBtns []widget.Clickable
 
 	recapBtns      []widget.Clickable
-	recapPreview   widget.Clickable
 	recapOpen      string // the recap shown large ("" for none)
 	recapSlide     int
 	recapSlideFrom int
@@ -193,9 +192,6 @@ func (a *App) statsClicks(gtx C) {
 		if s.recapBtns[i].Clicked(gtx) && i < len(keys) {
 			s.recapOpen, s.recapSlide, s.recapSlideDir, s.recapSlideAt, s.openAt = keys[i], 0, 0, time.Time{}, gtx.Now
 		}
-	}
-	if s.recapPreview.Clicked(gtx) {
-		s.recapOpen, s.recapSlide, s.recapSlideDir, s.recapSlideAt, s.openAt = gtx.Now.Format("2006-01"), 0, 0, time.Time{}, gtx.Now
 	}
 	if s.recapPrev.Clicked(gtx) {
 		a.recapStep(-1, gtx.Now)
@@ -1131,19 +1127,18 @@ func recapName(k string) string {
 }
 
 // recapBanner is a prominent featured strip below the Analytics header
-// showing any active recap (kept for 6 days) and a live "This month" preview.
+// showing any active recap.
 func (a *App) recapBanner(gtx C) D {
 	s := &a.statsUI
 	keys := shownRecaps(s.data, gtx.Now)
+	if len(keys) == 0 {
+		return D{}
+	}
 	if len(s.recapBtns) < len(keys) {
 		s.recapBtns = make([]widget.Clickable, len(keys)+3)
 	}
-	headline := gtx.Now.Format("January 2006") + " recap preview"
-	sub := "See your 5-slide story · auto-expires 6 days after a month ends"
-	if len(keys) > 0 {
-		headline = "Your " + recapName(keys[0]) + " is ready"
-		sub = "Available for 6 days · open to view your 5-slide story or save the card"
-	}
+	headline := "Your " + recapName(keys[0]) + " is ready"
+	sub := "Open to view your 5-slide story or save the card"
 	return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
 		m := recordWidget(gtx, func(gtx C) D {
 			return layout.Inset{Top: 14, Bottom: 14, Left: 18, Right: 18}.Layout(gtx, func(gtx C) D {
@@ -1160,11 +1155,6 @@ func (a *App) recapBanner(gtx C) D {
 						})
 					}))
 				}
-				actions = append(actions, layout.Rigid(func(gtx C) D {
-					return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D {
-						return a.flatButton(gtx, &s.recapPreview, badgeGlyphs["recap"], "This month", false)
-					})
-				}))
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
 						sz := gtx.Dp(26)
