@@ -191,6 +191,8 @@ func (a *App) statsClicks(gtx C) {
 	for i := range s.recapBtns {
 		if s.recapBtns[i].Clicked(gtx) && i < len(keys) {
 			s.recapOpen, s.recapSlide, s.recapSlideDir, s.recapSlideAt, s.openAt = keys[i], 0, 0, time.Time{}, gtx.Now
+			stats.MarkSeen(gtx.Now)
+			a.homeUI.sumAt = time.Time{}
 		}
 	}
 	if s.recapPrev.Clicked(gtx) {

@@ -726,7 +726,7 @@ func (a *App) recapDir() string { return filepath.Join(a.cfg.Dir(), "Recaps") }
 // at a time, a minute apart, and says so with a slide-in card.
 func (a *App) checkRecaps(gtx C) {
 	if a.recapCheck.IsZero() {
-		a.recapCheck = gtx.Now.Add(-50 * time.Second) // first look a few seconds after start
+		a.recapCheck = gtx.Now.Add(-59 * time.Second) // first look right after start
 		return
 	}
 	if gtx.Now.Sub(a.recapCheck) < time.Minute {
