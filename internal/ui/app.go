@@ -2192,10 +2192,10 @@ func (a *App) runAction(gtx C, act action) {
 	case actHome:
 		a.goHome() // saves the notebook first
 	case actFind:
-		if a.cv.HasPDFText() {
+		if a.cv.HasSearchableText() {
 			a.openFind(gtx)
 		} else {
-			a.notifyRaw("No PDF pages to search in this notebook · " + tip("Home", actHome) + " to search notebooks")
+			a.notifyRaw("No searchable text in this notebook · " + tip("Home", actHome) + " to search notebooks")
 		}
 	case actRedo, actRedoAlt:
 		a.redo()

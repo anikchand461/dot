@@ -2,6 +2,7 @@ package canvas
 
 import (
 	"image/color"
+	"strings"
 	"sync"
 	"unicode"
 
@@ -12,10 +13,11 @@ import (
 	"dot/internal/pdf"
 )
 
-// Find in PDF text. Nothing is read until a search starts: page text is
-// pulled from PDFium on a background goroutine the first time, kept while
-// the find bar is open (so each keystroke searches memory, not the PDF),
-// and dropped when it closes.
+// Find in PDF and document text. PDF page text is pulled from PDFium on a
+// background goroutine the first time, kept while the find bar is open (so
+// each keystroke searches memory), and dropped when it closes. Document text
+// elements (plain text, rich text, tables, imported .docx) are searched
+// directly in memory; handwritten strokes are ignored.
 
 // findMax caps the matches kept; past it the count shows as "1000+".
 const findMax = 1000
@@ -26,12 +28,14 @@ const findMax = 1000
 // out again, so boxes are worked out only for pages on screen and the
 // match being jumped to.
 type FindHit struct {
-	Page  *document.Page
-	Boxes []document.Rect
-	boxed bool   // Boxes worked out (empty if PDFium couldn't place it)
-	key   pdfKey // the PDF page
-	span  [2]int // first PDFium character, count
-	w, h  float32
+	Page     *document.Page
+	Boxes    []document.Rect
+	boxed    bool                 // Boxes worked out (empty if PDFium couldn't place it)
+	key      pdfKey               // the PDF page
+	span     [2]int               // first PDFium character, count
+	w, h     float32
+	textEl   *document.RawElement // non-nil for a document text element hit
+	textSpan [2]int               // [start, end) rune offsets in textEl.Text()
 }
 
 // pageText is a page's text prepared for matching: lower case, runs of
@@ -108,9 +112,36 @@ func (c *Canvas) FindClose() {
 // HasPDFText reports whether any page has a PDF behind it (search has
 // something to look in).
 func (c *Canvas) HasPDFText() bool {
+	if c.Doc == nil {
+		return false
+	}
 	for _, p := range c.Doc.Pages {
 		if b := p.Background; b.Type == "pdf" && b.PDFPath != "" {
 			return true
+		}
+	}
+	return false
+}
+
+// HasSearchableText reports whether any page has a PDF background or any
+// visible non-handwritten text element with searchable content.
+func (c *Canvas) HasSearchableText() bool {
+	if c.Doc == nil {
+		return false
+	}
+	for _, p := range c.Doc.Pages {
+		if b := p.Background; b.Type == "pdf" && b.PDFPath != "" {
+			return true
+		}
+		for _, l := range p.Layers {
+			if l.Hidden {
+				continue
+			}
+			for _, it := range l.Items {
+				if el, ok := it.(*document.RawElement); ok && el.Name == "text" && elemHasText(el) {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -137,59 +168,111 @@ func (c *Canvas) Find(q string) {
 		return
 	}
 	type job struct {
-		p    *document.Page
-		key  pdfKey
-		w, h float32 // the page's size now: the search mustn't read p
+		p     *document.Page
+		key   pdfKey
+		w, h  float32 // the page's size now: the search mustn't read p
+		texts []*document.RawElement
 	}
 	var jobs []job
 	for _, p := range c.Doc.Pages {
+		var j job
+		j.p, j.w, j.h = p, p.Width, p.Height
+		hasPDF := false
 		if b := p.Background; b.Type == "pdf" && b.PDFPath != "" {
-			jobs = append(jobs, job{p, pdfKey{b.PDFPath, b.PDFPage}, p.Width, p.Height})
+			j.key = pdfKey{b.PDFPath, b.PDFPage}
+			hasPDF = true
+		}
+		for _, l := range p.Layers {
+			if l.Hidden {
+				continue
+			}
+			for _, it := range l.Items {
+				if el, ok := it.(*document.RawElement); ok && el.Name == "text" {
+					j.texts = append(j.texts, el)
+				}
+			}
+		}
+		if hasPDF || len(j.texts) > 0 {
+			jobs = append(jobs, j)
 		}
 	}
 	wake := c.Wake
 	go func() {
 		stale := func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.gen != gen }
 		anyText := false
-		for _, j := range jobs {
-			if stale() {
-				return
-			}
-			pt := cachedText(j.key)
-			if pt == nil {
-				continue
-			}
-			anyText = anyText || len(pt.text) > 0
-			var spans [][2]int
-			for i := 0; i+len(nq) <= len(pt.text); {
-				k := indexRunes(pt.text[i:], nq)
-				if k < 0 {
-					break
-				}
-				s, e := int(pt.at[i+k]), int(pt.at[i+k+len(nq)-1])
-				spans = append(spans, [2]int{s, e - s + 1})
-				i += k + len(nq)
-			}
-			if len(spans) == 0 {
-				continue
-			}
+		addHits := func(p *document.Page, makeHit func(i int) FindHit, count int) bool {
 			f.mu.Lock()
 			if f.gen != gen {
 				f.mu.Unlock()
-				return
+				return true
 			}
-			for _, sp := range spans {
+			for i := 0; i < count; i++ {
 				if len(f.hits) >= findMax {
 					f.more = true
 					break
 				}
-				f.byPage[j.p] = append(f.byPage[j.p], len(f.hits))
-				f.hits = append(f.hits, FindHit{Page: j.p, key: j.key, span: sp, w: j.w, h: j.h})
+				f.byPage[p] = append(f.byPage[p], len(f.hits))
+				f.hits = append(f.hits, makeHit(i))
 			}
 			full := f.more
 			f.mu.Unlock()
 			if wake != nil {
 				wake()
+			}
+			return full
+		}
+		for _, j := range jobs {
+			if stale() {
+				return
+			}
+			if j.key.path != "" {
+				if pt := cachedText(j.key); pt != nil {
+					anyText = anyText || len(pt.text) > 0
+					var spans [][2]int
+					for i := 0; i+len(nq) <= len(pt.text); {
+						k := indexRunes(pt.text[i:], nq)
+						if k < 0 {
+							break
+						}
+						s, e := int(pt.at[i+k]), int(pt.at[i+k+len(nq)-1])
+						spans = append(spans, [2]int{s, e - s + 1})
+						i += k + len(nq)
+					}
+					if len(spans) > 0 {
+						if addHits(j.p, func(i int) FindHit {
+							return FindHit{Page: j.p, key: j.key, span: spans[i], w: j.w, h: j.h}
+						}, len(spans)) {
+							break
+						}
+					}
+				}
+			}
+			full := false
+			for _, el := range j.texts {
+				if stale() {
+					return
+				}
+				raw, at := elemRawText(el)
+				pt := prepTextWithAt(raw, at)
+				anyText = anyText || len(pt.text) > 0
+				var spans [][2]int
+				for i := 0; i+len(nq) <= len(pt.text); {
+					k := indexRunes(pt.text[i:], nq)
+					if k < 0 {
+						break
+					}
+					s, e := int(pt.at[i+k]), int(pt.at[i+k+len(nq)-1])
+					spans = append(spans, [2]int{s, e + 1})
+					i += k + len(nq)
+				}
+				if len(spans) > 0 {
+					if addHits(j.p, func(i int) FindHit {
+						return FindHit{Page: j.p, textEl: el, textSpan: spans[i]}
+					}, len(spans)) {
+						full = true
+						break
+					}
+				}
 			}
 			if full {
 				break
@@ -211,36 +294,77 @@ func (c *Canvas) wantBoxes(p *document.Page) {
 	f := &c.find
 	f.mu.Lock()
 	idx := f.byPage[p]
-	if len(idx) == 0 || f.loading[p] || f.hits[idx[0]].boxed {
+	if len(idx) == 0 || f.loading[p] {
+		f.mu.Unlock()
+		return
+	}
+	need := false
+	for _, k := range idx {
+		if !f.hits[k].boxed {
+			need = true
+			break
+		}
+	}
+	if !need {
 		f.mu.Unlock()
 		return
 	}
 	f.loading[p] = true
-	gen, h0 := f.gen, f.hits[idx[0]]
+	gen := f.gen
 	idx = append([]int(nil), idx...)
-	spans := make([][2]int, len(idx))
+	type work struct {
+		hitIdx int
+		hit    FindHit
+	}
+	works := make([]work, len(idx))
+	var pdfIdx []int
+	var pdfSpans [][2]int
+	var pdfKey0 pdfKey
+	var pdfW, pdfH float32
 	for i, k := range idx {
-		spans[i] = f.hits[k].span
+		h := f.hits[k]
+		works[i] = work{hitIdx: k, hit: h}
+		if !h.boxed && h.textEl == nil && h.key.path != "" {
+			pdfIdx = append(pdfIdx, k)
+			pdfSpans = append(pdfSpans, h.span)
+			pdfKey0, pdfW, pdfH = h.key, h.w, h.h
+		}
 	}
 	f.mu.Unlock()
 	wake := c.Wake
 	go func() {
-		boxes, size, err := pdf.TextRects(h0.key.path, h0.key.page, spans)
+		var pdfBoxes [][]pdf.Box
+		var pdfSize [2]float32
+		var pdfErr error
+		if len(pdfSpans) > 0 {
+			pdfBoxes, pdfSize, pdfErr = pdf.TextRects(pdfKey0.path, pdfKey0.page, pdfSpans)
+		}
+		textBoxes := make(map[int][]document.Rect)
+		for _, w := range works {
+			if !w.hit.boxed && w.hit.textEl != nil {
+				textBoxes[w.hitIdx] = textElemRects(w.hit.textEl, w.hit.textSpan[0], w.hit.textSpan[1])
+			}
+		}
 		// The page may be shown at another size than the PDF's own.
 		kx, ky := float32(1), float32(1)
-		if size[0] > 0 && size[1] > 0 {
-			kx, ky = h0.w/size[0], h0.h/size[1]
+		if pdfSize[0] > 0 && pdfSize[1] > 0 {
+			kx, ky = pdfW/pdfSize[0], pdfH/pdfSize[1]
 		}
 		f.mu.Lock()
 		if f.gen == gen {
-			for i, k := range idx {
+			for i, k := range pdfIdx {
 				h := &f.hits[k]
 				h.boxed = true
-				if err == nil {
-					for _, b := range boxes[i] {
+				if pdfErr == nil {
+					for _, b := range pdfBoxes[i] {
 						h.Boxes = append(h.Boxes, document.Rect{Min: f32.Pt(b[0]*kx, b[1]*ky), Max: f32.Pt(b[2]*kx, b[3]*ky)})
 					}
 				}
+			}
+			for k, boxes := range textBoxes {
+				h := &f.hits[k]
+				h.boxed = true
+				h.Boxes = boxes
 			}
 			delete(f.loading, p)
 		}
@@ -283,6 +407,10 @@ func fold(r rune) rune {
 }
 
 func prepText(raw []rune) *pageText {
+	return prepTextWithAt(raw, nil)
+}
+
+func prepTextWithAt(raw []rune, at []int32) *pageText {
 	pt := &pageText{text: make([]rune, 0, len(raw)), at: make([]int32, 0, len(raw))}
 	for i, r := range raw {
 		r = fold(r)
@@ -290,7 +418,11 @@ func prepText(raw []rune) *pageText {
 			continue
 		}
 		pt.text = append(pt.text, r)
-		pt.at = append(pt.at, int32(i))
+		if at != nil {
+			pt.at = append(pt.at, at[i])
+		} else {
+			pt.at = append(pt.at, int32(i))
+		}
 	}
 	return pt
 }
@@ -442,4 +574,185 @@ func (c *Canvas) drawFound(gtx layout.Context, p *document.Page) {
 		}
 	}
 	f.mu.Unlock()
+}
+
+func isRichTextBox(el *document.RawElement) bool {
+	return document.IsRich(el) && el.Attr("inkBg") == "" && el.Float("inkWidth") == 0
+}
+
+func elemHasText(el *document.RawElement) bool {
+	raw, _ := elemRawText(el)
+	for _, r := range raw {
+		if r != 0 && !unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// elemRawText returns the visible searchable runes of el and a parallel
+// slice mapping each rune back to its rune index in el.Text().
+func elemRawText(el *document.RawElement) ([]rune, []int32) {
+	txt := el.Text()
+	if !isRichTextBox(el) {
+		raw := []rune(txt)
+		at := make([]int32, len(raw))
+		for i := range raw {
+			at[i] = int32(i)
+		}
+		return raw, at
+	}
+	lines := document.ParseRichPos(txt)
+	var raw []rune
+	var at []int32
+	for li, rl := range lines {
+		if li > 0 {
+			raw = append(raw, '\n')
+			at = append(at, int32(lines[li-1].End))
+		}
+		for _, sp := range rl.Spans {
+			sr := []rune(sp.Text)
+			for ri, r := range sr {
+				idx := sp.Start + ri
+				if sp.End > sp.Start && idx >= sp.End {
+					idx = sp.End - 1
+				}
+				raw = append(raw, r)
+				at = append(at, int32(idx))
+			}
+		}
+	}
+	return raw, at
+}
+
+// textElemRects returns the highlight rectangles in page pt for source
+// rune range [startRune, endRune) inside el.
+func textElemRects(el *document.RawElement, startRune, endRune int) []document.Rect {
+	if startRune >= endRune {
+		return nil
+	}
+	x, y := el.Float("x"), el.Float("y")
+	size := el.Float("size")
+	if size <= 0 {
+		size = 12
+	}
+	fontAttr := el.Attr("font")
+	var out []document.Rect
+	if isRichTextBox(el) {
+		st := RichStyle{
+			Underline:  el.Attr(document.UnderlineAttr) == "1",
+			Align:      el.Attr(document.AlignAttr),
+			LineHeight: el.Float(document.LineHeightAttr),
+		}
+		ed := LayoutRichEditStyled(el.Text(), fontAttr, size, el.Float(document.WrapAttr), MeasureLine, st)
+		for _, r := range ed.selectionRects(startRune, endRune) {
+			out = append(out, document.Rect{Min: f32.Pt(x+r.MinX, y+r.MinY), Max: f32.Pt(x+r.MaxX, y+r.MaxY)})
+		}
+	} else {
+		out = plainTextRects(el.Text(), fontAttr, size, x, y, el.Float("inkWidth"), startRune, endRune)
+	}
+	if rot := document.Rotation(el); rot != 0 {
+		rb := document.RawBox(el)
+		center := rb.Min.Add(rb.Max).Mul(0.5)
+		m := f32.AffineId().Rotate(center, rot)
+		for i, b := range out {
+			ps := [4]f32.Point{
+				m.Transform(b.Min),
+				m.Transform(b.Max),
+				m.Transform(f32.Pt(b.Min.X, b.Max.Y)),
+				m.Transform(f32.Pt(b.Max.X, b.Min.Y)),
+			}
+			r := document.Rect{Min: ps[0], Max: ps[0]}
+			for _, p := range ps[1:] {
+				r.Min = f32.Pt(min(r.Min.X, p.X), min(r.Min.Y, p.Y))
+				r.Max = f32.Pt(max(r.Max.X, p.X), max(r.Max.Y, p.Y))
+			}
+			out[i] = r
+		}
+	}
+	return out
+}
+
+func plainTextRects(txt, fontAttr string, size, x, y, wrapW float32, startRune, endRune int) []document.Rect {
+	rawLines := strings.Split(txt, "\n")
+	type vline struct {
+		runes []rune
+		start int
+		end   int
+		xOff  float32
+	}
+	var vlines []vline
+	base := 0
+	for _, line := range rawLines {
+		lr := []rune(line)
+		if wrapW > 0 {
+			for _, wl := range wrapPlainLine(lr, base, fontAttr, size, wrapW) {
+				lw := MeasureLine(fontAttr, size, string(wl.runes))
+				vlines = append(vlines, vline{runes: wl.runes, start: wl.start, end: wl.end, xOff: (wrapW - lw) / 2})
+			}
+		} else {
+			vlines = append(vlines, vline{runes: lr, start: base, end: base + len(lr)})
+		}
+		base += len(lr) + 1
+	}
+	var totalH float32
+	if wrapW > 0 {
+		_, totalH = measureWrapped(fontAttr, size, txt, wrapW)
+	} else {
+		_, totalH = measureText(fontAttr, size, txt)
+	}
+	lineH := totalH / float32(max(len(vlines), 1))
+	if lineH <= 0 {
+		lineH = size * 1.15
+	}
+	var out []document.Rect
+	for li, vl := range vlines {
+		a := max(startRune, vl.start)
+		b := min(endRune, vl.end)
+		if a >= b {
+			continue
+		}
+		x0 := MeasureLine(fontAttr, size, string(vl.runes[:a-vl.start]))
+		x1 := MeasureLine(fontAttr, size, string(vl.runes[:b-vl.start]))
+		y0 := y + float32(li)*lineH + lineH*0.08
+		y1 := y + float32(li)*lineH + lineH*0.92
+		out = append(out, document.Rect{Min: f32.Pt(x+vl.xOff+x0, y0), Max: f32.Pt(x+vl.xOff+x1, y1)})
+	}
+	return out
+}
+
+type wrappedPlainLine struct {
+	runes []rune
+	start int
+	end   int
+}
+
+func wrapPlainLine(lr []rune, base int, fontAttr string, size, maxW float32) []wrappedPlainLine {
+	if len(lr) == 0 {
+		return []wrappedPlainLine{{start: base, end: base}}
+	}
+	var out []wrappedPlainLine
+	start := 0
+	for start < len(lr) {
+		end := start
+		lastSpace := -1
+		for end < len(lr) {
+			if unicode.IsSpace(lr[end]) {
+				lastSpace = end
+			}
+			if end > start && MeasureLine(fontAttr, size, string(lr[start:end+1])) > maxW {
+				if lastSpace > start {
+					end = lastSpace
+				}
+				break
+			}
+			end++
+		}
+		out = append(out, wrappedPlainLine{runes: lr[start:end], start: base + start, end: base + end})
+		start = end
+		for start < len(lr) && unicode.IsSpace(lr[start]) {
+			start++
+		}
+	}
+	return out
 }

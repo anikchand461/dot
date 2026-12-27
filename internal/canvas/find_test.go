@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
+
 	"dot/internal/document"
 	"dot/internal/pdf"
 )
@@ -153,5 +155,78 @@ func TestNormQuery(t *testing.T) {
 		if got := string(normQuery(in)); got != want {
 			t.Errorf("normQuery(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestFindInNotebookText(t *testing.T) {
+	doc := document.New()
+	// Page 0: plain text + handwritten stroke + hidden-layer text (ignored).
+	p0 := doc.Pages[0]
+	plain := document.NewText(f32.Pt(60, 80), 14, document.Black, "Hello Dot\nSecond line here")
+	p0.TopLayer().Items = append(p0.TopLayer().Items,
+		&document.Stroke{Points: []f32.Point{f32.Pt(10, 10), f32.Pt(50, 50)}},
+		plain,
+	)
+	hidden := &document.Layer{Hidden: true, Items: []document.Item{
+		document.NewText(f32.Pt(10, 10), 14, document.Black, "hidden secret"),
+	}}
+	p0.Layers = append(p0.Layers, hidden)
+
+	// Page 1: rich text with markdown markers and checklists.
+	p1 := &document.Page{Width: p0.Width, Height: p0.Height}
+	rich := document.NewText(f32.Pt(60, 100), 14, document.Black, "# Meeting **Notes**\n[ ] Buy *dot* milk\n- Second item")
+	rich.SetAttr(document.RichAttr, "1")
+	rich.SetAttr(document.WrapAttr, "200")
+	p1.TopLayer().Items = append(p1.TopLayer().Items, rich)
+	doc.Pages = append(doc.Pages, p1)
+
+	c := &Canvas{Doc: doc}
+	if !c.HasSearchableText() {
+		t.Fatal("HasSearchableText() = false, want true")
+	}
+
+	c.FindOpen()
+	defer c.FindClose()
+
+	// Matches "dot" across plain text (page 0) and rich italic text (page 1).
+	c.Find("dot")
+	if _, total := waitFind(t, c); total != 2 {
+		t.Fatalf("%d matches for %q, want 2", total, "dot")
+	}
+	bs0 := boxesOf(t, c, 0)
+	if len(bs0) != 1 || bs0[0].Min.X <= 60 || bs0[0].Min.Y < 80 {
+		t.Fatalf("plain text hit box = %v", bs0)
+	}
+	bs1 := boxesOf(t, c, 1)
+	if len(bs1) != 1 || bs1[0].Min.X <= 60 || bs1[0].Min.Y <= 100 {
+		t.Fatalf("rich text hit box = %v", bs1)
+	}
+
+	// Rich text markers are stripped when searching.
+	c.Find("meeting notes")
+	if _, total := waitFind(t, c); total != 1 {
+		t.Fatalf("%d matches for %q, want 1", total, "meeting notes")
+	}
+	c.Find("buy dot")
+	if _, total := waitFind(t, c); total != 1 {
+		t.Fatalf("%d matches for %q, want 1", total, "buy dot")
+	}
+
+	// Hidden layer text is not searched.
+	c.Find("secret")
+	if _, total := waitFind(t, c); total != 0 {
+		t.Fatalf("%d matches for hidden text, want 0", total)
+	}
+}
+
+func TestHasSearchableTextHandwritingOnly(t *testing.T) {
+	doc := document.New()
+	doc.Pages[0].TopLayer().Items = append(doc.Pages[0].TopLayer().Items,
+		&document.Stroke{Points: []f32.Point{f32.Pt(0, 0), f32.Pt(100, 100)}},
+		document.NewText(f32.Pt(10, 10), 14, document.Black, "   \n  "),
+	)
+	c := &Canvas{Doc: doc}
+	if c.HasSearchableText() {
+		t.Fatal("HasSearchableText() = true for strokes + whitespace only, want false")
 	}
 }

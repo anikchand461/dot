@@ -42,7 +42,7 @@ func TestFilterSheet(t *testing.T) {
 		t.Fatal("an empty search hides rows")
 	}
 	names, heads := labelsOf(filterSheet(all, "search"))
-	if len(names) == 0 || names[0] != "Find in the PDF · search notebooks on Home" || !contains(names, "Search everything") {
+	if len(names) == 0 || names[0] != "Find in notebook · search notebooks on Home" || !contains(names, "Search everything") {
 		t.Errorf("search: %v", names)
 	}
 	if !contains(heads, "View") || contains(heads, "Tools") {

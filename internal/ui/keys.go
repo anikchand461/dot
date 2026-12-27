@@ -167,7 +167,7 @@ type actionDef struct {
 
 var actionDefs = []actionDef{
 	{actHome, "Notebooks", "Go to Home (saves first)", kb(kSC, "H")},
-	{actFind, "Notebooks", "Find in the PDF · search notebooks on Home", kb(kSC, "F")},
+	{actFind, "Notebooks", "Find in notebook · search notebooks on Home", kb(kSC, "F")},
 	{actNew, "Notebooks", "New notebook", kb(kSC, "N")},
 	{actNewWindow, "Notebooks", "New window", kb(kSC|kShift, "N")},
 	{actOpen, "Notebooks", "Open…", kb(kSC, "O")},

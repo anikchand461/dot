@@ -139,11 +139,21 @@ func TestShortcutHomeAndFind(t *testing.T) {
 		t.Fatal("⌘F on Home didn't focus the search")
 	}
 
-	// ⌘F in a plain notebook stays put and says why.
+	// ⌘F in a plain notebook without text stays put and says why.
 	k = newKeyApp(t, document.New())
 	k.press(kSC, "F")
-	if k.home || k.findUI.on || !strings.Contains(k.toast, "No PDF") {
-		t.Fatalf("⌘F without a PDF: home=%v find=%v toast=%q", k.home, k.findUI.on, k.toast)
+	if k.home || k.findUI.on || !strings.Contains(k.toast, "No searchable text") {
+		t.Fatalf("⌘F without text: home=%v find=%v toast=%q", k.home, k.findUI.on, k.toast)
+	}
+
+	// ⌘F in a plain notebook with text opens the find bar.
+	docWithText := document.New()
+	docWithText.Pages[0].TopLayer().Items = append(docWithText.Pages[0].TopLayer().Items,
+		document.NewText(f32.Pt(100, 100), 14, document.Black, "hello world"))
+	k = newKeyApp(t, docWithText)
+	k.press(kSC, "F")
+	if k.home || !k.findUI.on {
+		t.Fatalf("⌘F in a text notebook: home=%v find bar=%v", k.home, k.findUI.on)
 	}
 }
 

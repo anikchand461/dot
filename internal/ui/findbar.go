@@ -14,7 +14,7 @@ import (
 	"gioui.org/widget/material"
 )
 
-// findState is the find bar: search the text of the PDF pages (⌘F).
+// findState is the find bar: search the text of the notebook or PDF pages (⌘F).
 type findState struct {
 	on                bool
 	field             widget.Editor
@@ -87,7 +87,10 @@ func (a *App) findStatus() (string, bool) {
 	case total == 0 && searching:
 		return "Searching…", false
 	case total == 0 && noText:
-		return "No text in this PDF (scanned?)", true
+		if a.cv.HasPDFText() {
+			return "No text in this PDF (scanned?)", true
+		}
+		return "No searchable text", true
 	case total == 0:
 		return "No matches", true
 	}
@@ -121,7 +124,7 @@ func (a *App) findBar(gtx C) D {
 				m := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 7, Bottom: 7, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					ed := material.Editor(a.th, &s.field, trText("Find in PDF"))
+					ed := material.Editor(a.th, &s.field, trText("Find in notebook"))
 					ed.Color, ed.HintColor, ed.TextSize = cText, cMuted, unit.Sp(14)
 					return ed.Layout(gtx)
 				})
