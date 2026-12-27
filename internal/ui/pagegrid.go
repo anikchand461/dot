@@ -104,6 +104,13 @@ func (a *App) addGridPage() {
 
 func (a *App) pageGridView(gtx C) {
 	a.pageGridClicks(gtx)
+	if !a.pageGrid.on {
+		if _, had := a.popFX[&a.pageGrid]; had {
+			delete(a.popFX, &a.pageGrid)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return
+	}
 	a.pop(gtx, &a.pageGrid, popOpen(&a.pageGrid.on), popDialog(gtx), a.pageGridBody)
 }
 
@@ -289,6 +296,7 @@ func (a *App) pageGridContent(gtx C) D {
 	})
 
 	a.cv.SyncThumbPDFs(visible)
+	a.cv.EvictThumbRasters()
 	a.drawGridGhosts(gtx, geo)
 
 	// Register the viewport-wide pointer area with PassOp so list scrolling
@@ -497,7 +505,19 @@ func (a *App) drawGridCell(gtx C, i int, p *document.Page, geo gridGeo, current,
 	softShadow(gtx, pageR, gtx.Dp(4))
 	cl := clip.UniformRRect(pageR, gtx.Dp(3)).Push(gtx.Ops)
 	tr := op.Affine(f32.AffineId().Offset(area.Min.Mul(-1)).Scale(f32.Point{}, f32.Pt(sc, sc)).Offset(f32.Pt(float32(ox), float32(oy)))).Push(gtx.Ops)
-	a.cv.PageOps(p).Add(gtx.Ops)
+	if img, sz, ok, retry := a.cv.PageThumb(gtx.Now, p, sc); ok {
+		k := p.Width / float32(sz.X)
+		it := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(k, k))).Push(gtx.Ops)
+		img.Filter = paint.FilterLinear
+		img.Add(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		it.Pop()
+	} else {
+		if gtx.Now.Before(retry) {
+			gtx.Execute(op.InvalidateCmd{At: retry})
+		}
+		a.cv.PageOps(p).Add(gtx.Ops)
+	}
 	tr.Pop()
 	cl.Pop()
 	paint.FillShape(gtx.Ops, cBorder, clip.Stroke{Path: clip.UniformRRect(pageR, gtx.Dp(3)).Path(gtx.Ops), Width: 1}.Op())

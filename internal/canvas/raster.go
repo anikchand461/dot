@@ -133,10 +133,29 @@ func (c *Canvas) pageRaster(p *document.Page, scale float32) (paint.ImageOp, ima
 	}
 	fresh := e.ver == p.Version && e.size.X > 0 && e.w >= w
 	if !fresh && !e.pending && c.now.Sub(e.changedAt) >= rasterPause {
-		e.pending = true
-		raster.jobs <- rasterJob{key: p, snap: p.Snapshot(), ver: p.Version, w: w}
+		select {
+		case raster.jobs <- rasterJob{key: p, snap: p.Snapshot(), ver: p.Version, w: w}:
+			e.pending = true
+		default:
+		}
 	}
 	return e.img, e.size, fresh, e.changedAt.Add(rasterPause)
+}
+
+// PageThumb returns a cached thumbnail bitmap of p for scale (px/pt),
+// requesting a background render if needed. Infinite pages return ok=false
+// so callers fall back to vector PageOps.
+func (c *Canvas) PageThumb(now time.Time, p *document.Page, scale float32) (paint.ImageOp, image.Point, bool, time.Time) {
+	if p == nil || p.Infinite {
+		return paint.ImageOp{}, image.Point{}, false, time.Time{}
+	}
+	c.now = now
+	return c.pageRaster(p, scale)
+}
+
+// EvictThumbRasters drops cached page bitmaps not shown recently.
+func (c *Canvas) EvictThumbRasters() {
+	c.evictRasters()
 }
 
 // evictRasters drops pictures not shown for a while.

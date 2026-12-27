@@ -359,6 +359,7 @@ func (a *App) closePageGrid() {
 	g.hitCheck = false
 	g.hitEmpty = false
 	g.hoverIdx = -1
+	delete(a.popFX, &a.pageGrid)
 }
 
 // pruneGridSelection drops pages no longer in the document (e.g. after undo).
