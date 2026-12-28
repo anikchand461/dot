@@ -222,7 +222,6 @@ var actionDefs = []actionDef{
 	{actExportPNG, "Insert & export", "Export the page as PNG…", kb(kSC|kShift, "E")},
 	{actStickers, "Insert & export", "Stickers", kb(kShift, "K")},
 	{actMenu, "Insert & export", "Open the menu", kb(0, "M")},
-	{actSplit, "Insert & export", "Split view", kb(kSC, "\\")},
 
 	{actZoomWin, "View", "Zoom writing window", kb(0, "Z")},
 	{actFitWidth, "View", "Fit the page to the width", kb(0, "W")},

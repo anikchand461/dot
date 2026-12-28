@@ -67,8 +67,16 @@ func TestPhoneBottomNavigation(t *testing.T) {
 	size := image.Pt(412, 915)
 	phoneInteractionFrame(a, r, size)
 
-	// The four tabs are equal widths along the 72dp bottom bar.
-	phoneInteractionTap(r, f32.Pt(154, 879)) // Templates
+	// Unified 5-slot floating pill bar (Home, Notes, +, Templates, More) at y=876.
+	phoneInteractionTap(r, f32.Pt(130, 876)) // Notes
+	for range 3 {
+		phoneInteractionFrame(a, r, size)
+	}
+	if !a.phone.notesView {
+		t.Fatal("Notes tab did not open the notes view")
+	}
+
+	phoneInteractionTap(r, f32.Pt(282, 876)) // Templates
 	for range 3 {
 		phoneInteractionFrame(a, r, size)
 	}
@@ -76,15 +84,7 @@ func TestPhoneBottomNavigation(t *testing.T) {
 		t.Fatal("Templates tab did not open the template gallery")
 	}
 
-	phoneInteractionTap(r, f32.Pt(258, 879)) // Stats
-	for range 3 {
-		phoneInteractionFrame(a, r, size)
-	}
-	if !a.statsUI.on {
-		t.Fatal("Stats tab did not open Analytics")
-	}
-
-	phoneInteractionTap(r, f32.Pt(362, 879)) // More
+	phoneInteractionTap(r, f32.Pt(358, 876)) // More
 	for range 3 {
 		phoneInteractionFrame(a, r, size)
 	}
@@ -98,8 +98,8 @@ func TestPhoneFABCreatesNotebook(t *testing.T) {
 	size := image.Pt(412, 915)
 	phoneInteractionFrame(a, r, size)
 
-	// FAB is 56dp with a 16dp margin above the 72dp navigation bar.
-	phoneInteractionTap(r, f32.Pt(368, 799))
+	// Centered + pill inside the unified bottom navigation bar.
+	phoneInteractionTap(r, f32.Pt(206, 876))
 	for range 3 {
 		phoneInteractionFrame(a, r, size)
 	}
@@ -117,8 +117,8 @@ func TestPhoneTopBarAndToolButtons(t *testing.T) {
 	size := image.Pt(412, 915)
 	phoneInteractionFrame(a, r, size)
 
-	// The menu is the last 48dp target in the full-width top app bar.
-	phoneInteractionTap(r, f32.Pt(375, 37))
+	// The menu is the last 40dp target in the full-width top app bar (below 14dp safe area).
+	phoneInteractionTap(r, f32.Pt(375, 41))
 	phoneInteractionFrame(a, r, size)
 	if !a.showMenu {
 		t.Fatal("top-bar menu button did not open the menu")
@@ -268,5 +268,79 @@ func TestPhoneNotebookLongPressOpensMenu(t *testing.T) {
 	frame()
 	if a.homeUI.noteMenu.path != n.path {
 		t.Fatal("long press did not open the notebook actions menu")
+	}
+}
+
+func TestPhoneInlineSearchOverlay(t *testing.T) {
+	a, r := newPhoneInteractionApp(t)
+	size := image.Pt(412, 915)
+	phoneInteractionFrame(a, r, size)
+
+	// 1. Tap the Home search bar to open inline search (offset by 14dp safe area).
+	phoneInteractionTap(r, f32.Pt(180, 126))
+	for range 3 {
+		phoneInteractionFrame(a, r, size)
+	}
+	if !a.phone.inlineSearch {
+		t.Fatal("tapping search bar did not open inline search")
+	}
+
+	// 2. Tap outside on the dimmed backdrop -> closes inline search.
+	phoneInteractionTap(r, f32.Pt(200, 800))
+	for range 3 {
+		phoneInteractionFrame(a, r, size)
+	}
+	if a.phone.inlineSearch {
+		t.Fatal("tapping dimmed backdrop did not close inline search")
+	}
+
+	// 3. Re-open, type text, tap × to clear, then tap × again to close.
+	phoneInteractionTap(r, f32.Pt(180, 126))
+	for range 3 {
+		phoneInteractionFrame(a, r, size)
+	}
+	a.paletteUI.field.SetText("abc")
+	a.refilterPalette()
+	phoneInteractionFrame(a, r, size)
+
+	a.phone.inlineClearBtn.Click()
+	phoneInteractionFrame(a, r, size)
+	if a.paletteUI.field.Text() != "" {
+		t.Fatalf("first × click did not clear text, got %q", a.paletteUI.field.Text())
+	}
+	if !a.phone.inlineSearch {
+		t.Fatal("first × click closed search instead of clearing text")
+	}
+	a.phone.inlineClearBtn.Click()
+	phoneInteractionFrame(a, r, size)
+	if a.phone.inlineSearch {
+		t.Fatal("second × click did not close empty inline search")
+	}
+
+	// 4. Re-open and click a result row ("Templates") -> closes search & navigates.
+	phoneInteractionTap(r, f32.Pt(180, 126))
+	for range 3 {
+		phoneInteractionFrame(a, r, size)
+	}
+	if !a.phone.inlineSearch {
+		t.Fatal("re-opening inline search failed")
+	}
+	tmplIdx := -1
+	for i, it := range a.paletteUI.found {
+		if it.label == "Templates" {
+			tmplIdx = i
+			break
+		}
+	}
+	if tmplIdx < 0 {
+		t.Fatal("Templates not found in palette items")
+	}
+	a.paletteUI.rows[tmplIdx].Click()
+	phoneInteractionFrame(a, r, size)
+	if a.phone.inlineSearch {
+		t.Fatal("clicking result row did not close inline search")
+	}
+	if !a.homeUI.gallery {
+		t.Fatal("clicking Templates row did not navigate to Templates")
 	}
 }

@@ -35,7 +35,7 @@ func main() {
 		w := new(app.Window)
 		w.Option(app.Title("dot!"))
 		if runtime.GOOS != "android" { // a preview on a computer: a phone's size
-			w.Option(app.Title("dot! · phone preview"), app.Size(unit.Dp(412), unit.Dp(915)))
+			w.Option(app.Title("dot! · phone preview"), app.Size(unit.Dp(412), unit.Dp(915)), app.Decorated(false))
 		}
 		if err := ui.Run(w, "", ui.Options{}); err != nil {
 			log.Print(err)

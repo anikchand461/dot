@@ -184,10 +184,11 @@ func (a *App) openBoard() {
 	a.loadBoard(false)
 }
 
-// loadBoard shows the saved board. The server is asked only when the
-// user presses Refresh (refresh true, at most one every 5 seconds) or
-// there is no saved board yet; the fetch sends the latest stats first,
-// so the user's rank is current.
+// loadBoard shows the saved board and refreshes it from the server when
+// the user presses Refresh (refresh true, at most once every 5 seconds),
+// there is no saved board yet, or the saved board is at least 2 hours
+// old; the fetch sends the latest stats first, so the user's rank is
+// current.
 func (a *App) loadBoard(refresh bool) {
 	b := &a.boardUI
 	if _, in := account.Current(); !in {
@@ -199,10 +200,14 @@ func (a *App) loadBoard(refresh bool) {
 	} else {
 		b.have = false
 	}
-	if !refresh && b.have {
-		return // the saved board, with "Updated … ago"; Refresh fetches a new one
+	stale := !b.have || time.Since(b.at) >= account.BoardRefreshEvery
+	if !refresh && !stale {
+		return // the saved board is fresh; Refresh fetches a new one
 	}
 	if b.loading || refresh && time.Since(b.refreshAt) < 5*time.Second {
+		return
+	}
+	if !refresh && b.have && time.Since(b.refreshAt) < account.BoardRefreshEvery {
 		return
 	}
 	b.refreshAt, b.loading, b.err = time.Now(), true, ""
@@ -264,6 +269,14 @@ func (a *App) boardView(gtx C) D {
 	b.list.Axis = layout.Vertical
 	padDp := pagePad(gtx)
 	_, in := account.Current()
+	if in {
+		if saved, at, ok := account.SavedBoard(b.period); ok && (!b.have || at.After(b.at)) {
+			b.board, b.at, b.have, b.err = saved, at, true, ""
+		}
+		if !b.loading && (!b.have || time.Since(b.at) >= account.BoardRefreshEvery) && time.Since(b.refreshAt) >= account.BoardRefreshEvery {
+			a.loadBoard(false)
+		}
+	}
 
 	rows := []layout.Widget{a.boardHeader}
 	switch {
@@ -355,6 +368,14 @@ func (a *App) boardHeader(gtx C) D {
 	}
 	if b.loading || b.have && gtx.Now.Sub(b.at) < time.Hour {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(30 * time.Second)}) // keep "Updated …" current
+	} else if b.have {
+		next := b.at.Add(account.BoardRefreshEvery)
+		if b.refreshAt.After(b.at) {
+			next = b.refreshAt.Add(account.BoardRefreshEvery)
+		}
+		if next.After(gtx.Now) {
+			gtx.Execute(op.InvalidateCmd{At: next}) // wake up for the 2-hour auto-refresh
+		}
 	}
 	if !in {
 		return a.pageTitle(gtx, "Leaderboard", sub, nil)

@@ -6,7 +6,9 @@ import (
 	"image/color"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/font"
+	"gioui.org/gesture"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -18,6 +20,7 @@ import (
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"dot/internal/canvas"
+	"dot/internal/ink"
 	"dot/internal/settings"
 )
 
@@ -85,6 +88,49 @@ type phoneUI struct {
 	drawerMotion, menuMotion widget.Clickable
 	drawerBlock, menuBlock   widget.Clickable // transparent shields while closing
 	drawerAlpha, menuAlpha   float32
+	notesView                bool // switches between Bento Dashboard and Stacked Notes view
+	topAvatarBtn             widget.Clickable
+	topSearchBtn, topBellBtn widget.Clickable
+	askBtn, startWritingBtn  widget.Clickable
+	allNotesBtn              widget.Clickable
+	quickList                widget.List
+	dayBtns                  [7]widget.Clickable
+	selectedDay              int    // 0 = all days, 1..7 = Sun..Sat
+	expandedPath             string // path of the stacked card pulled out
+	cardOpenBtns             []widget.Clickable
+	cardMenuBtns             []widget.Clickable
+	cardDrags                []gesture.Drag
+	cardDragY                float32
+	cardDragIdx              int
+	penSizeBtns              [3]widget.Clickable
+	styleTab                 int // 0: Stroke, 1: Fill, 2: Arrange
+	styleTabBtns             [3]widget.Clickable
+	dockSlide                struct{} // sliding orange pill key in bottom dock
+	homeEnterAt              time.Time
+	canvasOpenAt             time.Time
+	lastHome                 bool
+	inlineSearch             bool
+	inlineSearchAt           time.Time
+	inlineFocus              bool
+	inlineClearBtn           widget.Clickable
+	inlineGoBtn              widget.Clickable
+	inlineAway               widget.Clickable
+	inlineAnchor             image.Rectangle
+	topSafeDp                unit.Dp
+	bottomSafeDp             unit.Dp
+	styleSheetList           widget.List
+	widthPresetBtns          [4]widget.Clickable
+}
+
+func (a *App) phoneTopSafe(gtx C) int {
+	if a.phone.topSafeDp > 0 {
+		return gtx.Dp(a.phone.topSafeDp) + gtx.Dp(4)
+	}
+	return gtx.Dp(10) + gtx.Dp(4)
+}
+
+func (a *App) phoneBottomSafe(gtx C) int {
+	return max(gtx.Dp(a.phone.bottomSafeDp), gtx.Dp(16))
 }
 
 // phoneCanvasArea is a notebook on a phone. The canvas keeps its own size;
@@ -92,6 +138,19 @@ type phoneUI struct {
 func (a *App) phoneCanvasArea(gtx C) D {
 	size := gtx.Constraints.Max
 	p := &a.phone
+	p.lastHome = false
+	if !motionOff && !p.canvasOpenAt.IsZero() {
+		el := gtx.Now.Sub(p.canvasOpenAt)
+		const dur = 240 * time.Millisecond
+		if el < dur {
+			gtx.Execute(op.InvalidateCmd{})
+			t := easeOutCubic(float32(max(0, el)) / float32(dur))
+			s := 0.94 + 0.06*t
+			cx, cy := float32(size.X)/2, float32(size.Y)/2
+			defer op.Affine(f32.Affine2D{}.Offset(f32.Pt(cx, cy)).Scale(f32.Pt(0, 0), f32.Pt(s, s)).Offset(f32.Pt(-cx, -cy))).Push(gtx.Ops).Pop()
+			defer paint.PushOpacity(gtx.Ops, t).Pop()
+		}
+	}
 	sheet := p.workspaceDrawer || p.moreSheet
 	if p.workspaceBtn.Clicked(gtx) {
 		p.workspaceDrawer, p.moreSheet, p.zoomChipOpen = !p.workspaceDrawer, false, false
@@ -159,19 +218,20 @@ func (a *App) phoneCanvasArea(gtx C) D {
 	_, _, moreA := a.motion(gtx, &p.moreMotion, p.moreSheet)
 	_, _, styleA := a.motion(gtx, &p.styleMotion, styleOpen)
 	editing := a.cv.Editing()
-	const edge = 8
+	const edge = 12
 	e := gtx.Dp(edge)
-	// One bottom dock: a row of buttons, and under it the quick bar for the
-	// current tool when its options are open.
+	botGap := max(gtx.Dp(p.bottomSafeDp), gtx.Dp(12))
+	// One bottom dock: a row of buttons, and under it the vertically stacked
+	// sub-options for the current tool when its options are open.
 	dg := gtx
 	dg.Constraints = layout.Constraints{Max: image.Pt(size.X-2*e, size.Y)}
 	rec := recordWidget(dg, a.phoneDock)
 	dh, dw := rec.dims.Size.Y, rec.dims.Size.X
 	x := (size.X - dw) / 2
-	dock := image.Rectangle{Min: image.Pt(x, size.Y-e-dh), Max: image.Pt(x+dw, size.Y-e)}
+	dock := image.Rectangle{Min: image.Pt(x, size.Y-botGap-dh), Max: image.Pt(x+dw, size.Y-botGap)}
 	if !a.focus && !sheet {
 		t := offset(gtx, dock.Min.X, dock.Min.Y)
-		cl := clip.UniformRRect(image.Rectangle{Max: rec.dims.Size}, min(gtx.Dp(m3RadiusLarge), dh/2)).Push(gtx.Ops)
+		cl := clip.UniformRRect(image.Rectangle{Max: rec.dims.Size}, min(gtx.Dp(20), dh/2)).Push(gtx.Ops)
 		rec.call.Add(gtx.Ops)
 		cl.Pop()
 		t.Pop()
@@ -181,7 +241,9 @@ func (a *App) phoneCanvasArea(gtx C) D {
 	above := unit.Dp(float32(size.Y-dock.Min.Y)/gtx.Metric.PxPerDp) + 8
 
 	// The page / zoom chip sits at the top-right below the top bar.
-	const chipTop, top = 74, 114
+	topSafePx := a.phoneTopSafe(gtx)
+	topSafeDp := unit.Dp(float32(topSafePx) / gtx.Metric.PxPerDp)
+	chipTop, top := topSafeDp+58, topSafeDp+98
 	shown := !editing && !sheet && (a.cfg.KeepButtons || a.showPages || a.showSetup || a.showHelp || a.tourUI.on || a.stickerUI.on)
 	if !a.focus && !sheet {
 		// The upper controls fade and slide up as they tuck away, and back
@@ -191,7 +253,7 @@ func (a *App) phoneCanvasArea(gtx C) D {
 			o := paint.PushOpacity(gtx.Ops, topA)
 			t := op.Offset(image.Pt(0, dy)).Push(gtx.Ops)
 			// A clean top bar: Home, notebook name, undo/redo and menu.
-			a.tourUI.menu = atRect(gtx, layout.NW, layout.UniformInset(edge), a.phoneTopBar)
+			a.tourUI.menu = atRect(gtx, layout.NW, layout.Inset{Top: topSafeDp, Left: edge, Right: edge}, a.phoneTopBar)
 			a.tourUI.zoom = atRect(gtx, layout.NE, layout.Inset{Top: chipTop, Right: edge}, a.phonePageChip)
 			if chipA > 0.001 {
 				at(gtx, layout.NE, layout.Inset{Top: top, Right: edge}, func(gtx C) D {
@@ -284,39 +346,62 @@ func (a *App) phoneCanvasArea(gtx C) D {
 func (a *App) phoneTopBar(gtx C) D {
 	gtx.Constraints.Min = image.Point{}
 	rec := recordWidget(gtx, func(gtx C) D {
-		return layout.Inset{Top: 5, Bottom: 5, Left: 5, Right: 5}.Layout(gtx, func(gtx C) D {
+		return layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D { return a.phoneTopButton(gtx, &a.homeLogo, gHome, false) }),
 				layout.Flexed(1, func(gtx C) D {
-					l := material.Body2(a.th, a.baseName())
-					l.Color, l.TextSize, l.MaxLines = cText, unit.Sp(14), 1
-					return layout.Inset{Left: 4, Right: 4}.Layout(gtx, l.Layout)
+					return layout.Inset{Left: 8, Right: 6}.Layout(gtx, func(gtx C) D {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(func(gtx C) D {
+								ds := gtx.Dp(7)
+								paint.FillShape(gtx.Ops, mobOrange, clip.Ellipse(image.Rectangle{Max: image.Pt(ds, ds)}).Op(gtx.Ops))
+								return D{Size: image.Pt(ds, ds)}
+							}),
+							layout.Rigid(layout.Spacer{Width: 6}.Layout),
+							layout.Flexed(1, func(gtx C) D {
+								l := material.Body2(a.th, a.baseName())
+								l.Color, l.TextSize, l.Font.Weight, l.MaxLines = cText, unit.Sp(14), font.Bold, 1
+								return l.Layout(gtx)
+							}),
+						)
+					})
 				}),
 				layout.Rigid(func(gtx C) D { return a.phoneTopButton(gtx, &a.undoBtn, gUndo, false) }),
+				layout.Rigid(layout.Spacer{Width: 4}.Layout),
 				layout.Rigid(func(gtx C) D { return a.phoneTopButton(gtx, &a.redoBtn, gRedo, false) }),
+				layout.Rigid(layout.Spacer{Width: 4}.Layout),
 				layout.Rigid(func(gtx C) D {
 					return a.phoneTopButton(gtx, &a.phone.topBtn, iconGlyph(icons.NavigationExpandLess), false)
 				}),
+				layout.Rigid(layout.Spacer{Width: 4}.Layout),
 				layout.Rigid(func(gtx C) D { return a.phoneTopButton(gtx, &a.menuBtn, gMenu, a.showMenu) }),
 			)
 		})
 	})
-	surface(gtx, image.Rectangle{Max: rec.dims.Size}, gtx.Dp(m3RadiusLarge))
+	r := image.Rectangle{Max: rec.dims.Size}
+	rad := r.Dy() / 2
+	paint.FillShape(gtx.Ops, color.NRGBA{0, 0, 0, 0x18}, clip.UniformRRect(r.Add(image.Pt(0, gtx.Dp(2))), rad).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, mobCardBG(), clip.UniformRRect(r, rad).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, cBorder, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
 	rec.call.Add(gtx.Ops)
 	return rec.dims
 }
 
 func (a *App) phoneTopButton(gtx C, c *widget.Clickable, g glyph, active bool) D {
-	size := image.Pt(gtx.Dp(m3TouchTarget), gtx.Dp(m3TouchTarget))
+	size := image.Pt(gtx.Dp(40), gtx.Dp(40))
 	return c.Layout(gtx, func(gtx C) D {
 		hover, press, on := a.motion(gtx, c, active)
 		defer pressed(gtx, size, press).Pop()
-		if hover > 0 || press > 0 || on > 0 {
-			bg := m3StateLayer(blend(cSurface2, m3PrimaryContainer(), on), hover, press)
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(m3RadiusExtraLarge)).Op(gtx.Ops))
+		r := image.Rectangle{Max: size}
+		bg := mobPillBG()
+		if active {
+			bg = mobOrange
+		} else if hover > 0 || press > 0 {
+			bg = blend(bg, cText, 0.08*hover+0.14*press)
 		}
-		col := blend(cMuted, cText, on)
-		isz := gtx.Dp(22)
+		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, size.Y/2).Op(gtx.Ops))
+		col := blend(cText, cWhite, on)
+		isz := gtx.Dp(20)
 		t := offset(gtx, (size.X-isz)/2, (size.Y-isz)/2)
 		g(gtx, isz, col)
 		t.Pop()
@@ -324,27 +409,40 @@ func (a *App) phoneTopButton(gtx C, c *widget.Clickable, g glyph, active bool) D
 	})
 }
 
-// phoneDock is the phone's single bottom dock: one pill with the button row
-// (current tool, Tools, Style, More) and, when the current tool has options
-// open, the quick bar underneath in the same pill.
+// phoneDock is the phone's floating bottom dock (#191A24, radius 20dp, 10dp
+// padding) with the primary row on top and vertically stacked sub-options below.
 func (a *App) phoneDock(gtx C) D {
-	return pill(gtx, func(gtx C) D {
-		g0 := gtx
-		g0.Constraints.Min = image.Point{}
-		rowW := recordWidget(g0, a.phoneToolTray).dims.Size.X
-		open := a.showStyle && a.quickFor()
-		target := rowW
-		if open {
-			if qw := recordWidget(g0, a.phoneQuickRow).dims.Size.X; qw > target {
-				target = qw
-			}
-		}
-		target = min(target, gtx.Constraints.Max.X)
-		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(a.phoneToolTray),
-			layout.Rigid(func(gtx C) D { return a.phoneQuickPanel(gtx, target, open) }),
-		)
+	maxW := gtx.Constraints.Max.X
+	open := a.showStyle && a.quickFor()
+	g0 := gtx
+	g0.Constraints.Min = image.Point{}
+	rowW := recordWidget(g0, a.phoneToolTray).dims.Size.X
+	target := rowW
+	if open {
+		target = maxW
+	}
+	target = min(target, maxW)
+
+	rec := recordWidget(gtx, func(gtx C) D {
+		return layout.Inset{Top: 8, Bottom: 8, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+			innerW := max(0, target-gtx.Dp(20))
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(a.phoneToolTray),
+				layout.Rigid(func(gtx C) D { return a.phoneQuickPanel(gtx, innerW, open) }),
+			)
+		})
 	})
+	r := image.Rectangle{Max: rec.dims.Size}
+	rad := min(gtx.Dp(20), r.Dy()/2)
+	dockBG := color.NRGBA{0x19, 0x1A, 0x24, 0xF5}
+	if !mobIsDark() {
+		dockBG = cWhite
+	}
+	softShadow(gtx, r, rad)
+	paint.FillShape(gtx.Ops, dockBG, clip.UniformRRect(r, rad).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, color.NRGBA{0x29, 0x2B, 0x3A, 0xFF}, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
+	rec.call.Add(gtx.Ops)
+	return rec.dims
 }
 
 // phoneQuickPanel is the dock's second row. It eases open and shut: the
@@ -383,17 +481,117 @@ func (a *App) phoneQuickPanel(gtx C, width int, open bool) D {
 	return D{Size: image.Pt(w, h)}
 }
 
-// phoneQuickRow is the dock's second row for the current tool: the pen's
-// types, colours and width, or the shapes' quick options.
+// phoneQuickRow stacks all sub-options vertically line by line inside the
+// floating dock with zero horizontal scrolling.
 func (a *App) phoneQuickRow(gtx C) D {
-	gtx.Constraints.Min = image.Point{}
-	if a.cv.Tool == canvas.Pen {
-		if a.quickState.penStage == 0 {
-			return flow(gtx, a.phonePenChoiceWidgets()...)
+	w := gtx.Constraints.Max.X
+	gtx.Constraints.Min.X = w
+
+	// Row 1 of sub-options: active tool / shape variants.
+	var variantRow layout.Widget
+	switch a.cv.Tool {
+	case canvas.Pen:
+		variantRow = func(gtx C) D {
+			items := make([]layout.Widget, 0, len(ink.StyleOrder)+3)
+			for _, st := range ink.StyleOrder {
+				st := st
+				items = append(items, func(gtx C) D { return a.quickPenType(gtx, st) })
+			}
+			return flowGap(gtx, 4, items...)
 		}
-		return a.phonePenStyle(gtx)
+	case canvas.Shape:
+		variantRow = func(gtx C) D {
+			items := make([]layout.Widget, 0, len(ink.Gallery))
+			for i, k := range ink.Gallery {
+				i, k := i, k
+				items = append(items, func(gtx C) D {
+					return a.shapeTile(gtx, &a.shapeKinds[i], k, a.cv.ShapeKind == k)
+				})
+			}
+			return flowGap(gtx, 4, items...)
+		}
 	}
-	return phoneHorizontalList(gtx, &a.quickList, a.quickItemWidgets())
+
+	// Row 2 of sub-options: all quick color swatches evenly spaced + wheel.
+	colorRow := func(gtx C) D {
+		cur := a.cv.PenColor
+		cur.A = 0xff
+		var kids []layout.FlexChild
+		count := min(8, len(penPalette))
+		for i, c := range penPalette[:count] {
+			i, c := i, c
+			cc := c
+			cc.A = 0xff
+			kids = append(kids, layout.Rigid(func(gtx C) D {
+				return a.phoneSwatch(gtx, &a.colors[i], c, cc == cur)
+			}))
+		}
+		kids = append(kids, layout.Rigid(func(gtx C) D {
+			return a.wheelButton(gtx, &a.customPen, a.showPenPicker)
+		}))
+		row := gtx
+		row.Constraints.Min.X = w
+		return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(row, kids...)
+	}
+
+	// Row 3 of sub-options: stroke width presets (1 · 2 · 4 · 8 pt) + Style…
+	widthRow := func(gtx C) D {
+		presets := []struct {
+			label string
+			pt    float32
+		}{{"1pt", 1.0}, {"2pt", 2.0}, {"4pt", 4.0}, {"8pt", 8.0}}
+		var kids []layout.FlexChild
+		for i, pr := range presets {
+			i, pr := i, pr
+			if a.phone.widthPresetBtns[i].Clicked(gtx) {
+				a.cv.PenWidth = pr.pt
+				a.penW.Value = (pr.pt - 0.8) / 15.2
+			}
+			on := (i == 0 && a.cv.PenWidth < 1.5) ||
+				(i == 1 && a.cv.PenWidth >= 1.5 && a.cv.PenWidth < 3.0) ||
+				(i == 2 && a.cv.PenWidth >= 3.0 && a.cv.PenWidth < 6.0) ||
+				(i == 3 && a.cv.PenWidth >= 6.0)
+			kids = append(kids, layout.Rigid(func(gtx C) D {
+				return a.phone.widthPresetBtns[i].Layout(gtx, func(gtx C) D {
+					m := recordWidget(gtx, func(gtx C) D {
+						return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+							col := mobText2()
+							if on {
+								col = cWhite
+							}
+							return a.text(gtx, pr.label, col, 12)
+						})
+					})
+					sz := m.dims.Size
+					sz.Y = max(sz.Y, gtx.Dp(36))
+					r := image.Rectangle{Max: sz}
+					bg := mobPillBG()
+					if on {
+						bg = mobOrange
+					}
+					paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, gtx.Dp(10)).Op(gtx.Ops))
+					m.call.Add(gtx.Ops)
+					return D{Size: sz}
+				})
+			}))
+		}
+		kids = append(kids, layout.Rigid(func(gtx C) D {
+			return a.phonePopAction(gtx, &a.quickMore, gDropper, false)
+		}))
+		row := gtx
+		row.Constraints.Min.X = w
+		return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(row, kids...)
+	}
+
+	var rows []layout.FlexChild
+	if variantRow != nil {
+		rows = append(rows, layout.Rigid(variantRow))
+	}
+	rows = append(rows,
+		layout.Rigid(func(gtx C) D { return layout.Inset{Top: 8}.Layout(gtx, colorRow) }),
+		layout.Rigid(func(gtx C) D { return layout.Inset{Top: 8}.Layout(gtx, widthRow) }),
+	)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 }
 
 // phoneToolTray is the dock's first row: the current tool, Tools (the tool
@@ -413,20 +611,60 @@ func (a *App) phoneToolTray(gtx C) D {
 	if a.arrowSel {
 		c, g, label, active = &a.arrowBtn, gArrow, "Arrow", true
 	}
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Rigid(func(gtx C) D { return a.phoneToolButton(gtx, c, g, label, active) }),
-		layout.Rigid(vsep),
-		layout.Rigid(func(gtx C) D {
-			return a.phoneToolButton(gtx, &a.phone.workspaceBtn, iconGlyph(icons.ActionBuild), "Tools", a.phone.workspaceDrawer)
-		}),
-		layout.Rigid(func(gtx C) D {
-			return a.phoneToolButton(gtx, &a.styleBtn, gDropper, "Style", a.showStyle)
-		}),
-		layout.Rigid(vsep),
-		layout.Rigid(func(gtx C) D {
-			return a.phoneToolButton(gtx, &a.phone.moreBtn, iconGlyph(icons.NavigationMoreHoriz), "More", a.phone.moreSheet)
-		}),
-	)
+	buttons := []struct {
+		c      *widget.Clickable
+		g      glyph
+		label  string
+		active bool
+	}{
+		{c, g, label, active},
+		{&a.phone.workspaceBtn, iconGlyph(icons.ActionBuild), "Tools", a.phone.workspaceDrawer},
+		{&a.styleBtn, gDropper, "Style", a.showStyle},
+		{&a.phone.moreBtn, iconGlyph(icons.NavigationMoreHoriz), "More", a.phone.moreSheet},
+	}
+	var rects [4]image.Rectangle
+	var calls [4]op.CallOp
+	curX := 0
+	activeIdx := 0
+	for i, b := range buttons {
+		if b.active {
+			activeIdx = i
+		}
+		rec := recordWidget(gtx, func(gtx C) D { return a.phoneToolButton(gtx, b.c, b.g, b.label, b.active) })
+		rects[i] = image.Rectangle{Min: image.Pt(curX, 0), Max: image.Pt(curX+rec.dims.Size.X, rec.dims.Size.Y)}
+		calls[i] = rec.call
+		curX += rec.dims.Size.X
+		if i == 0 || i == 2 {
+			curX += gtx.Dp(2)
+		}
+	}
+	// Sliding colorful active-pill indicator behind the active dock button.
+	dockColor := mobOrange
+	switch activeIdx {
+	case 0:
+		if a.cv.Tool == canvas.Shape {
+			dockColor = mobViolet
+		}
+	case 1:
+		dockColor = mobCyan
+	case 2:
+		dockColor = mobRose
+	case 3:
+		dockColor = mobAmber
+	}
+	ar := rects[activeIdx]
+	sx, sw := a.slideTo(gtx, &a.phone.dockSlide, ar.Min.X, ar.Dx())
+	sr := image.Rectangle{Min: image.Pt(sx, ar.Min.Y), Max: image.Pt(sx+sw, ar.Max.Y)}
+	paint.FillShape(gtx.Ops, dockColor, clip.UniformRRect(sr, gtx.Dp(18)).Op(gtx.Ops))
+
+	maxH := 0
+	for i := range buttons {
+		t := offset(gtx, rects[i].Min.X, 0)
+		calls[i].Add(gtx.Ops)
+		t.Pop()
+		maxH = max(maxH, rects[i].Dy())
+	}
+	return D{Size: image.Pt(curX, maxH)}
 }
 
 // phoneHorizontalList lays out independently scrollable phone controls.
@@ -447,11 +685,30 @@ func (a *App) phoneToolButton(gtx C, c *widget.Clickable, g glyph, label string,
 	return c.Layout(gtx, func(gtx C) D {
 		hover, press, on := a.motion(gtx, c, active)
 		defer pressed(gtx, size, press).Pop()
-		if active || hover > 0 || press > 0 {
-			bg := m3StateLayer(blend(cSurface2, m3PrimaryContainer(), on), hover, press)
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(m3RadiusLarge)).Op(gtx.Ops))
+		r := image.Rectangle{Max: size}
+		rad := gtx.Dp(16)
+		if active {
+			paint.FillShape(gtx.Ops, mobOrange, clip.UniformRRect(r, rad).Op(gtx.Ops))
+			ds := gtx.Dp(5)
+			paint.FillShape(gtx.Ops, cWhite, clip.Ellipse(image.Rectangle{
+				Min: image.Pt(size.X-ds-gtx.Dp(6), gtx.Dp(6)),
+				Max: image.Pt(size.X-gtx.Dp(6), ds+gtx.Dp(6)),
+			}).Op(gtx.Ops))
+		} else {
+			inactiveBG := color.NRGBA{0x23, 0x25, 0x34, 0xFF}
+			if !mobIsDark() {
+				inactiveBG = mobPillBG()
+			}
+			if hover > 0 || press > 0 {
+				inactiveBG = blend(inactiveBG, cWhite, 0.08*hover+0.14*press)
+			}
+			paint.FillShape(gtx.Ops, inactiveBG, clip.UniformRRect(r, rad).Op(gtx.Ops))
 		}
-		col := blend(cMuted, cText, on)
+		inactiveFG := color.NRGBA{0xE2, 0xE4, 0xEC, 0xFF}
+		if !mobIsDark() {
+			inactiveFG = mobText1()
+		}
+		col := blend(inactiveFG, cWhite, on)
 		content := recordWidget(gtx, func(gtx C) D {
 			cg := gtx
 			cg.Constraints.Min.X, cg.Constraints.Max.X = size.X, size.X
@@ -542,290 +799,6 @@ func (a *App) phonePageChip(gtx C) D {
 }
 
 // phoneHome is Home on a phone: a short four-tab bar, a large new-note
-// button, and More for the complete sidebar. Leaderboard and Settings live
-// in More instead of crowding the primary navigation.
-func (a *App) phoneHome(gtx C, shown []*noteInfo, query string) {
-	h := &a.homeUI
-	p := &a.phone
-	size := gtx.Constraints.Max
-	page := a.homePage()
-	if p.drawer && (page != p.drawerPage || !a.home) {
-		p.drawer = false
-	}
-	// Check the outside clickable before Layout: Layout consumes its clicks.
-	// Do this before advancing the motion so closing starts on this frame.
-	if p.drawer && p.drawerAway.Clicked(gtx) {
-		p.drawer = false
-	}
-	_, _, p.drawerAlpha = a.motion(gtx, &p.drawerMotion, p.drawer)
-
-	navs := []struct {
-		g     glyph
-		label string
-		page  string
-		go_   *widget.Clickable
-	}{
-		{gSetup, "Notes", "notebooks", &h.navNotes},
-		{iconGlyph(icons.ActionDashboard), "Templates", "templates", &h.navTemplates},
-		{gAnalytics, "Stats", "analytics", &h.statsBtn},
-		{gMenu, "More", "", nil},
-	}
-	for i, n := range navs {
-		if p.nav[i].Clicked(gtx) {
-			if n.go_ == nil {
-				p.drawer, p.drawerPage = true, page
-			} else {
-				n.go_.Click()
-			}
-			a.redraw()
-		}
-	}
-	fabClicked := p.fab.Clicked(gtx)
-
-	barH := gtx.Dp(64)
-	mg := gtx
-	mg.Constraints = layout.Exact(image.Pt(size.X, size.Y-barH))
-	a.homeShow(mg, shown, query, true)
-
-	// Bottom navigation.
-	t := offset(gtx, 0, size.Y-barH)
-	paint.FillShape(gtx.Ops, m3SurfaceContainerHigh(), clip.Rect{Max: image.Pt(size.X, barH)}.Op())
-	paint.FillShape(gtx.Ops, cBorder, clip.Rect{Max: image.Pt(size.X, gtx.Dp(1))}.Op())
-	w := size.X / len(navs)
-	for i, n := range navs {
-		on := n.page != "" && n.page == page || n.go_ == nil && (p.drawer || page == "leaderboard" || page == "settings")
-		_, _, navOn := a.motion(gtx, &p.nav[i], on)
-		ti := offset(gtx, i*w, 0)
-		ng := gtx
-		ng.Constraints = layout.Exact(image.Pt(w, barH))
-		p.nav[i].Layout(ng, func(gtx C) D {
-			return layout.Center.Layout(gtx, func(gtx C) D {
-				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						r := image.Rectangle{Max: image.Pt(gtx.Dp(64), gtx.Dp(32))}
-						if navOn > 0 {
-							paint.FillShape(gtx.Ops, faded(m3PrimaryContainer(), navOn), clip.UniformRRect(r, r.Dy()/2).Op(gtx.Ops))
-						}
-						col := blend(cMuted, cText, navOn)
-						sz := gtx.Dp(24)
-						tg := offset(gtx, (r.Dx()-sz)/2, (r.Dy()-sz)/2)
-						n.g(gtx, sz, col)
-						tg.Pop()
-						return D{Size: r.Max}
-					}),
-					layout.Rigid(func(gtx C) D {
-						col := blend(cMuted, cText, navOn)
-						return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D { return a.text(gtx, n.label, col, 12) })
-					}),
-				)
-			})
-		})
-		ti.Pop()
-	}
-	t.Pop()
-
-	// A large, unmistakable new-note action.
-	if page == "notebooks" && !p.drawer {
-		fs := gtx.Dp(56)
-		tf := offset(gtx, size.X-fs-gtx.Dp(16), size.Y-barH-fs-gtx.Dp(16))
-		fg := gtx
-		fg.Constraints = layout.Exact(image.Pt(fs, fs))
-		p.fab.Layout(fg, func(gtx C) D {
-			hover, press, _ := a.motion(gtx, &p.fab, false)
-			defer pressed(gtx, image.Pt(fs, fs), press).Pop()
-			r := image.Rectangle{Max: image.Pt(fs, fs)}
-			paint.FillShape(gtx.Ops, color.NRGBA{0, 0, 0, 0x50}, clip.UniformRRect(r.Add(image.Pt(0, gtx.Dp(3))), gtx.Dp(m3RadiusLarge)).Op(gtx.Ops))
-			bg := blend(cAccent, m3OnPrimary(cAccent), 0.08*hover+0.12*press)
-			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, gtx.Dp(m3RadiusLarge)).Op(gtx.Ops))
-			is := gtx.Dp(26)
-			ti := offset(gtx, (fs-is)/2, (fs-is)/2)
-			gAdd(gtx, is, m3OnPrimary(cAccent))
-			ti.Pop()
-			return D{Size: r.Max}
-		})
-		tf.Pop()
-	}
-
-	// More opens the complete sidebar as a drawer. Keep laying out the
-	// outside clickable while it fades out, so a closing drawer cannot be
-	// clicked through. The sidebar slides in from the left with the fade.
-	if p.drawer || p.drawerAlpha > 0.001 {
-		p.drawerAway.Layout(gtx, func(gtx C) D {
-			paint.FillShape(gtx.Ops, faded(color.NRGBA{0, 0, 0, 0x90}, p.drawerAlpha), clip.Rect{Max: size}.Op())
-			return D{Size: size}
-		})
-		dw := min(gtx.Dp(sideW)+gtx.Dp(40), size.X*85/100)
-		sg := gtx
-		sg.Constraints = layout.Exact(image.Pt(dw, size.Y))
-		t := offset(gtx, -int((1-p.drawerAlpha)*float32(dw)), 0)
-		o := paint.PushOpacity(gtx.Ops, p.drawerAlpha)
-		a.homeSidebar(sg, false)
-		o.Pop()
-		t.Pop()
-		if !p.drawer {
-			// The sidebar is still visible, but its buttons must not act
-			// while it is closing. This transparent layer sits above it.
-			blocker := gtx
-			blocker.Constraints = layout.Exact(size)
-			p.drawerBlock.Layout(blocker, func(gtx C) D { return D{Size: size} })
-		}
-	}
-	if fabClicked {
-		// Forward after every layout has finished. Clicking h.newBtn earlier
-		// would let the New tile consume the synthetic click before Home's
-		// click handler gets a chance to act on it.
-		h.newBtn.Click()
-		a.redraw()
-	}
-}
-
-// phoneHomeMain is the quieter phone dashboard. It deliberately leaves out
-// the desktop stats chips and folder tree; those remain available in More.
-func (a *App) phoneHomeMain(gtx C, shown []*noteInfo, query string) D {
-	h := &a.homeUI
-	page := a.homePage()
-	gallery := page == "templates" && h.gallery && query == ""
-	title := "My notebooks"
-	if page == "templates" {
-		title = "Templates"
-	}
-	if query != "" {
-		title = "Search results"
-	}
-	compactHeader := gtx.Constraints.Max.Y < gtx.Dp(500)
-	header := func(gtx C) D {
-		children := []layout.FlexChild{}
-		children = append(children, layout.Rigid(func(gtx C) D {
-			l := material.H5(a.th, title)
-			titleSize := unit.Sp(22)
-			if compactHeader {
-				titleSize = 20
-			}
-			l.Color, l.TextSize, l.Font.Weight = cText, titleSize, font.Bold
-			lines := []layout.FlexChild{layout.Rigid(l.Layout)}
-			if !compactHeader {
-				sub := fmt.Sprintf("%d %s · tap to open", len(shown), plural2(len(shown), "file", "files"))
-				lines = append(lines, layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 3}.Layout(gtx, func(gtx C) D { return a.text(gtx, sub, cMuted, 12) })
-				}))
-			}
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, lines...)
-		}))
-		searchPad := unit.Dp(10)
-		if compactHeader {
-			searchPad = 6
-		}
-		children = append(children, layout.Rigid(func(gtx C) D {
-			return layout.Inset{Top: searchPad, Bottom: searchPad}.Layout(gtx, a.searchBox)
-		}))
-		if query == "" {
-			action := func(c *widget.Clickable, g glyph, label string, primary bool) layout.FlexChild {
-				return layout.Flexed(1, func(gtx C) D { return a.phoneActionTile(gtx, c, g, label, primary) })
-			}
-			children = append(children, layout.Rigid(func(gtx C) D {
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					action(&h.newBtn, gAdd, "New", true),
-					layout.Rigid(layout.Spacer{Width: 8}.Layout),
-					action(&h.openBtn, iconGlyph(iconsFolder), "Open", false),
-					layout.Rigid(layout.Spacer{Width: 8}.Layout),
-					action(&h.pdfBtn, gPDF, "Annotate", false),
-				)
-			}))
-			if !compactHeader && len(h.folders) > 0 {
-				widgets := make([]layout.Widget, 0, len(h.folders))
-				for _, f := range h.folders {
-					f := f
-					widgets = append(widgets, func(gtx C) D { return a.phoneFolderButton(gtx, f) })
-				}
-				children = append(children, layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 12}.Layout(gtx, func(gtx C) D { return flowGap(gtx, 8, widgets...) })
-				}))
-			}
-		}
-		children = append(children, layout.Rigid(func(gtx C) D {
-			heading := "Your notes"
-			if gallery {
-				heading = "Choose a template"
-			}
-			title := func(gtx C) D { return a.sectionTitle(gtx, heading, hueViolet, huePink) }
-			sort := func(gtx C) D {
-				return segmented(gtx, a, []segment{{&h.sortRecent, "Recent", !h.byName}, {&h.sortName, "A–Z", h.byName}})
-			}
-			return layout.Inset{Top: 12, Bottom: 8}.Layout(gtx, func(gtx C) D {
-				if gallery {
-					return title(gtx)
-				}
-				if fitsInRow(gtx, gtx.Dp(16), title, sort) {
-					row := gtx
-					row.Constraints.Min.X = row.Constraints.Max.X
-					return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(row,
-						layout.Rigid(title),
-						layout.Rigid(sort),
-					)
-				}
-				// Very narrow screens get a second row instead of squeezed labels.
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(title),
-					layout.Rigid(func(gtx C) D {
-						return layout.Inset{Top: 8}.Layout(gtx, sort)
-					}),
-				)
-			})
-		}))
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-	}
-	files := func(gtx C) D {
-		if gallery {
-			return a.homeGallery(gtx)
-		}
-		return a.homeFiles(gtx, shown, query, 0)
-	}
-	return a.pageList(gtx, &h.list, []layout.Widget{header, files})
-}
-
-// phoneActionTile is a large Home action with an icon and a short label.
-func (a *App) phoneActionTile(gtx C, c *widget.Clickable, g glyph, label string, primary bool) D {
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(64))
-	return c.Layout(gtx, func(gtx C) D {
-		hover, press, _ := a.motion(gtx, c, false)
-		defer pressed(gtx, size, press).Pop()
-		bg, col := m3SecondaryContainer(), cText
-		if primary {
-			bg, col = cAccent, m3OnPrimary(cAccent)
-		}
-		if hover > 0 {
-			bg = blend(bg, m3OnPrimary(bg), 0.08*hover)
-		}
-		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(m3RadiusLarge)).Op(gtx.Ops))
-
-		// Lay the icon and label out as one vertical group. Fixed y positions
-		// let large font metrics overlap when the phone uses a bigger scale.
-		content := recordWidget(gtx, func(gtx C) D {
-			cg := gtx
-			cg.Constraints.Min.X, cg.Constraints.Max.X = size.X, size.X
-			cg.Constraints.Max.Y = size.Y
-			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(cg,
-				layout.Rigid(func(gtx C) D {
-					isz := gtx.Dp(22)
-					g(gtx, isz, col)
-					return D{Size: image.Pt(isz, isz)}
-				}),
-				layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D {
-						l := material.Body2(a.th, label)
-						l.Color, l.TextSize, l.MaxLines, l.Alignment = col, unit.Sp(12), 1, text.Middle
-						return l.Layout(gtx)
-					})
-				}),
-			)
-		})
-		t := offset(gtx, (size.X-content.dims.Size.X)/2, (size.Y-content.dims.Size.Y)/2)
-		content.call.Add(gtx.Ops)
-		t.Pop()
-		return D{Size: size}
-	})
-}
-
 // phoneFolderButton is a touch-sized folder chip for the dashboard.
 func (a *App) phoneFolderButton(gtx C, f *folderInfo) D {
 	return f.click.Layout(gtx, func(gtx C) D {

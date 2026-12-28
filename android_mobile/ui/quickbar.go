@@ -7,6 +7,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"golang.org/x/exp/shiny/materialdesign/icons"
@@ -63,13 +64,59 @@ func (a *App) quickBar(gtx C) D {
 	return rec.dims
 }
 
-// phonePenChoiceWidgets are the pen types as grid tiles: they wrap into a
-// compact grid instead of requiring a horizontal swipe.
+// phonePenChoiceWidgets are the pen types plus S/M/L thickness dots and
+// 5 quick color swatches right beside the pen tips so users don't have to
+// dig into sub-menus while writing.
 func (a *App) phonePenChoiceWidgets() []layout.Widget {
-	items := make([]layout.Widget, 0, len(ink.StyleOrder))
+	items := make([]layout.Widget, 0, len(ink.StyleOrder)+9)
 	for _, st := range ink.StyleOrder {
 		st := st
 		items = append(items, func(gtx C) D { return a.quickPenType(gtx, st) })
+	}
+	items = append(items, vsep)
+	// S / M / L stroke thickness dots.
+	widths := []struct {
+		label string
+		pt    float32
+		dotDp unit.Dp
+	}{{"S", 1.8, 5}, {"M", 3.6, 8}, {"L", 7.0, 12}}
+	for i, w := range widths {
+		i, w := i, w
+		items = append(items, func(gtx C) D {
+			on := (i == 0 && a.cv.PenWidth < 2.6) ||
+				(i == 1 && a.cv.PenWidth >= 2.6 && a.cv.PenWidth < 5.2) ||
+				(i == 2 && a.cv.PenWidth >= 5.2)
+			if a.phone.penSizeBtns[i].Clicked(gtx) {
+				a.cv.PenWidth = w.pt
+				a.penW.Value = (w.pt - 0.8) / 15.2
+			}
+			sz := image.Pt(gtx.Dp(32), gtx.Dp(32))
+			return a.phone.penSizeBtns[i].Layout(gtx, func(gtx C) D {
+				if on {
+					paint.FillShape(gtx.Ops, faded(mobOrange, 0.22), clip.UniformRRect(image.Rectangle{Max: sz}, sz.Y/2).Op(gtx.Ops))
+				}
+				ds := gtx.Dp(w.dotDp)
+				dr := image.Rectangle{Min: image.Pt((sz.X-ds)/2, (sz.Y-ds)/2), Max: image.Pt((sz.X+ds)/2, (sz.Y+ds)/2)}
+				col := cMuted
+				if on {
+					col = mobOrange
+				}
+				paint.FillShape(gtx.Ops, col, clip.UniformRRect(dr, ds/2).Op(gtx.Ops))
+				return D{Size: sz}
+			})
+		})
+	}
+	items = append(items, vsep)
+	// 5 quick color swatches right beside the pen tips.
+	cur := a.cv.PenColor
+	cur.A = 0xff
+	for i, c := range penPalette[:min(5, len(penPalette))] {
+		i, c := i, c
+		cc := c
+		cc.A = 0xff
+		items = append(items, func(gtx C) D {
+			return a.phoneSwatch(gtx, &a.colors[i], c, cc == cur)
+		})
 	}
 	return items
 }

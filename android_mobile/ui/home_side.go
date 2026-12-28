@@ -130,8 +130,8 @@ func (a *App) sideTop(rail bool) []sidePart {
 		{w: func(gtx C) D { return a.sideBrand(gtx, rail) }},
 		{"new", func(gtx C) D { return a.sideNew(gtx, rail) }},
 		vgap(6),
-		row("pdf", &h.pdfBtn, gPDF, "Annotate PDF", sideLook{}),
-		row("open", &h.openBtn, iconGlyph(iconsFolder), "Open…", sideLook{}),
+		row("pdf", &h.pdfBtn, gPDF, "Annotate PDF", sideLook{icon: mobCyan}),
+		row("open", &h.openBtn, iconGlyph(iconsFolder), "Open…", sideLook{icon: mobEmerald}),
 	}
 	if a.path != "" || !isEmpty(a.doc) {
 		parts = append(parts, row("", &h.backBtn, gUndo, "Back to "+a.baseName(), sideLook{}))
@@ -150,11 +150,11 @@ func (a *App) sideTop(rail bool) []sidePart {
 		label = "…/" + filepath.Base(dir)
 	}
 	parts = append(parts, sidePart{w: a.sideLine},
-		row("", &h.navNotes, gSetup, "Notebooks", sideLook{on: page == "notebooks"}),
-		row("templates", &h.navTemplates, iconGlyph(icons.ActionDashboard), "Templates", sideLook{on: page == "templates"}),
-		row("", &h.statsBtn, gAnalytics, "Analytics", news),
-		row("", &h.boardBtn, gTrophy, "Leaderboard", sideLook{on: page == "leaderboard"}),
-		row("", &h.navSettings, gSettings, "Settings", sideLook{on: page == "settings"}),
+		row("", &h.navNotes, gSetup, "Notebooks", sideLook{on: page == "notebooks", icon: mobOrange}),
+		row("templates", &h.navTemplates, iconGlyph(icons.ActionDashboard), "Templates", sideLook{on: page == "templates", icon: mobViolet}),
+		row("", &h.statsBtn, gAnalytics, "Analytics", sideLook{on: news.on, news: news.news, tip: news.tip, icon: mobCyan}),
+		row("", &h.boardBtn, gTrophy, "Leaderboard", sideLook{on: page == "leaderboard", icon: mobAmber}),
+		row("", &h.navSettings, gSettings, "Settings", sideLook{on: page == "settings", icon: mobRose}),
 		sidePart{w: a.sideLine},
 	)
 	if touchUI { // a tablet: the notebooks live in the app, with no folder to show or choose
@@ -173,7 +173,7 @@ func (a *App) sideTop(rail bool) []sidePart {
 // clicking that switches between .dott and .xopp.
 func (a *App) sideNew(gtx C, rail bool) D {
 	h := &a.homeUI
-	look := sideLook{c1: cAccent, c2: cAccent}
+	look := sideLook{c1: mobOrange, c2: mobOrange}
 	if rail {
 		return a.sideRow(gtx, &h.newBtn, gAdd, "New notebook", true, look)
 	}
@@ -535,25 +535,54 @@ func (a *App) sidePerson(gtx C, rail bool) D {
 	if rail {
 		return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D { return a.homeAvatar(gtx, lv, gtx.Dp(36)) })
 	}
-	return layout.Inset{Top: 2, Bottom: 6, Left: 4}.Layout(gtx, func(gtx C) D {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx C) D { return a.homeAvatar(gtx, lv, gtx.Dp(46)) }),
-			layout.Rigid(layout.Spacer{Width: 10}.Layout),
-			layout.Flexed(1, func(gtx C) D {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(func(gtx C) D {
-						l := material.Body2(a.th, greeting()+".")
-						l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, cText, unit.Sp(13), 1
-						return l.Layout(gtx)
-					}),
-					layout.Rigid(func(gtx C) D {
-						return a.text(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), cMuted, 11.5)
-					}),
-					layout.Rigid(func(gtx C) D {
-						return a.text(gtx, fmt.Sprintf("%s XP to Level %d", stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 11.5)
+	return layout.Inset{Top: 4, Bottom: 6}.Layout(gtx, func(gtx C) D {
+		m := recordWidget(gtx, func(gtx C) D {
+			return layout.Inset{Top: 10, Bottom: 10, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D { return a.homeAvatar(gtx, lv, gtx.Dp(44)) }),
+					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+					layout.Flexed(1, func(gtx C) D {
+						frac := float32(0)
+						if lv.span > 0 {
+							frac = clamp01(float32(lv.into) / float32(lv.span))
+						}
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx C) D {
+								l := material.Body2(a.th, greeting()+".")
+								l.Font.Weight, l.Color, l.TextSize, l.MaxLines = font.SemiBold, mobText1(), unit.Sp(13), 1
+								return l.Layout(gtx)
+							}),
+							layout.Rigid(func(gtx C) D {
+								return a.text(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), mobText2(), 11.5)
+							}),
+							layout.Rigid(func(gtx C) D {
+								return layout.Inset{Top: 5, Bottom: 4}.Layout(gtx, func(gtx C) D {
+									w := gtx.Constraints.Max.X
+									h := gtx.Dp(4)
+									tr := image.Rectangle{Max: image.Pt(w, h)}
+									paint.FillShape(gtx.Ops, mobPillBG(), clip.UniformRRect(tr, h/2).Op(gtx.Ops))
+									fw := max(h, int(float32(w)*frac))
+									paint.FillShape(gtx.Ops, mobAmber, clip.UniformRRect(image.Rectangle{Max: image.Pt(fw, h)}, h/2).Op(gtx.Ops))
+									paint.FillShape(gtx.Ops, faded(mobOrange, 0.75), clip.UniformRRect(image.Rectangle{Min: image.Pt(fw/2, 0), Max: image.Pt(fw, h)}, h/2).Op(gtx.Ops))
+									return D{Size: tr.Max}
+								})
+							}),
+							layout.Rigid(func(gtx C) D {
+								return a.text(gtx, fmt.Sprintf("%s XP to Level %d", stats.Commas(lv.span-lv.into), lv.level+1), mobText2(), 11)
+							}),
+						)
 					}),
 				)
-			}),
-		)
+			})
+		})
+		r := image.Rectangle{Max: m.dims.Size}
+		bg := color.NRGBA{0x1B, 0x1C, 0x26, 0xFF}
+		if !mobIsDark() {
+			bg = mobPillBG()
+		}
+		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, gtx.Dp(14)).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, faded(mobViolet, 0.55), clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(14)).Path(gtx.Ops), Width: 1.2}.Op())
+		m.call.Add(gtx.Ops)
+		return D{Size: r.Max}
 	})
 }

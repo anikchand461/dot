@@ -234,16 +234,6 @@ func (a *App) pageButtonsOn(gtx C, axis layout.Axis) D {
 			return a.iconBtn(gtx, &a.zoomBtn, gZoomWin, a.cv.ZoomWindowOn(), tip("Zoom writing window", actZoomWin))
 		}),
 		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.stickersBtn, gStickers, a.stickerUI.on, "Stickers") }),
-		layout.Rigid(func(gtx C) D {
-			if a.isPane {
-				return D{}
-			}
-			tip := "Split view: a second notebook on the right"
-			if a.pane != nil {
-				tip = "Close the right side"
-			}
-			return a.iconBtn(gtx, &a.splitBtn, gSplit, a.pane != nil, tip)
-		}),
 		layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, &a.helpBtn, gHelp, a.showHelp, tip("Shortcuts", actHelp)) }),
 	)
 }
@@ -1417,14 +1407,40 @@ func (a *App) menuCard(gtx C) D {
 	}
 	return card(gtx, func(gtx C) D {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		ch := []layout.FlexChild{}
-		for i, it := range items {
-			i, it := i, it
-			if !menuItemShown(i) {
-				continue
-			}
-			ch = append(ch, layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuItems[i], it.g, it.label, it.key) }))
+		head := func(title string) layout.FlexChild {
+			return layout.Rigid(func(gtx C) D {
+				return layout.Inset{Left: 8, Top: 8, Bottom: 2}.Layout(gtx, func(gtx C) D { return a.title(gtx, title) })
+			})
 		}
+		divider := layout.Rigid(func(gtx C) D {
+			return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+				paint.FillShape(gtx.Ops, cBorder, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}.Op())
+				return D{Size: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}
+			})
+		})
+		addGroup := func(ch []layout.FlexChild, title string, idxs ...int) []layout.FlexChild {
+			var rows []layout.FlexChild
+			for _, i := range idxs {
+				i := i
+				if !menuItemShown(i) {
+					continue
+				}
+				it := items[i]
+				rows = append(rows, layout.Rigid(func(gtx C) D { return a.menuRow(gtx, &a.menuItems[i], it.g, it.label, it.key) }))
+			}
+			if len(rows) == 0 {
+				return ch
+			}
+			if len(ch) > 0 {
+				ch = append(ch, divider)
+			}
+			ch = append(ch, head(title))
+			return append(ch, rows...)
+		}
+		var ch []layout.FlexChild
+		ch = addGroup(ch, "FILE", 0, 1, 2, 3, 4, 5, 6, 7, 11, 12)
+		ch = addGroup(ch, "INSERT", 8, 9, 10)
+		ch = addGroup(ch, "VIEW", 13, 14, 15)
 		if compactWidth(gtx) {
 			// On a phone the fullscreen button lives here, not in the top bar.
 			fg, flabel := iconGlyph(icons.NavigationFullscreen), "Focus mode"
@@ -1572,7 +1588,7 @@ func (a *App) defaultSummary() string {
 type fontDrop struct {
 	btn   widget.Clickable
 	open  bool
-	items [16]widget.Clickable
+	items [32]widget.Clickable
 	list  widget.List
 }
 
@@ -1902,8 +1918,14 @@ func (a *App) fontDropdown(gtx C, dd *fontDrop, cur string) D {
 	})
 	if dd.open {
 		m := op.Record(gtx.Ops)
-		t := op.Offset(image.Pt(0, d.Size.Y)).Push(gtx.Ops)
-		a.fontMenu(gtx, dd, cur)
+		menu := recordWidget(gtx, func(gtx C) D { return a.fontMenu(gtx, dd, cur) })
+		y := d.Size.Y
+		if compactWidth(gtx) {
+			// Anchor upward above the bottom text toolbar so options never clip off-screen.
+			y = -menu.dims.Size.Y - gtx.Dp(6)
+		}
+		t := op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+		menu.call.Add(gtx.Ops)
 		t.Pop()
 		op.Defer(gtx.Ops, m.Stop())
 	}
@@ -1913,43 +1935,63 @@ func (a *App) fontDropdown(gtx C, dd *fontDrop, cur string) D {
 func (a *App) fontMenu(gtx C, dd *fontDrop, cur string) D {
 	gtx.Constraints.Min = image.Point{}
 	gtx.Constraints.Max.X = gtx.Dp(290)
-	return card(gtx, func(gtx C) D {
-		var rows []layout.FlexChild
-		for k, f := range canvas.Families {
-			k, f := k, f
-			if k == 3 { // built-ins, then handwriting
-				rows = append(rows, layout.Rigid(func(gtx C) D {
-					return layout.Inset{Top: 4, Left: 8}.Layout(gtx, func(gtx C) D { return a.title(gtx, "HANDWRITING") })
-				}))
-			}
-			rows = append(rows, layout.Rigid(func(gtx C) D {
-				return dd.items[k].Layout(gtx, func(gtx C) D {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					m := op.Record(gtx.Ops)
-					dims := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Flexed(1, func(gtx C) D {
-								l := material.Body1(a.th, f.Name)
-								l.Font, l.TextSize, l.Color = canvas.GioFont(f.Name, false, false), unit.Sp(19), cText
-								return l.Layout(gtx)
-							}),
-							layout.Rigid(func(gtx C) D { return a.text(gtx, f.Hint, cMuted, 11) }),
-						)
-					})
-					call := m.Stop()
-					r := image.Rectangle{Max: dims.Size}
-					switch {
-					case f.Name == cur:
-						paint.FillShape(gtx.Ops, color.NRGBA{cAccent.R, cAccent.G, cAccent.B, 0x55}, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
-					case dd.items[k].Hovered():
-						paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
-					}
-					call.Add(gtx.Ops)
-					return dims
-				})
-			}))
+	maxH := gtx.Dp(260)
+	if gtx.Constraints.Max.Y > 0 && gtx.Constraints.Max.Y < maxH {
+		maxH = gtx.Constraints.Max.Y
+	}
+	gtx.Constraints.Max.Y = maxH
+
+	type entry struct {
+		head string
+		idx  int
+		fam  canvas.Family
+	}
+	var entries []entry
+	entries = append(entries, entry{head: "SANS & SERIF", idx: -1})
+	for k, f := range canvas.Families {
+		if k >= len(dd.items) {
+			break
 		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+		if k == 3 {
+			entries = append(entries, entry{head: "HANDWRITING", idx: -1})
+		}
+		entries = append(entries, entry{idx: k, fam: f})
+	}
+
+	dd.list.Axis = layout.Vertical
+	return card(gtx, func(gtx C) D {
+		gtx.Constraints.Max.Y = maxH - gtx.Dp(16)
+		return a.scroll(&dd.list).Layout(gtx, len(entries), func(gtx C, i int) D {
+			e := entries[i]
+			if e.head != "" {
+				return layout.Inset{Top: 6, Bottom: 2, Left: 8}.Layout(gtx, func(gtx C) D { return a.title(gtx, e.head) })
+			}
+			k, f := e.idx, e.fam
+			return dd.items[k].Layout(gtx, func(gtx C) D {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				m := op.Record(gtx.Ops)
+				dims := layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Flexed(1, func(gtx C) D {
+							l := material.Body1(a.th, f.Name)
+							l.Font, l.TextSize, l.Color = canvas.GioFont(f.Name, false, false), unit.Sp(19), cText
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx C) D { return a.text(gtx, f.Hint, cMuted, 11) }),
+					)
+				})
+				call := m.Stop()
+				r := image.Rectangle{Max: dims.Size}
+				switch {
+				case f.Name == cur:
+					paint.FillShape(gtx.Ops, faded(mobOrange, 0.28), clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+				case dd.items[k].Hovered():
+					paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, gtx.Dp(8)).Op(gtx.Ops))
+				}
+				call.Add(gtx.Ops)
+				return dims
+			})
+		})
 	})
 }
 

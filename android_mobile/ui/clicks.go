@@ -307,6 +307,9 @@ func (a *App) handleClicks(gtx C) {
 			dd.open = !dd.open
 		}
 		for i, f := range canvas.FontFamilies {
+			if i >= len(dd.items) {
+				break
+			}
 			if dd.items[i].Clicked(gtx) {
 				fam, dd.open = f, false
 				restyle()

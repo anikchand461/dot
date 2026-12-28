@@ -28,9 +28,10 @@ import (
 // when the network is back.
 
 const (
-	syncFirst  = 5 * time.Minute
-	syncEvery  = 2 * time.Hour
-	maxBackoff = 30 * time.Minute
+	syncFirst         = 5 * time.Minute
+	syncEvery         = 2 * time.Hour
+	BoardRefreshEvery = syncEvery
+	maxBackoff        = 30 * time.Minute
 )
 
 var syncer struct {
@@ -156,6 +157,9 @@ func syncLoop() {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		err := syncOnce(ctx, force)
+		if err == nil {
+			err = refreshBoardIfStale(ctx)
+		}
 		cancel()
 		wait := syncEvery
 		syncer.Lock()
@@ -295,6 +299,25 @@ func FetchBoard(ctx context.Context, period string) (Board, error) {
 	if err := syncOnce(ctx, false); errors.Is(err, ErrSignedOut) {
 		return Board{}, err
 	}
+	return fetchBoard(ctx, period, s)
+}
+
+// refreshBoardIfStale fetches the "all" leaderboard if the saved copy is
+// missing or at least BoardRefreshEvery old, so the board stays current
+// in the background even without clicking Refresh.
+func refreshBoardIfStale(ctx context.Context) error {
+	s, ok := Current()
+	if !ok || stats.Account() != s.User.ID {
+		return nil
+	}
+	if _, at, have := SavedBoard("all"); have && time.Since(at) < BoardRefreshEvery {
+		return nil
+	}
+	_, err := fetchBoard(ctx, "all", s)
+	return err
+}
+
+func fetchBoard(ctx context.Context, period string, s Session) (Board, error) {
 	SavedBoard(period) // loads the saved ones
 	boards.Lock()
 	prev := boards.m[period]

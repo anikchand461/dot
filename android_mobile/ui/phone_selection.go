@@ -16,13 +16,25 @@ import (
 	"dot/internal/canvas"
 )
 
-// phoneSelectionBar is the phone's bounded selection sheet. Actions and
-// colours swipe horizontally; sliders share a row instead of overflowing.
+// phoneSelectionBar is the phone's bounded FloatingShapeToolbar: constrained
+// to min(340dp, screenWidth-24dp) with compact 32dp action pills, 52dp
+// aligned Outline/Fill rows (22dp swatches, 8dp gap), and a single-row
+// Corners + Width slider strip.
 func (a *App) phoneSelectionBar(gtx C, st canvas.SelStyle) D {
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	maxW := min(gtx.Dp(340), gtx.Constraints.Max.X-gtx.Dp(24))
+	if maxW > 0 {
+		gtx.Constraints.Max.X = maxW
+		gtx.Constraints.Min.X = maxW
+	}
 	rows := []layout.FlexChild{
 		layout.Rigid(func(gtx C) D {
 			return phoneHorizontalList(gtx, &a.phone.selActions, a.phoneSelectionActions(st))
+		}),
+		layout.Rigid(func(gtx C) D {
+			return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+				paint.FillShape(gtx.Ops, mobHairline(), clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}.Op())
+				return D{Size: image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))}
+			})
 		}),
 	}
 	gap := func(w layout.Widget) layout.FlexChild {
@@ -47,28 +59,48 @@ func (a *App) phoneSelectionBar(gtx C, st canvas.SelStyle) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 }
 
+func (a *App) phonePopAction(gtx C, c *widget.Clickable, g glyph, active bool) D {
+	hit := gtx.Dp(36)
+	vis := gtx.Dp(32)
+	return c.Layout(gtx, func(gtx C) D {
+		hover, press, on := a.motion(gtx, c, active)
+		defer pressed(gtx, image.Pt(hit, hit), press).Pop()
+		vr := image.Rectangle{Min: image.Pt((hit-vis)/2, (hit-vis)/2), Max: image.Pt((hit+vis)/2, (hit+vis)/2)}
+		if active || hover > 0 || press > 0 {
+			bg := blend(mobPillBG(), mobOrange, on)
+			if hover > 0 || press > 0 {
+				bg = blend(bg, cWhite, 0.08*hover+0.14*press)
+			}
+			paint.FillShape(gtx.Ops, bg, clip.UniformRRect(vr, gtx.Dp(10)).Op(gtx.Ops))
+		}
+		col := blend(mobText2(), mobText1(), max(on, hover))
+		isz := gtx.Dp(18)
+		ti := offset(gtx, (hit-isz)/2, (hit-isz)/2)
+		g(gtx, isz, col)
+		ti.Pop()
+		return D{Size: image.Pt(hit, hit)}
+	})
+}
+
 func (a *App) phoneSelectionActions(st canvas.SelStyle) []layout.Widget {
 	items := []layout.Widget{
-		func(gtx C) D { return a.iconBtn(gtx, &a.selDelete, gDelete, false, "Delete  Del") },
-		func(gtx C) D { return a.iconBtn(gtx, &a.selDup, gCopy, false, tip("Duplicate", actDuplicate)) },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selDelete, gDelete, false) },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selDup, gCopy, false) },
 	}
 	if a.cv.CanCrop() {
-		items = append(items, func(gtx C) D { return a.iconBtn(gtx, &a.selCrop, gCrop, false, "Crop image") })
+		items = append(items, func(gtx C) D { return a.phonePopAction(gtx, &a.selCrop, gCrop, false) })
 	}
 	items = append(items,
-		vsep,
-		func(gtx C) D { return a.iconBtn(gtx, &a.selFront, gFront, false, tip("Bring to front", actFront)) },
-		func(gtx C) D { return a.iconBtn(gtx, &a.selBack, gBack, false, tip("Send to back", actBack)) },
-		func(gtx C) D { return a.iconBtn(gtx, &a.selLock, gLock, false, tip("Lock in place", actLock)) },
-		func(gtx C) D {
-			return a.iconBtn(gtx, &a.selLink, gLink, a.cv.SelectionLink() != "", tip("Link", actLink))
-		},
-		func(gtx C) D { return a.iconBtn(gtx, &a.selSticker, gStar, false, "Save as sticker") },
-		func(gtx C) D { return a.iconBtn(gtx, &a.selExport, gExport, false, "Export selection: PNG or SVG") },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selFront, gFront, false) },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selBack, gBack, false) },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selLock, gLock, false) },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selLink, gLink, a.cv.SelectionLink() != "") },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selSticker, gStar, false) },
+		func(gtx C) D { return a.phonePopAction(gtx, &a.selExport, gExport, false) },
 	)
 	if st.Strokes {
-		items = append(items, vsep, func(gtx C) D {
-			return a.iconBtn(gtx, &a.boxUI.barMore, gSetup, false, "More style options")
+		items = append(items, func(gtx C) D {
+			return a.phonePopAction(gtx, &a.boxUI.barMore, gSetup, false)
 		})
 	}
 	return items
@@ -77,8 +109,9 @@ func (a *App) phoneSelectionActions(st canvas.SelStyle) []layout.Widget {
 func (a *App) phoneColorRow(gtx C, label string, list *widget.List, items []layout.Widget) D {
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			gtx.Constraints.Min.X = gtx.Dp(58)
-			return layout.Inset{Left: 8}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, cMuted, 12) })
+			gtx.Constraints.Min.X = gtx.Dp(52)
+			gtx.Constraints.Max.X = gtx.Dp(52)
+			return layout.Inset{Left: 4}.Layout(gtx, func(gtx C) D { return a.text(gtx, label, mobText2(), 11.5) })
 		}),
 		layout.Flexed(1, func(gtx C) D { return phoneHorizontalList(gtx, list, items) }),
 	)
@@ -180,37 +213,38 @@ func (a *App) phoneBarSlider(gtx C, f *widget.Float, label, value string) D {
 	)
 }
 
-// phoneSwatch is a 48dp target with a smaller visual dot and no extra padding.
+// phoneSwatch is a 36dp hit target with a compact 20dp visual circle and
+// crisp white outer selection ring so 6 swatches fit cleanly without clipping.
 func (a *App) phoneSwatch(gtx C, c *widget.Clickable, col color.NRGBA, active bool) D {
 	return c.Layout(gtx, func(gtx C) D {
-		target, d := gtx.Dp(m3TouchTarget), gtx.Dp(26)
+		target, d := gtx.Dp(36), gtx.Dp(20)
 		r := image.Rectangle{Max: image.Pt(target, target)}
 		dot := image.Rectangle{Max: image.Pt(d, d)}.Add(image.Pt((target-d)/2, (target-d)/2))
 		if active {
-			paint.FillShape(gtx.Ops, cAccent, clip.Ellipse(dot).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, cSurface, clip.Ellipse(dot.Inset(gtx.Dp(2))).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, cWhite, clip.Ellipse(dot).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, mobCardBG(), clip.Ellipse(dot.Inset(gtx.Dp(2))).Op(gtx.Ops))
 		}
 		fill := col
 		fill.A = 0xff
-		paint.FillShape(gtx.Ops, cBorder, clip.Ellipse(dot.Inset(gtx.Dp(4)-1)).Op(gtx.Ops))
-		paint.FillShape(gtx.Ops, fill, clip.Ellipse(dot.Inset(gtx.Dp(4))).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, mobHairline(), clip.Ellipse(dot.Inset(gtx.Dp(3)-1)).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, fill, clip.Ellipse(dot.Inset(gtx.Dp(3))).Op(gtx.Ops))
 		return D{Size: r.Max}
 	})
 }
 
-// phoneNoFillSwatch is the touch-sized counterpart of phoneSwatch.
+// phoneNoFillSwatch is the 36dp touch-sized counterpart of phoneSwatch.
 func (a *App) phoneNoFillSwatch(gtx C, c *widget.Clickable, active bool) D {
 	return c.Layout(gtx, func(gtx C) D {
-		target, d := gtx.Dp(m3TouchTarget), gtx.Dp(26)
+		target, d := gtx.Dp(36), gtx.Dp(22)
 		r := image.Rectangle{Max: image.Pt(target, target)}
 		dot := image.Rectangle{Max: image.Pt(d, d)}.Add(image.Pt((target-d)/2, (target-d)/2))
 		if active {
-			paint.FillShape(gtx.Ops, cAccent, clip.Ellipse(dot).Op(gtx.Ops))
-			paint.FillShape(gtx.Ops, cSurface, clip.Ellipse(dot.Inset(gtx.Dp(2))).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, cWhite, clip.Ellipse(dot).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, mobCardBG(), clip.Ellipse(dot.Inset(gtx.Dp(2))).Op(gtx.Ops))
 		}
-		in := dot.Inset(gtx.Dp(4))
-		paint.FillShape(gtx.Ops, cBorder, clip.Ellipse(in).Op(gtx.Ops))
-		paint.FillShape(gtx.Ops, cSurface, clip.Ellipse(in.Inset(max(1, gtx.Dp(1.5)))).Op(gtx.Ops))
+		in := dot.Inset(gtx.Dp(3))
+		paint.FillShape(gtx.Ops, mobHairline(), clip.Ellipse(in).Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, mobCardBG(), clip.Ellipse(in.Inset(max(1, gtx.Dp(1.5)))).Op(gtx.Ops))
 		var p clip.Path
 		p.Begin(gtx.Ops)
 		p.MoveTo(f32.Pt(float32(in.Max.X-gtx.Dp(3)), float32(in.Min.Y+gtx.Dp(3))))

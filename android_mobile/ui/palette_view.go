@@ -353,11 +353,17 @@ func (a *App) paletteRow(gtx C, i, w int) D {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						sz := gtx.Dp(18)
-						it.icon(gtx, sz, blend(cMuted, cText, on))
-						return D{Size: image.Pt(sz, sz)}
+						bs := gtx.Dp(28)
+						br := image.Rectangle{Max: image.Pt(bs, bs)}
+						ac := paletteBadgeColor(it.label)
+						paint.FillShape(gtx.Ops, faded(ac, 0.22), clip.UniformRRect(br, gtx.Dp(8)).Op(gtx.Ops))
+						sz := gtx.Dp(16)
+						ti := offset(gtx, (bs-sz)/2, (bs-sz)/2)
+						it.icon(gtx, sz, ac)
+						ti.Pop()
+						return D{Size: br.Max}
 					}),
-					layout.Rigid(layout.Spacer{Width: 14}.Layout),
+					layout.Rigid(layout.Spacer{Width: 12}.Layout),
 					layout.Flexed(1, func(gtx C) D {
 						return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 							layout.Rigid(func(gtx C) D { return a.paletteLabel(gtx, it.label) }),
@@ -385,11 +391,34 @@ func (a *App) paletteRow(gtx C, i, w int) D {
 		h := m.dims.Size.Y
 		row := image.Rectangle{Min: image.Pt(gtx.Dp(8), 0), Max: image.Pt(w-gtx.Dp(8), h)}
 		if t := max(on, hover*0.5); t > 0 {
-			paint.FillShape(gtx.Ops, faded(withAlpha(cAccent, 0x22), t), clip.UniformRRect(row, gtx.Dp(8)).Op(gtx.Ops))
+			fill := faded(color.NRGBA{0xFF, 0x5C, 0x1A, 0x29}, t) // rgba(255, 92, 26, 0.16)
+			stroke := faded(color.NRGBA{0xFF, 0x5C, 0x1A, 0x80}, t)
+			paint.FillShape(gtx.Ops, fill, clip.UniformRRect(row, gtx.Dp(8)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, stroke, clip.Stroke{Path: clip.UniformRRect(row, gtx.Dp(8)).Path(gtx.Ops), Width: 1}.Op())
 		}
 		m.call.Add(gtx.Ops)
 		return D{Size: image.Pt(w, h)}
 	})
+}
+
+func paletteBadgeColor(label string) color.NRGBA {
+	l := strings.ToLower(label)
+	switch {
+	case strings.Contains(l, "template"):
+		return mobViolet
+	case strings.Contains(l, "analytics") || strings.Contains(l, "stat"):
+		return mobCyan
+	case strings.Contains(l, "leader") || strings.Contains(l, "board"):
+		return mobAmber
+	case strings.Contains(l, "setting"):
+		return mobRose
+	case strings.Contains(l, "shortcut") || strings.Contains(l, "key"):
+		return mobEmerald
+	case strings.Contains(l, "pdf"):
+		return mobCyan
+	default:
+		return mobOrange
+	}
 }
 
 // paletteLabel is a result's name, the part matching the first word typed

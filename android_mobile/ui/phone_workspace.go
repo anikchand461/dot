@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 
+	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -13,6 +14,9 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 	"golang.org/x/exp/shiny/materialdesign/icons"
+
+	"dot/internal/canvas"
+	"dot/internal/ink"
 )
 
 // phoneBottomSheet is the phone's shared bottom sheet: a dimmed backdrop, a
@@ -29,62 +33,72 @@ func (a *App) phoneBottomSheet(gtx C, title string, close, away *widget.Clickabl
 	alpha = min(alpha, 1)
 	size := gtx.Constraints.Max
 	e := gtx.Dp(8)
-	padX, padY := unit.Dp(14), unit.Dp(10)
-	padXPx, padYPx := gtx.Dp(padX), gtx.Dp(padY)
+	padX, padTop := unit.Dp(12), unit.Dp(8)
+	padXPx, padTopPx := gtx.Dp(padX), gtx.Dp(padTop)
+	padBotPx := a.phoneBottomSafe(gtx)
 	w := size.X - 2*e
-	maxH := size.Y - 2*e
+	maxH := min(size.Y-a.phoneTopSafe(gtx)-e, size.Y*65/100)
 
-	// Dim the canvas and catch taps outside the sheet.
-	paint.FillShape(gtx.Ops, faded(color.NRGBA{0, 0, 0, 0x70}, alpha), clip.Rect{Max: size}.Op())
+	// Dim the canvas (0% -> 45% alpha) and catch taps outside the sheet.
+	paint.FillShape(gtx.Ops, faded(color.NRGBA{0, 0, 0, 0x73}, alpha), clip.Rect{Max: size}.Op())
 	away.Layout(gtx, func(gtx C) D { return D{Size: size} })
 
 	innerW := w - 2*padXPx
-	headH := gtx.Dp(58) // drag handle and title row
+	headerWidget := func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				return layout.Center.Layout(gtx, func(gtx C) D {
+					sz := image.Pt(gtx.Dp(36), gtx.Dp(4))
+					paint.FillShape(gtx.Ops, mobHairline(), clip.UniformRRect(image.Rectangle{Max: sz}, sz.Y/2).Op(gtx.Ops))
+					return D{Size: sz}
+				})
+			}),
+			layout.Rigid(func(gtx C) D {
+				return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Flexed(1, func(gtx C) D {
+							l := material.H6(a.th, title)
+							l.Color, l.TextSize, l.Font.Weight = mobText1(), 16, font.Bold
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, close, gClose, false, "") }),
+					)
+				})
+			}),
+		)
+	}
+	hg := gtx
+	hg.Constraints = layout.Constraints{Max: image.Pt(innerW, maxH)}
+	headH := recordWidget(hg, headerWidget).dims.Size.Y
+
 	var sheetH int
 	if frac > 0 {
-		sheetH = min(maxH, size.Y*frac/100)
+		sheetH = min(size.Y-2*e, size.Y*frac/100)
 	} else {
-		lim := maxH - headH - 2*padYPx
+		lim := max(gtx.Dp(120), maxH-headH-padTopPx-padBotPx)
 		mg := gtx
 		mg.Constraints = layout.Constraints{Max: image.Pt(innerW, lim)}
 		nat := recordWidget(mg, body).dims.Size.Y
-		sheetH = headH + min(nat, lim) + 2*padYPx
+		sheetH = headH + min(nat, lim) + padTopPx + padBotPx
 	}
-	bodyH := max(0, sheetH-headH-2*padYPx)
+	bodyH := max(0, sheetH-headH-padTopPx-padBotPx)
 
 	dy := int((1 - alpha) * float32(gtx.Dp(48)))
 	r := image.Rectangle{Min: image.Pt(e, size.Y-e-sheetH+dy), Max: image.Pt(e+w, size.Y-e+dy)}
 	o := paint.PushOpacity(gtx.Ops, alpha)
 	defer o.Pop()
-	surface(gtx, r, gtx.Dp(22))
+	paint.FillShape(gtx.Ops, mobCardBG(), clip.UniformRRect(r, gtx.Dp(14)).Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, mobHairline(), clip.Stroke{Path: clip.UniformRRect(r, gtx.Dp(14)).Path(gtx.Ops), Width: 1}.Op())
 
-	cl := clip.UniformRRect(r, gtx.Dp(22)).Push(gtx.Ops)
+	cl := clip.UniformRRect(r, gtx.Dp(14)).Push(gtx.Ops)
 	defer cl.Pop()
 	t := op.Offset(r.Min).Push(gtx.Ops)
 	defer t.Pop()
 	g := gtx
 	g.Constraints = layout.Exact(r.Size())
-	layout.Inset{Top: padY, Bottom: padY, Left: padX, Right: padX}.Layout(g, func(gtx C) D {
+	layout.Inset{Top: padTop, Bottom: unit.Dp(float32(padBotPx) / gtx.Metric.PxPerDp), Left: padX, Right: padX}.Layout(g, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx C) D {
-				return layout.Center.Layout(gtx, func(gtx C) D {
-					sz := image.Pt(gtx.Dp(36), gtx.Dp(4))
-					paint.FillShape(gtx.Ops, cBorder, clip.UniformRRect(image.Rectangle{Max: sz}, sz.Y/2).Op(gtx.Ops))
-					return D{Size: sz}
-				})
-			}),
-			layout.Rigid(func(gtx C) D {
-				return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Flexed(1, func(gtx C) D {
-							l := material.H6(a.th, title)
-							l.Color, l.TextSize = cText, 17
-							return l.Layout(gtx)
-						}),
-						layout.Rigid(func(gtx C) D { return a.iconBtn(gtx, close, gClose, false, "Close") }),
-					)
-				})
-			}),
+			layout.Rigid(headerWidget),
 			layout.Rigid(func(gtx C) D {
 				gtx.Constraints.Min.Y = 0
 				gtx.Constraints.Max.Y = bodyH
@@ -177,22 +191,179 @@ func (a *App) phoneMoreSheetBody(gtx C) D {
 	p := &a.phone
 	notebook := []layout.Widget{
 		func(gtx C) D { return a.phoneToolButton(gtx, &p.workspacePages, gPages, "Pages", a.showPages) },
-		func(gtx C) D { return a.phoneToolButton(gtx, &p.workspaceSetup, gSetup, "Setup", a.showSetup) },
-		func(gtx C) D { return a.phoneToolButton(gtx, &p.workspaceStyle, gDropper, "Style", a.showStyle) },
+		func(gtx C) D { return a.phoneToolButton(gtx, &p.workspaceSetup, gSetup, "Paper", a.showSetup) },
 		func(gtx C) D {
-			return a.phoneToolButton(gtx, &p.workspaceActions, visibility, "Actions", a.cfg.KeepButtons)
+			return a.phoneToolButton(gtx, &p.workspaceActions, visibility, "Buttons", a.cfg.KeepButtons)
 		},
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		section("PAGES", pages),
 		section("ZOOM", zoom),
-		section("NOTEBOOK", notebook...),
+		section("PAGE & PAPER", notebook...),
 	)
 }
 
-// phoneStyleSheet shows the full Style panel as a bottom sheet with a drag
-// handle, about three quarters of the screen tall.
+// phoneStyleSheet shows the CompactStyleSheet (wrap-content up to 65% of
+// screen height, with fallback scroll safety) and [Stroke | Fill | Arrange].
 func (a *App) phoneStyleSheet(gtx C, alpha float32) {
 	p := &a.phone
-	a.phoneBottomSheet(gtx, "Style", &p.styleClose, &a.backdrop, nil, 72, alpha, a.stylePanelContent)
+	a.phoneBottomSheet(gtx, "Style", &p.styleClose, &a.backdrop, &p.styleSheetList, 0, alpha, a.phoneStyleSheetBody)
+}
+
+func (a *App) phoneStyleSheetBody(gtx C) D {
+	p := &a.phone
+	for i := range 3 {
+		if p.styleTabBtns[i].Clicked(gtx) {
+			p.styleTab = i
+		}
+	}
+	tabs := segmented(gtx, a, []segment{
+		{&p.styleTabBtns[0], "Stroke", p.styleTab == 0},
+		{&p.styleTabBtns[1], "Fill", p.styleTab == 1},
+		{&p.styleTabBtns[2], "Arrange", p.styleTab == 2},
+	})
+
+	cv := a.cv
+	swatchGrid := func(items []layout.Widget) layout.Widget {
+		return func(gtx C) D {
+			const cols = 6
+			var rows []layout.FlexChild
+			for r := 0; r < len(items); r += cols {
+				if r > 0 {
+					rows = append(rows, layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout))
+				}
+				var rowKids []layout.FlexChild
+				for c := 0; c < cols && r+c < len(items); c++ {
+					if c > 0 {
+						rowKids = append(rowKids, layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout))
+					}
+					rowKids = append(rowKids, layout.Rigid(items[r+c]))
+				}
+				rows = append(rows, layout.Rigid(func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, rowKids...)
+				}))
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+		}
+	}
+
+	var body layout.Widget
+	switch p.styleTab {
+	case 0: // Stroke
+		cur := cv.PenColor
+		cur.A = 0xff
+		var sw []layout.Widget
+		for i, c := range penPalette {
+			i, c := i, c
+			cc := c
+			cc.A = 0xff
+			sw = append(sw, func(gtx C) D { return a.phoneSwatch(gtx, &a.colors[i], c, cc == cur) })
+		}
+		sw = append(sw, func(gtx C) D { return a.wheelButton(gtx, &a.customPen, a.showPenPicker) })
+		sw = append(sw, func(gtx C) D {
+			return a.dropper.Layout(gtx, func(gtx C) D {
+				hit, d := gtx.Dp(36), gtx.Dp(24)
+				paint.FillShape(gtx.Ops, mobPillBG(), clip.Ellipse(image.Rectangle{
+					Min: image.Pt((hit-d)/2, (hit-d)/2), Max: image.Pt((hit+d)/2, (hit+d)/2),
+				}).Op(gtx.Ops))
+				isz := gtx.Dp(14)
+				ti := offset(gtx, (hit-isz)/2, (hit-isz)/2)
+				gDropper(gtx, isz, mobText1())
+				ti.Pop()
+				return D{Size: image.Pt(hit, hit)}
+			})
+		})
+		body = func(gtx C) D {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(swatchGrid(sw)),
+				layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
+						return a.phoneBarSlider(gtx, &a.penW, "Width", fmt.Sprintf("%.1f pt", cv.PenWidth))
+					})
+				}),
+				layout.Rigid(func(gtx C) D { return layout.Inset{Top: 8}.Layout(gtx, a.lineStyleRow) }),
+			)
+		}
+	case 1: // Fill
+		cur := cv.FillColor
+		sel := cv.Tool == canvas.Select
+		known := !sel
+		if sel {
+			st, _ := cv.SelectionStyle()
+			cur, known = st.Fill, st.Fills
+		}
+		solid := cur
+		solid.A = 0xff
+		sw := []layout.Widget{func(gtx C) D {
+			return a.phoneNoFillSwatch(gtx, &a.fillNone, known && cur.A == 0)
+		}}
+		for i, c := range penPalette {
+			i, c := i, c
+			sw = append(sw, func(gtx C) D { return a.phoneSwatch(gtx, &a.fillColors[i], c, known && cur.A > 0 && c == solid) })
+		}
+		sw = append(sw, func(gtx C) D { return a.wheelButton(gtx, &a.customFill, a.showFillPicker) })
+		body = func(gtx C) D {
+			ch := []layout.FlexChild{
+				layout.Rigid(swatchGrid(sw)),
+			}
+			if known && cur.A > 0 {
+				ch = append(ch, layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
+						if sel {
+							return a.phoneBarSlider(gtx, &a.boxUI.barFillOp, "Fill opacity", fmt.Sprintf("%.0f%%", a.boxUI.barFillOp.Value*100))
+						}
+						return a.phoneBarSlider(gtx, &a.fillOpacity, "Fill opacity", fmt.Sprintf("%.0f%%", float32(cur.A)/2.55))
+					})
+				}))
+			}
+			if cv.Tool == canvas.Shape && cv.ShapeKind.Polygonal() {
+				ch = append(ch, layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+						return a.phoneBarSlider(gtx, &a.shapeRound, "Corners", fmt.Sprintf("%.0f%%", a.shapeRound.Value*100))
+					})
+				}))
+			}
+			if cv.Tool == canvas.Shape {
+				ch = append(ch, layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D { return a.toggle(gtx, &a.sketchB, "Hand-drawn look") })
+				}))
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
+		}
+	case 2: // Arrange / Shapes
+		body = func(gtx C) D {
+			var ch []layout.FlexChild
+			if cv.Tool == canvas.Shape {
+				var cs []layout.Widget
+				for i, k := range ink.Gallery {
+					i, k := i, k
+					cs = append(cs, func(gtx C) D { return a.shapeTile(gtx, &a.shapeKinds[i], k, cv.ShapeKind == k) })
+				}
+				ch = append(ch, layout.Rigid(func(gtx C) D { return flow(gtx, cs...) }))
+			}
+			if cv.HasSelection() {
+				ch = append(ch, layout.Rigid(func(gtx C) D {
+					return layout.Inset{Top: 6}.Layout(gtx, func(gtx C) D {
+						return flowGap(gtx, 6,
+							func(gtx C) D { return a.phonePopAction(gtx, &a.selFront, gFront, false) },
+							func(gtx C) D { return a.phonePopAction(gtx, &a.selBack, gBack, false) },
+							func(gtx C) D { return a.phonePopAction(gtx, &a.selDup, gCopy, false) },
+							func(gtx C) D { return a.phonePopAction(gtx, &a.selLock, gLock, false) },
+							func(gtx C) D { return a.phonePopAction(gtx, &a.selDelete, gDelete, false) },
+						)
+					})
+				}))
+			} else if cv.Tool != canvas.Shape {
+				ch = append(ch, layout.Rigid(func(gtx C) D {
+					return a.text(gtx, "Select a shape or stroke to arrange.", mobText2(), 12.5)
+				}))
+			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
+		}
+	}
+
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx C) D { return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return tabs }) }),
+		layout.Rigid(body),
+	)
 }

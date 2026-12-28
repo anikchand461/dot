@@ -230,7 +230,7 @@ func menus(st menuState, native bool) []menubar.Menu {
 		fixed("zoomIn", "Zoom In", kb(kSC, "="), st.home), fixed("zoomOut", "Zoom Out", kb(kSC, "-"), st.home),
 		fixed("zoomFit", "Fit Width", kb(kSC, "0"), st.home), sep,
 		act("Pages", actPages), act("Page Setup", actSetup), act("Zoom Writing Window", actZoomWin),
-		tick(act("Split View", actSplit), st.split), tick(act("Focus Mode", actFocus), st.focus), sep, act(theme, actTheme)}
+		tick(act("Focus Mode", actFocus), st.focus), sep, act(theme, actTheme)}
 	if native {
 		view = append(view, mac(menubar.FullScreen, "Full Screen", binding{}))
 	}

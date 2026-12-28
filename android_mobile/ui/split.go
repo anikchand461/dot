@@ -50,8 +50,9 @@ func (a *App) swapSides() {
 	p.updateTitle()
 }
 
-// toggleSplit opens the right side on Home, or closes it (saving it).
+// toggleSplit is disabled on mobile phones (single-pane only).
 func (a *App) toggleSplit() {
+	return
 	if a.pane != nil {
 		if p := a.pane; p.doc.Dirty {
 			p.saveNow(p.savePath())

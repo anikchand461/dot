@@ -624,6 +624,8 @@ func Run(w *app.Window, path string, opts Options) error {
 			}
 		case app.FrameEvent:
 			idle.lastFrame.Store(time.Now().UnixNano())
+			a.phone.topSafeDp = e.Insets.Top
+			a.phone.bottomSafeDp = e.Insets.Bottom
 			t0 := time.Now()
 			gtx := app.NewContext(&ops, e)
 			a.drainResults()
@@ -1590,7 +1592,7 @@ func (a *App) typing(gtx C) bool {
 		gtx.Source.Focused(&a.homeUI.renameEd) || gtx.Source.Focused(&a.homeUI.tagEdit.ed) || gtx.Source.Focused(&a.exportUI.from) ||
 		gtx.Source.Focused(&a.exportUI.to) || gtx.Source.Focused(&a.linkUI.field) ||
 		gtx.Source.Focused(&a.exportUI.header) || gtx.Source.Focused(&a.statsUI.confirmEd) ||
-		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || a.searchingShortcuts(gtx)
+		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || gtx.Source.Focused(&a.paletteUI.field) || a.phone.inlineSearch || a.searchingShortcuts(gtx)
 }
 
 func (a *App) handleKeys(gtx C) {
