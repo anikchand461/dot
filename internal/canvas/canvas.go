@@ -150,6 +150,7 @@ type Canvas struct {
 	HighlightSnap bool
 	EraserRadius  float32
 	EraserMode    EraserMode
+	NoEraserAnim  bool
 	ShapeKind     ink.Shape
 	// LineStyle is the pen/shape pattern: "", "dash", "dot", "dashdot".
 	LineStyle string

@@ -768,7 +768,7 @@ func (a *App) applySettings() {
 	cv.SnapShapes, cv.PenCrosshair = s.SnapShapes, s.PenCrosshair
 	cv.HighlighterColor, cv.HighlighterWidth = nrgba(s.HighlighterColor), s.HighlighterWidth
 	cv.HighlightSnap = s.HighlightSnap
-	cv.EraserRadius, cv.EraserMode = s.EraserRadius, canvas.EraserMode(s.EraserMode)
+	cv.EraserRadius, cv.EraserMode, cv.NoEraserAnim = s.EraserRadius, canvas.EraserMode(s.EraserMode), s.NoEraserAnim
 	cv.ShapeKind, cv.TextSize = ink.Shape(s.ShapeKind), s.TextSize
 	if s.TextFont != "" {
 		cv.TextFont = s.TextFont
@@ -808,7 +808,7 @@ func (a *App) collectSettings() settings.Settings {
 	s.Sensitivity, s.Smoothing, s.Taper, s.SnapShapes = cv.Ink.Sensitivity, cv.Ink.Smoothing, cv.Ink.Taper, cv.SnapShapes
 	s.HighlighterColor, s.HighlighterWidth = arr(cv.HighlighterColor), cv.HighlighterWidth
 	s.HighlightSnap, s.PenCrosshair = cv.HighlightSnap, cv.PenCrosshair
-	s.EraserRadius, s.EraserMode = cv.EraserRadius, int(cv.EraserMode)
+	s.EraserRadius, s.EraserMode, s.NoEraserAnim = cv.EraserRadius, int(cv.EraserMode), cv.NoEraserAnim
 	s.ShapeKind, s.TextSize, s.ShowPages = int(cv.ShapeKind), cv.TextSize, a.showPages
 	s.TextFont, s.TextBold, s.TextItalic, s.TextUnderline = cv.TextFont, cv.TextBold, cv.TextItalic, cv.TextUnderline
 	s.LineStyle, s.FillColor = cv.LineStyle, arr(cv.FillColor)

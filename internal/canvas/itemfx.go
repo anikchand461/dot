@@ -42,7 +42,7 @@ type bounce struct {
 
 // puffStroke: s was just erased, whole (part: only near at).
 func (c *Canvas) puffStroke(p *document.Page, s *document.Stroke, at f32.Point, whole bool) {
-	if NoMotion {
+	if NoMotion || c.NoEraserAnim {
 		return
 	}
 	f := puff{p: p, at: at, col: s.Color, size: max(c.EraserRadius, 4), start: c.now}

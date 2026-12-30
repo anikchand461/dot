@@ -60,6 +60,7 @@ type settingsState struct {
 	stylePresets                            [3]widget.Clickable
 	styleBold, styleItalic                  widget.Clickable
 	eraseWhole, erasePrecise                widget.Clickable
+	eraseAnim                               widget.Bool
 	penDot, penCross                        widget.Clickable
 	art, labels, askTrash, keepButtons      widget.Bool
 	typingHide                              widget.Bool
@@ -307,9 +308,10 @@ func (a *App) settingsClicks(gtx C) {
 		off *bool
 	}{{&s.motion, &motionOff}, {&s.badges, &a.cfg.NoBadgePops}, {&s.hint, &a.cfg.NoFocusHint}, {&s.updates, &a.cfg.NoUpdateCheck},
 		{&s.art, &a.cfg.NoPenArt}, {&s.labels, &a.cfg.NoFileLabels}, {&s.askTrash, &a.cfg.NoTrashAsk},
-		{&s.typingHide, &a.cfg.NoTypingHide}} {
+		{&s.typingHide, &a.cfg.NoTypingHide}, {&s.eraseAnim, &a.cfg.NoEraserAnim}} {
 		if b.w.Update(gtx) {
 			*b.off = !b.w.Value
+			a.cv.NoEraserAnim = a.cfg.NoEraserAnim
 			keep()
 		} else {
 			b.w.Value = !*b.off
@@ -592,6 +594,7 @@ func (a *App) settingsView(gtx C) D {
 		{"Hide controls while typing", "A text box's format bar steps aside while you type, and comes back after you stop.", on(&s.typingHide, "Hide controls while typing")},
 		{"Format bar delay", "How long after you stop typing the format bar comes back. ⌘. brings it back at once.", pick(delays...)},
 		{"Eraser removes", "", pick(segment{&s.eraseWhole, "Whole strokes", a.cv.EraserMode == canvas.EraseStroke}, segment{&s.erasePrecise, "Only what it touches", a.cv.EraserMode == canvas.ErasePartial})},
+		{"Eraser animation", "Play a sprinkle puff when ink is erased.", on(&s.eraseAnim, "Eraser animation")},
 		{"Pen pointer", "What the pen and highlighter show.", pick(segment{&s.penDot, "Dot", !a.cv.PenCrosshair}, segment{&s.penCross, "System cursor", a.cv.PenCrosshair})},
 		{"Keep buttons in view", "Undo, pages and the rest don't hide in the corners.", on(&s.keepButtons, "Keep buttons in view")},
 		{"Workspace layout", "Where the tool bar sits in a notebook.", pick(

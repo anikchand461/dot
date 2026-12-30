@@ -49,6 +49,8 @@ type Settings struct {
 	NoUpdateCheck bool `json:",omitempty"`
 	// NoMotion turns animations off.
 	NoMotion bool `json:",omitempty"`
+	// NoEraserAnim turns off the sprinkle/puff animation when ink is erased.
+	NoEraserAnim bool `json:",omitempty"`
 	// NoBadgePops: no card for a new badge or level.
 	NoBadgePops bool `json:",omitempty"`
 	// NoFocusHint: no reminder of focus mode when a notebook opens.

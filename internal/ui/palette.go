@@ -209,6 +209,7 @@ var paletteSettings = []paletteSetting{
 	{"Writing", "Hide controls while typing", "", "text format bar controls selection hide show focused typing writing"},
 	{"Writing", "Format bar delay", "", "format bar delay timeout typing hide show controls"},
 	{"Writing", "Eraser removes", "", "eraser whole strokes partial"},
+	{"Writing", "Eraser animation", "", "eraser sprinkle puff particle animation simple"},
 	{"Writing", "Pen pointer", "", "cursor dot crosshair system mouse"},
 	{"Writing", "Keep buttons in view", "", "hide corners always show"},
 	{"Writing", "Workspace layout", "", "workspace dock position top bottom excalidraw alignment"},
