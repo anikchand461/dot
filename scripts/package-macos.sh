@@ -10,6 +10,61 @@ cd "$(dirname "$0")/.."
 VERSION=${VERSION:-0.32.5}
 targets=${1:-"arm64 amd64"}
 
+# Bundle non-system dynamic libraries (e.g. Homebrew libopusfile, libopus,
+# libogg) into dot.app/Contents/Frameworks so the app runs on Macs without
+# Homebrew installed.
+bundle_dylibs() {
+	bin="$1"
+	fw_dir="$2"
+	mkdir -p "$fw_dir"
+
+	queue=$(mktemp)
+	seen=$(mktemp)
+	otool -L "$bin" | tail -n +2 | awk '{print $1}' > "$queue"
+
+	while [ -s "$queue" ]; do
+		next_queue=$(mktemp)
+		while IFS= read -r dep; do
+			case "$dep" in
+			""|/System/*|/usr/lib/*|@*) continue ;;
+			esac
+			if grep -Fxq "$dep" "$seen" 2>/dev/null; then
+				continue
+			fi
+			printf '%s\n' "$dep" >> "$seen"
+			base=$(basename "$dep")
+			dest="$fw_dir/$base"
+			if [ ! -f "$dest" ]; then
+				cp -L "$dep" "$dest"
+				chmod 755 "$dest"
+				install_name_tool -id "@executable_path/../Frameworks/$base" "$dest"
+				otool -L "$dest" | tail -n +2 | awk '{print $1}' >> "$next_queue"
+			fi
+		done < "$queue"
+		mv "$next_queue" "$queue"
+	done
+
+	for target in "$bin" "$fw_dir"/*.dylib; do
+		[ -f "$target" ] || continue
+		otool -L "$target" | tail -n +2 | awk '{print $1}' | while IFS= read -r dep; do
+			case "$dep" in
+			""|/System/*|/usr/lib/*|@*) continue ;;
+			esac
+			base=$(basename "$dep")
+			if [ -f "$fw_dir/$base" ]; then
+				install_name_tool -change "$dep" "@executable_path/../Frameworks/$base" "$target"
+			fi
+		done
+	done
+
+	rm -f "$queue" "$seen"
+
+	for lib in "$fw_dir"/*.dylib; do
+		[ -f "$lib" ] || continue
+		codesign --force --sign - "$lib"
+	done
+}
+
 for arch in $targets; do
 	case $arch in
 	arm64) dir=build/macos-apple-silicon; name=macos-apple-silicon; min=12.0 ;; # Go 1.25+ needs macOS 12
@@ -53,6 +108,8 @@ for arch in $targets; do
 </dict>
 </plist>
 PLIST
+	bundle_dylibs "$APP/Contents/MacOS/dot" "$APP/Contents/Frameworks"
+
 	# Ad-hoc signature so Gatekeeper on this Mac runs it; use a Developer ID
 	# identity + notarisation to distribute to other Macs.
 	codesign --force --deep --sign - "$APP"
