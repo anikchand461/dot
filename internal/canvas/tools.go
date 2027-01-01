@@ -161,6 +161,7 @@ func (c *Canvas) press(gtx layout.Context, e pointer.Event) {
 		}
 		s.Rainbow = c.Tool == Pen && c.PenStyle == ink.Rainbow
 		s.Glitter = c.Tool == Pen && c.PenStyle == ink.Glitter
+		s.Chalk = c.Tool == Pen && c.PenStyle == ink.Chalk
 		c.live, c.snapped = s, false
 		c.lastMove, c.moveAt = gtx.Now, e.Position
 	case Shape:

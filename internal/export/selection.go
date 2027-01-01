@@ -137,6 +137,11 @@ func svgStroke(s *strings.Builder, st *document.Stroke) {
 			fmt.Fprintf(s, `<path d="%s" %s/>`+"\n", polyPath(sp.Poly), svgColor(sp.Color))
 		}
 		return
+	case st.Chalk:
+		for _, sp := range st.ChalkGrains() {
+			fmt.Fprintf(s, `<path d="%s" %s/>`+"\n", polyPath(sp.Poly), svgColor(sp.Color))
+		}
+		return
 	}
 	// The ink is filled as its outline (with pressure and dashes), as on
 	// screen, so it looks the same.

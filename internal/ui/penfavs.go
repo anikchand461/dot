@@ -112,43 +112,77 @@ func (a *App) favButton(gtx C, i int, f settings.PenFav, active bool) D {
 	sz := gtx.Dp(dockSize())
 	d := a.favBtns[i].Layout(gtx, func(gtx C) D {
 		r := image.Rectangle{Max: image.Pt(sz, sz)}
-		// A little sheet of paper, so any ink (even black) shows on it.
-		paper := color.NRGBA{0xee, 0xee, 0xf2, 0xff}
-		if !a.favBtns[i].Hovered() && !active {
-			paper = color.NRGBA{0xdc, 0xdc, 0xe3, 0xff}
+		col := color.NRGBA{f.Color[0], f.Color[1], f.Color[2], 0xff}
+		if f.Highlighter {
+			col.A = 0xa0
+		}
+		// Pick a contrasting tile background so both light (white/yellow) and
+		// dark (black/navy) inks stand out clearly.
+		luma := 0.299*float32(col.R) + 0.587*float32(col.G) + 0.114*float32(col.B)
+		lightInk := luma > 155
+		paper := color.NRGBA{0xe4, 0xe5, 0xec, 0xff}
+		border := color.NRGBA{0xc4, 0xc7, 0xd2, 0xff}
+		numCol := color.NRGBA{0x48, 0x4b, 0x56, 0xff}
+		if a.favBtns[i].Hovered() || active {
+			paper = color.NRGBA{0xf2, 0xf3, 0xf8, 0xff}
+		}
+		if lightInk {
+			paper = color.NRGBA{0x26, 0x29, 0x33, 0xff}
+			border = color.NRGBA{0x46, 0x4a, 0x58, 0xff}
+			numCol = color.NRGBA{0xb4, 0xb8, 0xc4, 0xff}
+			if a.favBtns[i].Hovered() || active {
+				paper = color.NRGBA{0x32, 0x36, 0x42, 0xff}
+			}
 		}
 		tile := r.Inset(gtx.Dp(2))
 		ring := clip.Ellipse(r.Inset(1)).Path(gtx.Ops)
 		if plainDock { // the normal bar's little sheets of paper
 			tile = r.Inset(gtx.Dp(3))
 			paint.FillShape(gtx.Ops, paper, clip.UniformRRect(tile, gtx.Dp(7)).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, border, clip.Stroke{Path: clip.UniformRRect(tile, gtx.Dp(7)).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 			ring = clip.UniformRRect(r.Inset(1), gtx.Dp(9)).Path(gtx.Ops)
 		} else {
 			paint.FillShape(gtx.Ops, paper, clip.Ellipse(tile).Op(gtx.Ops))
+			paint.FillShape(gtx.Ops, border, clip.Stroke{Path: clip.Ellipse(tile).Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
 		}
 		if active {
 			paint.FillShape(gtx.Ops, cAccent, clip.Stroke{Path: ring, Width: float32(gtx.Dp(2))}.Op())
 		}
-		col := color.NRGBA{f.Color[0], f.Color[1], f.Color[2], 0xff}
-		if f.Highlighter {
-			col.A = 0xa0
-		}
-		// A little "s" curve, as thick as the pen (within reason).
+		// A little "s" curve, reflecting the pen's colour, thickness and style.
 		s := float32(sz)
-		w := max(1.5, min(f.Width*float32(gtx.Dp(1))*0.9, s*0.3))
+		w := max(1.8, min(f.Width*float32(gtx.Dp(1))*1.1, s*0.3))
+		stStyle := ink.Style(min(f.Style, len(ink.StyleNames)-1))
 		var pts []f32.Point
 		var ws []float32
-		for k := 0; k <= 24; k++ {
-			t := float32(k) / 24
-			pts = append(pts, f32.Pt(s*0.2+s*0.6*t, s*0.5+s*0.16*float32(math.Sin(float64(t)*2*math.Pi))))
-			ws = append(ws, w)
+		if f.Highlighter {
+			for k := 0; k <= 24; k++ {
+				t := float32(k) / 24
+				pts = append(pts, f32.Pt(s*0.2+s*0.6*t, s*0.48+s*0.16*float32(math.Sin(float64(t)*2*math.Pi))))
+				ws = append(ws, w)
+			}
+		} else {
+			eng := ink.Engine{Cfg: a.cv.Ink, Style: stStyle, Base: w}
+			eng.Cfg.Smoothing = 0
+			ptAt := func(k int) f32.Point {
+				t := float32(k) / 24
+				return f32.Pt(s*0.2+s*0.6*t, s*0.48+s*0.16*float32(math.Sin(float64(t)*2*math.Pi)))
+			}
+			pressAt := func(k int) float32 {
+				t := float32(k) / 24
+				return 0.35 + 0.55*float32(math.Sin(float64(t)*math.Pi))
+			}
+			eng.Begin(ptAt(0), pressAt(0), true, 0)
+			for k := 1; k <= 24; k++ {
+				eng.Add(ptAt(k), pressAt(k), 0.1, 0)
+			}
+			pts, ws = eng.Finish(ptAt(24))
 		}
 		st := &document.Stroke{Color: col, Width: w, Points: pts, Widths: ws,
-			Rainbow: !f.Highlighter && ink.Style(f.Style) == ink.Rainbow, Glitter: !f.Highlighter && ink.Style(f.Style) == ink.Glitter}
+			Rainbow: !f.Highlighter && stStyle == ink.Rainbow, Glitter: !f.Highlighter && stStyle == ink.Glitter, Chalk: !f.Highlighter && stStyle == ink.Chalk}
 		canvas.DrawStroke(gtx.Ops, st)
-		// Its key, small in the corner.
-		nt := op.Offset(image.Pt(tile.Max.X-gtx.Dp(8), tile.Max.Y-gtx.Dp(11))).Push(gtx.Ops)
-		a.rawText(gtx, strconv.Itoa(i+1), color.NRGBA{0x70, 0x72, 0x7c, 0xff}, 8)
+		// Its key, crisp and tucked cleanly inside the bottom-right.
+		nt := op.Offset(image.Pt(tile.Max.X-gtx.Dp(10), tile.Max.Y-gtx.Dp(12))).Push(gtx.Ops)
+		a.rawText(gtx, strconv.Itoa(i+1), numCol, 9)
 		nt.Pop()
 		if a.favBtns[i].Hovered() {
 			kind := "Highlighter"

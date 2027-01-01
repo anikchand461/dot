@@ -790,7 +790,7 @@ func (a *App) penPreview(gtx C) D {
 		col = penPalette[map[bool]int{true: 1, false: 0}[document.IsDark(paper)]]
 	}
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s))).Push(gtx.Ops)
-	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: a.cv.PenWidth, Points: pts, Widths: ws, Rainbow: a.cv.PenStyle == ink.Rainbow, Glitter: a.cv.PenStyle == ink.Glitter})
+	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: a.cv.PenWidth, Points: pts, Widths: ws, Rainbow: a.cv.PenStyle == ink.Rainbow, Glitter: a.cv.PenStyle == ink.Glitter, Chalk: a.cv.PenStyle == ink.Chalk})
 	t.Pop()
 	return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx C) D { return D{Size: image.Pt(w, h)} })
 }

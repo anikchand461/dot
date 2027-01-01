@@ -300,11 +300,17 @@ func strokePath(b *bytes.Buffer, s *document.Stroke, res *resources) {
 		}
 		return
 	}
-	if s.Glitter {
-		base := s.Clone()
-		base.Glitter, base.Fill, base.Color = false, color.NRGBA{}, s.GlitterBase()
-		strokePath(b, base, res)
-		for _, sp := range s.Sparkles() {
+	if s.Glitter || s.Chalk {
+		var grains []document.Sparkle
+		if s.Chalk {
+			grains = s.ChalkGrains()
+		} else {
+			base := s.Clone()
+			base.Glitter, base.Fill, base.Color = false, color.NRGBA{}, s.GlitterBase()
+			strokePath(b, base, res)
+			grains = s.Sparkles()
+		}
+		for _, sp := range grains {
 			b.WriteString("q\n")
 			if sp.Color.A < 255 {
 				alphaState(b, sp.Color.A, res)

@@ -184,6 +184,8 @@ func parseStroke(x xAny) (*Stroke, error) {
 			s.Rainbow = a.Value == "1"
 		case "inkGlitter":
 			s.Glitter = a.Value == "1"
+		case "inkChalk":
+			s.Chalk = a.Value == "1"
 		case "inkLocked":
 			s.Locked = a.Value == "1"
 		case "inkLink":
@@ -445,6 +447,9 @@ func writeStroke(b *bufio.Writer, s *Stroke) {
 	}
 	if s.Glitter {
 		writeAttr(b, "inkGlitter", "1")
+	}
+	if s.Chalk {
+		writeAttr(b, "inkChalk", "1")
 	}
 	if s.Locked {
 		writeAttr(b, "inkLocked", "1")

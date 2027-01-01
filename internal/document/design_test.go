@@ -148,3 +148,15 @@ func TestLockAndUnlimitedRoundTrip(t *testing.T) {
 		t.Fatalf("infinite=%v locked=%v,%v", gp.Infinite, IsLocked(gp.TopLayer().Items[0]), IsLocked(gp.TopLayer().Items[1]))
 	}
 }
+
+func TestChalkGrainsStayPut(t *testing.T) {
+	var pts []f32.Point
+	for x := float32(0); x <= 100; x += 1.2 {
+		pts = append(pts, f32.Pt(x, 50))
+	}
+	s := &Stroke{Color: White, Width: 4, Chalk: true, Points: pts}
+	a, b := s.ChalkGrains(), s.ChalkGrains()
+	if len(a) < 50 || len(a) != len(b) || a[5].Poly[0] != b[5].Poly[0] {
+		t.Fatalf("%d grains, or they moved between draws", len(a))
+	}
+}

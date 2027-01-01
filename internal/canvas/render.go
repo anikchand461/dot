@@ -243,7 +243,7 @@ func drawRuling(ops *op.Ops, r document.Ruling) {
 func DrawStroke(ops *op.Ops, s *document.Stroke) { drawStroke(ops, s, 0) }
 
 func drawStroke(ops *op.Ops, s *document.Stroke, minSeg float32) {
-	if s.Rainbow || s.Glitter {
+	if s.Rainbow || s.Glitter || s.Chalk {
 		drawBatched(ops, []*document.Stroke{s}, minSeg)
 		return
 	}
@@ -308,7 +308,7 @@ func drawItems(ops *op.Ops, items []document.Item, minSeg float32) {
 // is darker where two strokes cross.)
 func joinable(it document.Item) bool {
 	s, ok := it.(*document.Stroke)
-	return ok && s.Color.A == 0xff && s.Fill.A == 0 && !s.Rainbow && !s.Glitter && len(s.Points) > 0
+	return ok && s.Color.A == 0xff && s.Fill.A == 0 && !s.Rainbow && !s.Glitter && !s.Chalk && len(s.Points) > 0
 }
 
 // strokeRun is a run of strokes of one colour, close together: they are
@@ -353,7 +353,7 @@ const rainbowBands = 48
 // isBatched reports whether it can join a run drawn by drawBatched.
 func isBatched(it document.Item) bool {
 	s, ok := it.(*document.Stroke)
-	return ok && (s.Rainbow || s.Glitter) && s.Fill.A == 0
+	return ok && (s.Rainbow || s.Glitter || s.Chalk) && s.Fill.A == 0
 }
 
 // fillBatch gathers shapes by colour and fills each colour once, in the
@@ -433,6 +433,10 @@ func drawBatched(ops *op.Ops, strokes []*document.Stroke, minSeg float32) {
 			base.Glitter, base.Fill = false, color.NRGBA{}
 			ink.addStroke(s.GlitterBase(), base)
 			for _, sp := range s.Sparkles() {
+				sparkles.addPoly(sparkleColor(sp.Color), sp.Poly)
+			}
+		case s.Chalk:
+			for _, sp := range s.ChalkGrains() {
 				sparkles.addPoly(sparkleColor(sp.Color), sp.Poly)
 			}
 		}

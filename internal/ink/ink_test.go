@@ -164,3 +164,66 @@ func TestSampleRateDoesNotChangeInk(t *testing.T) {
 		t.Fatalf("signature width %v at 60 Hz, %v at 240 Hz", w60, w240)
 	}
 }
+
+func TestFreehandBalancedRange(t *testing.T) {
+	// With real pressure: stays within a balanced middle range (no extreme drop-off).
+	e := Engine{Cfg: DefaultConfig(), Base: 1.0, Style: Freehand}
+	e.Begin(f32.Pt(0, 0), 0.0, true, time.Second)
+	e.Add(f32.Pt(10, 0), 0.0, 0.1, time.Second+16*time.Millisecond)
+	e.Add(f32.Pt(20, 10), 1.0, 0.1, time.Second+32*time.Millisecond)
+	for i, w := range e.Widths {
+		if w < 0.2 || w > 1.25 {
+			t.Fatalf("Freehand width[%d]=%v outside balanced range", i, w)
+		}
+	}
+	// Nib angle modulation sits between Ballpoint (none) and Calligraphy (strong).
+	widthAlong := func(st Style, pt f32.Point) float32 {
+		eng := Engine{Cfg: DefaultConfig(), Base: 1.0, Style: st}
+		eng.Begin(f32.Pt(0, 0), 0.5, true, time.Second)
+		eng.Add(pt, 0.5, 0.1, time.Second+16*time.Millisecond)
+		return eng.Widths[len(eng.Widths)-1]
+	}
+	along := f32.Pt(10, -10)  // along 45° nib (thin)
+	across := f32.Pt(10, 10)  // across 45° nib (thick)
+	freeRatio := widthAlong(Freehand, across) / widthAlong(Freehand, along)
+	calliRatio := widthAlong(Calligraphy, across) / widthAlong(Calligraphy, along)
+	if freeRatio <= 1.2 || freeRatio >= calliRatio {
+		t.Fatalf("Freehand across/along ratio=%v, want between 1.2 and Calligraphy (%v)", freeRatio, calliRatio)
+	}
+	// Without real pressure: varies gently with speed rather than staying flat.
+	slow := Engine{Cfg: DefaultConfig(), Base: 1.0, Style: Freehand}
+	slow.Begin(f32.Pt(0, 0), 0.5, false, time.Second)
+	for i := 1; i <= 10; i++ {
+		slow.Add(f32.Pt(float32(i), 0), 0.5, 0.1, time.Second+time.Duration(i*16)*time.Millisecond)
+	}
+	fast := Engine{Cfg: DefaultConfig(), Base: 1.0, Style: Freehand}
+	fast.Begin(f32.Pt(0, 0), 0.5, false, time.Second)
+	for i := 1; i <= 10; i++ {
+		fast.Add(f32.Pt(float32(i*15), 0), 0.5, 0.1, time.Second+time.Duration(i*16)*time.Millisecond)
+	}
+	if slow.Widths[len(slow.Widths)-1] <= fast.Widths[len(fast.Widths)-1] {
+		t.Fatalf("expected slow Freehand stroke (%v) to be wider than fast (%v)",
+			slow.Widths[len(slow.Widths)-1], fast.Widths[len(fast.Widths)-1])
+	}
+}
+
+func TestItalicNibContrast(t *testing.T) {
+	widthAlong := func(st Style, pt f32.Point) float32 {
+		eng := Engine{Cfg: DefaultConfig(), Base: 1.0, Style: st}
+		eng.Begin(f32.Pt(0, 0), 0.5, true, time.Second)
+		eng.Add(pt, 0.5, 0.1, time.Second+16*time.Millisecond)
+		return eng.Widths[len(eng.Widths)-1]
+	}
+	const ang = 28 * math.Pi / 180
+	along := f32.Pt(float32(10*math.Cos(ang)), -float32(10*math.Sin(ang)))
+	across := f32.Pt(float32(10*math.Sin(ang)), float32(10*math.Cos(ang)))
+	italicRatio := widthAlong(Italic, across) / widthAlong(Italic, along)
+	calliRatio := widthAlong(Calligraphy, f32.Pt(10, 10)) / widthAlong(Calligraphy, f32.Pt(10, -10))
+	if italicRatio <= 2.0 || italicRatio >= calliRatio {
+		t.Fatalf("Italic across/along ratio=%v, want between 2.0 and Calligraphy (%v)", italicRatio, calliRatio)
+	}
+	chalkRatio := widthAlong(Chalk, f32.Pt(10, 10)) / widthAlong(Chalk, f32.Pt(10, -10))
+	if chalkRatio <= 1.5 || chalkRatio >= calliRatio {
+		t.Fatalf("Chalk across/along ratio=%v, want light calligraphy between 1.5 and Calligraphy (%v)", chalkRatio, calliRatio)
+	}
+}

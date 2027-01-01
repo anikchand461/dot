@@ -103,9 +103,9 @@ func (a *App) penCard(gtx C, st ink.Style, w int) D {
 
 var (
 	styleTitle = map[ink.Style]string{ink.Fountain: "Fountain", ink.Ballpoint: "Ballpoint", ink.Brush: "Brush", ink.Calligraphy: "Calligraphy",
-		ink.Fineliner: "Fineliner", ink.Marker: "Marker", ink.Signature: "Signature", ink.Rainbow: "Rainbow", ink.Glitter: "Glitter"}
+		ink.Fineliner: "Fineliner", ink.Marker: "Marker", ink.Signature: "Signature", ink.Rainbow: "Rainbow", ink.Glitter: "Glitter", ink.Freehand: "Freehand", ink.Italic: "Italic", ink.Chalk: "Chalk"}
 	styleHint = map[ink.Style]string{ink.Fountain: "Thin ↔ thick", ink.Ballpoint: "Even line", ink.Brush: "Bold & soft", ink.Calligraphy: "Flat nib",
-		ink.Fineliner: "Crisp & fine", ink.Marker: "Thick felt tip", ink.Signature: "Slow = bold", ink.Rainbow: "Every colour", ink.Glitter: "Sparkly gel"}
+		ink.Fineliner: "Crisp & fine", ink.Marker: "Thick felt tip", ink.Signature: "Slow = bold", ink.Rainbow: "Every colour", ink.Glitter: "Sparkly gel", ink.Freehand: "Balanced flow", ink.Italic: "Soft 28° nib", ink.Chalk: "Dusty matte"}
 )
 
 // writeSample writes cursive loops ("ℓℓℓℓ") with natural pressure:
@@ -139,7 +139,7 @@ func (a *App) writeSample(gtx C, st ink.Style, size image.Point, col color.NRGBA
 	}
 	pts, ws := e.Finish(pt(n))
 	t := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(s, s))).Push(gtx.Ops)
-	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: e.Base, Points: pts, Widths: ws, Rainbow: st == ink.Rainbow, Glitter: st == ink.Glitter})
+	canvas.DrawStroke(gtx.Ops, &document.Stroke{Color: col, Width: e.Base, Points: pts, Widths: ws, Rainbow: st == ink.Rainbow, Glitter: st == ink.Glitter, Chalk: st == ink.Chalk})
 	t.Pop()
 }
 
@@ -267,5 +267,22 @@ func drawTip(gtx C, st ink.Style, size int, inkCol color.NRGBA) {
 		poly(penBody, P(0.35, 0.46), P(0.65, 0.46), P(0.55, 0.80), P(0.45, 0.80))
 		poly(silver, P(0.46, 0.80), P(0.54, 0.80), P(0.51, 0.93), P(0.49, 0.93))
 		dot(inkCol, P(0.5, 0.945), 0.018)
+	case ink.Freehand:
+		// Sleek stylus-style pen with a smooth rounded nib.
+		poly(penBody, P(0.35, 0.40), P(0.65, 0.40), P(0.61, 0.62), P(0.39, 0.62))
+		poly(penShine, P(0.39, 0.40), P(0.47, 0.40), P(0.46, 0.62), P(0.41, 0.62))
+		poly(silver, P(0.41, 0.62), P(0.59, 0.62), P(0.53, 0.86), P(0.47, 0.86))
+		dot(inkCol, P(0.5, 0.89), 0.045)
+	case ink.Italic:
+		// Slanted stub/italic nib in silver with a rounded-edge tip.
+		poly(penGrip, P(0.35, 0.40), P(0.65, 0.40), P(0.62, 0.55), P(0.38, 0.55))
+		poly(silverDim, P(0.37, 0.53), P(0.63, 0.53), P(0.61, 0.70), P(0.56, 0.92), P(0.44, 0.96), P(0.39, 0.70))
+		poly(silver, P(0.39, 0.54), P(0.61, 0.54), P(0.595, 0.70), P(0.55, 0.90), P(0.45, 0.94), P(0.405, 0.70))
+		line(inkCol, 0.036, P(0.44, 0.96), P(0.56, 0.92))
+	case ink.Chalk:
+		// Cylindrical pastel/chalk stick with a bevelled dusty tip.
+		poly(inkCol, P(0.37, 0.42), P(0.63, 0.42), P(0.62, 0.86), P(0.38, 0.86))
+		poly(color.NRGBA{0xff, 0xff, 0xff, 0x30}, P(0.41, 0.42), P(0.48, 0.42), P(0.47, 0.86), P(0.41, 0.86))
+		poly(inkCol, P(0.38, 0.86), P(0.62, 0.86), P(0.57, 0.94), P(0.43, 0.94))
 	}
 }

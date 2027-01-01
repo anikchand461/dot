@@ -53,6 +53,8 @@ type Stroke struct {
 	Rainbow bool
 	// Glitter sprinkles sparkles over the ink, like a glitter gel pen.
 	Glitter bool
+	// Chalk draws a matte, grainy chalk-on-blackboard stroke.
+	Chalk bool
 	// Locked items can't be selected, moved, erased or edited.
 	Locked bool
 	// Link makes the stroke clickable: a web address, or "page:<id>".

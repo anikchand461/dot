@@ -505,7 +505,7 @@ type App struct {
 	fmtColorList                                                     widget.List // phone text-color row
 	recent                                                           [8]widget.Clickable
 	colors                                                           [16]widget.Clickable
-	penStyles                                                        [9]widget.Clickable
+	penStyles                                                        [12]widget.Clickable
 	shapeKinds                                                       [11]widget.Clickable
 	lineStyles                                                       [4]widget.Clickable
 	fillNone, customFill                                             widget.Clickable

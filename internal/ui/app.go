@@ -539,7 +539,7 @@ type App struct {
 	fmtColors                                                        [6]widget.Clickable
 	recent                                                           [8]widget.Clickable
 	colors                                                           [16]widget.Clickable
-	penStyles                                                        [9]widget.Clickable
+	penStyles                                                        [12]widget.Clickable
 	shapeKinds                                                       [11]widget.Clickable
 	lineStyles                                                       [4]widget.Clickable
 	fillNone, customFill                                             widget.Clickable

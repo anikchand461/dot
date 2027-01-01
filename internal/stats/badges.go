@@ -20,7 +20,7 @@ type Summary struct {
 }
 
 // PenNames are the pen types, as counted ("pen.<name>").
-var PenNames = []string{"Fountain", "Ballpoint", "Brush", "Calligraphy", "Fineliner", "Marker", "Signature", "Rainbow", "Glitter"}
+var PenNames = []string{"Fountain", "Ballpoint", "Brush", "Calligraphy", "Fineliner", "Marker", "Signature", "Rainbow", "Glitter", "Freehand", "Italic", "Chalk"}
 
 // Summarise works out d's totals and streaks as of now.
 func Summarise(d Data, now time.Time) Summary {

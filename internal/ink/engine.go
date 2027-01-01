@@ -30,12 +30,15 @@ const (
 	Signature                // speed-sensitive: slow is bold, fast is fine
 	Rainbow                  // like Fountain, in colours that cycle along the line
 	Glitter                  // a gel pen with sparkles in the ink
+	Freehand                 // balanced Excalidraw-style pen with gentle taper
+	Italic                   // ~28° stub/italic nib with moderate contrast
+	Chalk                    // broad, matte, grainy chalk stroke
 )
 
-var StyleNames = []string{"Fountain", "Ballpoint", "Brush", "Calligraphy", "Fineliner", "Marker", "Signature", "Rainbow", "Glitter"}
+var StyleNames = []string{"Fountain", "Ballpoint", "Brush", "Calligraphy", "Fineliner", "Marker", "Signature", "Rainbow", "Glitter", "Freehand", "Italic", "Chalk"}
 
 // StyleOrder is the display and cycling order for pen styles.
-var StyleOrder = []Style{Ballpoint, Fountain, Brush, Calligraphy, Fineliner, Marker, Signature, Rainbow, Glitter}
+var StyleOrder = []Style{Ballpoint, Fountain, Brush, Calligraphy, Freehand, Italic, Fineliner, Marker, Chalk, Signature, Rainbow, Glitter}
 
 // NextStyle returns the style after s in StyleOrder.
 func NextStyle(s Style) Style {
@@ -76,6 +79,12 @@ func (s Style) widthRange() (lo, hi float32) {
 		return 0.3, 1.7
 	case Glitter:
 		return 1.1, 1.7
+	case Freehand:
+		return 0.72, 1.22
+	case Italic:
+		return 0.62, 1.28
+	case Chalk:
+		return 0.78, 1.40
 	}
 	return 0.15, 1.9
 }
@@ -171,6 +180,32 @@ func (e *Engine) width(p float32, dir f32.Point) float32 {
 		// Speed, not pressure: lingering pools ink, a quick flick is hairline.
 		slow := 1 - clamp(e.speed/5, 0, 1)
 		w = e.Base * (lo + (hi-lo)*slow*slow)
+	}
+	if e.Style == Freehand {
+		if !e.real {
+			// Without hardware pressure (mouse/touch), vary width gently by speed.
+			slow := 1 - clamp(e.speed/6, 0, 1)
+			w = e.Base * (lo + (hi-lo)*slow)
+		}
+		if dir != (f32.Point{}) {
+			// Mild 45° nib: halfway between Ballpoint (even) and Calligraphy (0.15..1.0).
+			nib := f32.Pt(float32(math.Sqrt2/2), -float32(math.Sqrt2/2))
+			cross := float32(math.Abs(float64(dir.X*nib.Y - dir.Y*nib.X)))
+			w *= 0.58 + 0.42*cross
+		}
+	}
+	if e.Style == Italic && dir != (f32.Point{}) {
+		// A ~28° stub/italic nib: softer contrast than Calligraphy.
+		const ang = 28 * math.Pi / 180
+		nib := f32.Pt(float32(math.Cos(ang)), -float32(math.Sin(ang)))
+		cross := float32(math.Abs(float64(dir.X*nib.Y - dir.Y*nib.X)))
+		w *= 0.38 + 0.62*cross
+	}
+	if e.Style == Chalk && dir != (f32.Point{}) {
+		// Real chalk held at an angle: light calligraphy for both fine and broad lines.
+		nib := f32.Pt(float32(math.Sqrt2/2), -float32(math.Sqrt2/2))
+		cross := float32(math.Abs(float64(dir.X*nib.Y - dir.Y*nib.X)))
+		w *= 0.48 + 0.52*cross
 	}
 	if e.Style == Calligraphy && dir != (f32.Point{}) {
 		// A flat nib held at 45°: thin along the nib, full across it.
