@@ -466,6 +466,8 @@ func drawBatched(ops *op.Ops, strokes []*document.Stroke, minSeg float32) {
 				sparkles.addPoly(sparkleColor(sp.Color), sp.Poly)
 			}
 		case s.Chalk:
+			base := s.ChalkBase()
+			ink.addStroke(base.Color, base)
 			for _, sp := range s.ChalkQuads() {
 				sparkles.addQuad(sparkleColor(sp.Color), sp.Poly)
 			}

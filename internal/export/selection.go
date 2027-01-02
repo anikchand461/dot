@@ -138,6 +138,7 @@ func svgStroke(s *strings.Builder, st *document.Stroke) {
 		}
 		return
 	case st.Chalk:
+		svgStroke(s, st.ChalkBase())
 		for _, sp := range st.ChalkGrains() {
 			fmt.Fprintf(s, `<path d="%s" %s/>`+"\n", polyPath(sp.Poly), svgColor(sp.Color))
 		}

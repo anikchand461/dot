@@ -14,7 +14,20 @@ type ChalkGrain struct {
 	Color color.NRGBA
 }
 
-const chalkBands = 5
+const chalkBands = 2
+
+// ChalkBase returns the matte inner core stroke drawn beneath the ragged
+// chalk edge grains, replacing 3 dense interior grain bands with 1 path.
+func (s *Stroke) ChalkBase() *Stroke {
+	base := s.Clone()
+	base.Chalk, base.Fill = false, color.NRGBA{}
+	base.Color.A = uint8(float32(s.Color.A) * 0.92)
+	base.Width = s.Width * 0.54
+	for i := range base.Widths {
+		base.Widths[i] *= 0.54
+	}
+	return base
+}
 
 type chalkCache struct {
 	ok     bool
@@ -67,7 +80,7 @@ func (s *Stroke) ChalkQuads() []ChalkGrain {
 		u := d.Div(l)
 		n := f32.Pt(-u.Y, u.X)
 		w := s.WidthAt(i)
-		step := max(0.28, w*0.24)
+		step := max(0.65, w*0.48)
 		t := next
 		for ; t < l; t += step {
 			pos := arc + t
@@ -78,30 +91,23 @@ func (s *Stroke) ChalkQuads() []ChalkGrain {
 			center = center.Add(n.Mul(wobble))
 
 			for band := range chalkBands {
-				// Normalized position across the nib (-1 .. +1).
-				frac := float32(band)/float32(chalkBands-1)*2 - 1
-				isEdge := band == 0 || band == chalkBands-1
+				// Left (-1) and right (+1) ragged chalk edges around the core.
+				frac := float32(band)*2 - 1
 
-				// Longitudinal dry-brush skip wave: inner ribs stay mostly solid,
-				// outer ribs break into uneven streaks and gaps.
+				// Longitudinal dry-brush skip wave so outer edges break into
+				// uneven streaks and gaps.
 				wave := math.Sin(float64(pos)*0.22+cc.phase[band]) +
 					0.65*math.Sin(float64(pos)*0.61+cc.phase[band]*1.7) +
 					0.45*float64(nextRNG(&rngState))
-				thresh := -0.85
-				if isEdge {
-					thresh = -0.15
-				}
+				const thresh = -0.20
 				if wave < thresh {
 					continue
 				}
 
-				lat := frac*w*0.38 + nextRNG(&rngState)*w*0.07
+				lat := frac*w*0.34 + nextRNG(&rngState)*w*0.08
 				at := center.Add(n.Mul(lat))
-				rx := step * (0.72 + 0.35*(nextRNG(&rngState)+1)/2)
-				ry := max(0.18, w*(0.13+0.08*(nextRNG(&rngState)+1)/2))
-				if isEdge {
-					ry *= 0.78
-				}
+				rx := step * (0.70 + 0.35*(nextRNG(&rngState)+1)/2)
+				ry := max(0.22, w*(0.15+0.08*(nextRNG(&rngState)+1)/2))
 
 				c := s.Color
 				if wave < thresh+0.45 {

@@ -303,6 +303,8 @@ func strokePath(b *bytes.Buffer, s *document.Stroke, res *resources) {
 	if s.Glitter || s.Chalk {
 		var grains []document.Sparkle
 		if s.Chalk {
+			base := s.ChalkBase()
+			strokePath(b, base, res)
 			grains = s.ChalkGrains()
 		} else {
 			base := s.Clone()
