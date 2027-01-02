@@ -594,6 +594,7 @@ var windowSeq atomic.Int64
 // Run drives one window until it closes. path may be empty. Each window
 // has its own document, undo history and tools.
 func Run(w *app.Window, path string, opts Options) error {
+	canvas.SetExtraFontFiles(i18n.LoadInstalled())
 	th := material.NewTheme()
 	th.Shaper = canvas.NewShaper() // includes the text-tool fonts (Sans, Serif, Mono)
 	th.Palette = material.Palette{Fg: cText, Bg: cSurface, ContrastBg: cAccent, ContrastFg: cWhite}

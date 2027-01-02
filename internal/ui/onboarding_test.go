@@ -69,6 +69,14 @@ func TestOnboardingDoesNotOpenOnLaterUpdate(t *testing.T) {
 func TestOnboardingLanguageIsSavedAndTranslated(t *testing.T) {
 	useOnboardingVersion(t)
 	t.Setenv("HOME", t.TempDir())
+	i18n.SetDir(t.TempDir())
+	t.Cleanup(func() {
+		i18n.SetDir("")
+		i18n.Set(i18n.English)
+	})
+	installUIPack(t, i18n.Hindi, `{"Settings":"सेटिंग्स"}`)
+	installUIPack(t, i18n.French, `{"Settings":"Paramètres"}`)
+
 	a := shapeApp(t)
 	a.setLanguage(i18n.Hindi)
 	if got := settings.Load().Language; got != "hi" {

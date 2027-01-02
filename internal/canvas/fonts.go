@@ -2,7 +2,9 @@ package canvas
 
 import (
 	"embed"
+	"os"
 	"strings"
+	"sync"
 
 	"gioui.org/font"
 	"gioui.org/font/gofont"
@@ -12,6 +14,19 @@ import (
 	"github.com/go-fonts/liberation/liberationserifitalic"
 	"github.com/go-fonts/liberation/liberationserifregular"
 )
+
+var (
+	extraFontsMu sync.RWMutex
+	extraFonts   []string
+)
+
+// SetExtraFontFiles registers downloaded language-pack font files (e.g.
+// Bengali, Devanagari, CJK) to be loaded into the text shaper.
+func SetExtraFontFiles(paths []string) {
+	extraFontsMu.Lock()
+	extraFonts = append([]string(nil), paths...)
+	extraFontsMu.Unlock()
+}
 
 // Handwriting fonts, all SIL Open Font License (see fonts/OFL-*.txt).
 //
@@ -116,6 +131,17 @@ func collection() []font.FontFace {
 		add(FontFile(f.Name, false), font.Font{Typeface: f.Typeface})
 		if f.Bold != "" {
 			add(FontFile(f.Name, true), font.Font{Typeface: f.Typeface, Weight: font.Bold})
+		}
+	}
+	// Downloaded language-pack fallback fonts (not embedded in the binary).
+	extraFontsMu.RLock()
+	paths := append([]string(nil), extraFonts...)
+	extraFontsMu.RUnlock()
+	for i, p := range paths {
+		if data, err := os.ReadFile(p); err == nil {
+			face := font.Typeface("dot-lang-" + string(rune('a'+i)))
+			add(data, font.Font{Typeface: face})
+			add(data, font.Font{Typeface: face, Weight: font.Bold})
 		}
 	}
 	return faces

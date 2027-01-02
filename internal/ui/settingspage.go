@@ -43,7 +43,12 @@ type settingsState struct {
 	themeDrop                               widget.Clickable
 	themeOpen                               bool
 	themeList                               widget.List
-	languages                               [3]widget.Clickable
+	languages                               [9]widget.Clickable
+	langDelete                              [9]widget.Clickable
+	langDrop                                widget.Clickable
+	langOpen                                bool
+	langList                                widget.List
+	langBusy                                i18n.Language
 	saves                                   [len(autosaves)]widget.Clickable
 	typingDelay                             [len(typingHideDelays)]widget.Clickable
 	motion, badges, hint, updates           widget.Bool
@@ -120,7 +125,7 @@ func (a *App) openSettings() {
 		a.showMenu, a.showStyle, a.showHelp = false, false, false
 		s.over = true
 	}
-	s.resetBy, s.saved, s.themeOpen = time.Time{}, a.penPrefs(), false
+	s.resetBy, s.saved, s.themeOpen, s.langOpen = time.Time{}, a.penPrefs(), false, false
 	s.list.Position = layout.Position{}
 	a.measureLibrary()
 }
@@ -137,10 +142,15 @@ func (a *App) settingsClicks(gtx C) {
 	s := &a.settingsUI
 	keep := func() { settings.Save(a.collectSettings()) }
 	if s.close.Clicked(gtx) || s.dimmer.Clicked(gtx) {
-		s.over, s.themeOpen = false, false
+		s.over, s.themeOpen, s.langOpen = false, false, false
+	}
+	if s.langDrop.Clicked(gtx) {
+		s.langOpen = !s.langOpen
+		s.themeOpen = false
 	}
 	if s.themeDrop.Clicked(gtx) {
 		s.themeOpen = !s.themeOpen
+		s.langOpen = false
 	}
 	for i, t := range themes {
 		if s.themeBtn(i).Clicked(gtx) {
@@ -150,7 +160,15 @@ func (a *App) settingsClicks(gtx C) {
 	}
 	for i, lang := range i18n.Supported() {
 		if s.languages[i].Clicked(gtx) {
-			a.setLanguage(lang)
+			if i18n.Installed(lang) {
+				a.setLanguage(lang)
+				s.langOpen = false
+			} else {
+				a.downloadLanguage(lang)
+			}
+		}
+		if lang != i18n.English && s.langDelete[i].Clicked(gtx) {
+			a.deleteLanguage(lang)
 		}
 	}
 	if s.recent.Clicked(gtx) {
@@ -531,10 +549,7 @@ func (a *App) settingsView(gtx C) D {
 		)
 	}
 	curTheme := currentTheme()
-	var languageChoices []segment
-	for i, lang := range i18n.Supported() {
-		languageChoices = append(languageChoices, segment{&s.languages[i], i18n.Name(lang), i18n.Current() == lang})
-	}
+	languagePicks := func(gtx C) D { return a.langDropdown(gtx) }
 	themePicks := func(gtx C) D { return a.themeDropdown(gtx, curTheme) }
 	colours := func(gtx C) D {
 		var ws []layout.Widget
@@ -556,7 +571,7 @@ func (a *App) settingsView(gtx C) D {
 	}
 
 	appearance := group{iconGlyph(icons.ImagePalette), "Appearance", []setting{
-		{"Language", "Choose the language used throughout dot!.", pick(languageChoices...)},
+		{"Language", "English is built in. Download other languages on demand, or delete them anytime.", languagePicks},
 		{"Theme", "", themePicks},
 		{"Accent colour", "For buttons and what's chosen.", colours},
 		{"Interface size", "Your pages stay the size they are.", size(&s.sizes, uiSize)},
@@ -924,8 +939,8 @@ func (a *App) themeDropdown(gtx C, cur themeDef) D {
 					layout.Rigid(func(gtx C) D { return a.themeDots(gtx, cur, false) }),
 					layout.Rigid(layout.Spacer{Width: 9}.Layout),
 					layout.Rigid(func(gtx C) D {
-						gtx.Constraints.Min.X = gtx.Dp(124)
-						gtx.Constraints.Max.X = gtx.Dp(150)
+						gtx.Constraints.Min.X = gtx.Dp(160)
+						gtx.Constraints.Max.X = gtx.Dp(190)
 						l := material.Body2(a.th, trText(cur.name))
 						l.TextSize, l.Font.Weight, l.Color, l.MaxLines = unit.Sp(13), font.Medium, cText, 1
 						return l.Layout(gtx)
@@ -950,6 +965,12 @@ func (a *App) themeDropdown(gtx C, cur themeDef) D {
 		}
 		rad := gtx.Dp(9)
 		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
+		if fill, ok := langDownloadProgress(gtx); ok && s.langBusy != "" {
+			cl := clip.UniformRRect(r, rad).Push(gtx.Ops)
+			fw := int(float32(r.Max.X) * clamp(fill, 0, 1))
+			paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x45), clip.Rect{Max: image.Pt(fw, r.Max.Y)}.Op())
+			cl.Pop()
+		}
 		paint.FillShape(gtx.Ops, ring, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
 		m.call.Add(gtx.Ops)
 		return m.dims
@@ -1064,6 +1085,170 @@ func (a *App) themeMenu(gtx C, cur themeDef, w int) D {
 					row.call.Add(gtx.Ops)
 					return row.dims
 				})
+			})
+		})
+	})
+	r := image.Rectangle{Max: m.dims.Size}
+	rad := gtx.Dp(12)
+	block(gtx, r, rad)
+	surface(gtx, r, rad)
+	m.call.Add(gtx.Ops)
+	return m.dims
+}
+
+// langDropdown renders a compact Language dropdown matching themeDropdown,
+// letting the user switch installed languages, download new packs (with size),
+// or delete downloaded packs.
+func (a *App) langDropdown(gtx C) D {
+	s := &a.settingsUI
+	cur := i18n.Current()
+	label := i18n.Name(cur)
+	if s.langBusy != "" {
+		label = i18n.Name(s.langBusy) + "…"
+	}
+	d := s.langDrop.Layout(gtx, func(gtx C) D {
+		m := recordWidget(gtx, func(gtx C) D {
+			return layout.Inset{Top: 6, Bottom: 6, Left: 10, Right: 8}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						gtx.Constraints.Min.X = gtx.Dp(160)
+						gtx.Constraints.Max.X = gtx.Dp(190)
+						l := material.Body2(a.th, label)
+						l.TextSize, l.Font.Weight, l.Color, l.MaxLines = unit.Sp(13), font.Medium, cText, 1
+						return l.Layout(gtx)
+					}),
+					layout.Rigid(layout.Spacer{Width: 6}.Layout),
+					layout.Rigid(func(gtx C) D {
+						sz := gtx.Dp(18)
+						gChevron(gtx, sz, cMuted)
+						return D{Size: image.Pt(sz, sz)}
+					}),
+				)
+			})
+		})
+		r := image.Rectangle{Max: m.dims.Size}
+		bg := buttonBG
+		if s.langOpen || s.langDrop.Hovered() {
+			bg = cSurface2
+		}
+		ring := buttonLine
+		if s.langOpen {
+			ring = cAccent
+		}
+		rad := gtx.Dp(9)
+		paint.FillShape(gtx.Ops, bg, clip.UniformRRect(r, rad).Op(gtx.Ops))
+		if fill, ok := langDownloadProgress(gtx); ok && s.langBusy != "" {
+			cl := clip.UniformRRect(r, rad).Push(gtx.Ops)
+			fw := int(float32(r.Max.X) * clamp(fill, 0, 1))
+			paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x45), clip.Rect{Max: image.Pt(fw, r.Max.Y)}.Op())
+			cl.Pop()
+		}
+		paint.FillShape(gtx.Ops, ring, clip.Stroke{Path: clip.UniformRRect(r, rad).Path(gtx.Ops), Width: 1}.Op())
+		m.call.Add(gtx.Ops)
+		return m.dims
+	})
+	if s.langOpen {
+		menuW := max(d.Size.X, gtx.Dp(310))
+		dx := d.Size.X - menuW
+		m := op.Record(gtx.Ops)
+		t := offset(gtx, dx, d.Size.Y+gtx.Dp(4))
+		a.langMenu(gtx, menuW)
+		t.Pop()
+		op.Defer(gtx.Ops, m.Stop())
+	}
+	return d
+}
+
+func (a *App) langMenu(gtx C, w int) D {
+	s := &a.settingsUI
+	langs := i18n.Supported()
+	mg := gtx
+	mg.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, gtx.Dp(340))}
+	m := recordWidget(mg, func(gtx C) D {
+		s.langList.Axis = layout.Vertical
+		return layout.Inset{Top: 6, Bottom: 6, Left: 6, Right: 6}.Layout(gtx, func(gtx C) D {
+			return a.scroll(&s.langList).Layout(gtx, len(langs), func(gtx C, i int) D {
+				lang := langs[i]
+				installed := i18n.Installed(lang)
+				active := i18n.Current() == lang
+				btn := &s.languages[i]
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx C) D {
+						return btn.Layout(gtx, func(gtx C) D {
+							gtx.Constraints.Min.X = gtx.Constraints.Max.X
+							row := recordWidget(gtx, func(gtx C) D {
+								return layout.Inset{Top: 7, Bottom: 7, Left: 8, Right: 8}.Layout(gtx, func(gtx C) D {
+									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+										layout.Flexed(1, func(gtx C) D {
+											l := material.Body2(a.th, i18n.Name(lang))
+											l.Color, l.TextSize, l.MaxLines = cText, unit.Sp(13), 1
+											if active {
+												l.Font.Weight = font.SemiBold
+											}
+											return l.Layout(gtx)
+										}),
+										layout.Rigid(func(gtx C) D {
+											if installed {
+												if !active {
+													return D{}
+												}
+												sz := gtx.Dp(16)
+												gCheck(gtx, sz, cAccent)
+												return D{Size: image.Pt(sz, sz)}
+											}
+											sub := i18n.Pack(lang).SizeLabel
+											downloading := s.langBusy == lang
+											if downloading {
+												if fill, ok := langDownloadProgress(gtx); ok {
+													sub = fmt.Sprintf("Downloading %.0f%%", clamp(fill, 0, 1)*100)
+												} else {
+													sub = "Downloading…"
+												}
+											}
+											return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+												layout.Rigid(func(gtx C) D {
+													l := material.Caption(a.th, sub)
+													l.Color, l.TextSize = cMuted, unit.Sp(11.5)
+													return l.Layout(gtx)
+												}),
+												layout.Rigid(layout.Spacer{Width: 6}.Layout),
+												layout.Rigid(func(gtx C) D {
+													sz := gtx.Dp(15)
+													gDownload(gtx, sz, cAccent)
+													return D{Size: image.Pt(sz, sz)}
+												}),
+											)
+										}),
+									)
+								})
+							})
+							r := image.Rectangle{Max: row.dims.Size}
+							rad := gtx.Dp(8)
+							switch {
+							case s.langBusy == lang:
+								paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x16), clip.UniformRRect(r, rad).Op(gtx.Ops))
+								if fill, ok := langDownloadProgress(gtx); ok {
+									cl := clip.UniformRRect(r, rad).Push(gtx.Ops)
+									fw := int(float32(r.Max.X) * clamp(fill, 0, 1))
+									paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x48), clip.Rect{Max: image.Pt(fw, r.Max.Y)}.Op())
+									cl.Pop()
+								}
+							case active:
+								paint.FillShape(gtx.Ops, withAlpha(cAccent, 0x26), clip.UniformRRect(r, rad).Op(gtx.Ops))
+							case btn.Hovered():
+								paint.FillShape(gtx.Ops, cSurface2, clip.UniformRRect(r, rad).Op(gtx.Ops))
+							}
+							row.call.Add(gtx.Ops)
+							return row.dims
+						})
+					}),
+					layout.Rigid(func(gtx C) D {
+						if !installed || lang == i18n.English {
+							return D{}
+						}
+						return a.iconBtn(gtx, &s.langDelete[i], gDelete, false, "Delete "+i18n.Name(lang))
+					}),
+				)
 			})
 		})
 	})

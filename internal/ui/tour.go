@@ -35,7 +35,7 @@ type tourState struct {
 	step, tool       int        // tool: the one lit up on the "Your tools" step
 	skip, back, next widget.Clickable
 	choose           widget.Clickable // the folder step's Choose folder…
-	languageBtns     [3]widget.Clickable
+	languageBtns     [9]widget.Clickable
 	accountSignIn    widget.Clickable
 	// Where the controls were last drawn.
 	dock, style, favs, menu, actions, zoom image.Rectangle
@@ -165,7 +165,11 @@ func (a *App) tourClicks(gtx C) {
 		if step.language {
 			for i, lang := range i18n.Supported() {
 				if t.languageBtns[i].Clicked(gtx) {
-					a.setLanguage(lang)
+					if i18n.Installed(lang) {
+						a.setLanguage(lang)
+					} else {
+						a.downloadLanguage(lang)
+					}
 				}
 			}
 		}
@@ -430,8 +434,16 @@ func (a *App) tourCard(gtx C, st tourStep, since time.Duration) D {
 					var choices []layout.Widget
 					for i, lang := range i18n.Supported() {
 						i, lang := i, lang
+						label := i18n.Name(lang)
+						if !i18n.Installed(lang) {
+							if a.settingsUI.langBusy == lang {
+								label += " · …"
+							} else {
+								label += " · " + i18n.Pack(lang).SizeLabel + " ↓"
+							}
+						}
 						choices = append(choices, func(gtx C) D {
-							return a.rawChip(gtx, &t.languageBtns[i], i18n.Name(lang), i18n.Current() == lang)
+							return a.rawChip(gtx, &t.languageBtns[i], label, i18n.Current() == lang)
 						})
 					}
 					return flowGap(gtx, 6, choices...)
