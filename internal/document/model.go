@@ -69,6 +69,7 @@ type Stroke struct {
 
 	boundsOK bool
 	bounds   Rect
+	chalk    chalkCache
 }
 
 const (
@@ -106,10 +107,14 @@ func (s *Stroke) Bounds() Rect {
 }
 
 // Invalidate drops cached geometry after Points change.
-func (s *Stroke) Invalidate() { s.boundsOK = false }
+func (s *Stroke) Invalidate() {
+	s.boundsOK = false
+	s.chalk.ok = false
+}
 
 func (s *Stroke) Clone() *Stroke {
 	c := *s
+	c.chalk = chalkCache{}
 	c.Points = append([]f32.Point(nil), s.Points...)
 	if s.Widths != nil {
 		c.Widths = append([]float32(nil), s.Widths...)

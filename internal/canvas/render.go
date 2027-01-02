@@ -274,13 +274,18 @@ func drawItems(ops *op.Ops, items []document.Item, minSeg float32) {
 	for i := 0; i < len(items); {
 		j := i + 1
 		switch {
-		case isBatched(items[i]): // rainbow and glitter
+		case isBatched(items[i]): // rainbow, glitter and chalk
+			run, box, area, weight := []*document.Stroke{items[i].(*document.Stroke)}, items[i].(*document.Stroke).Bounds(), boxArea(items[i].(*document.Stroke).Bounds()), batchWeight(items[i].(*document.Stroke))
 			for j < len(items) && isBatched(items[j]) {
+				ns := items[j].(*document.Stroke)
+				nw := batchWeight(ns)
+				nb := ns.Bounds()
+				if weight+nw > 4000 || boxArea(union(box, nb)) > 2*(area+boxArea(nb))+400 {
+					break
+				}
+				run = append(run, ns)
+				box, area, weight = union(box, nb), area+boxArea(nb), weight+nw
 				j++
-			}
-			run := make([]*document.Stroke, 0, j-i)
-			for _, it := range items[i:j] {
-				run = append(run, it.(*document.Stroke))
 			}
 			drawBatched(ops, run, minSeg)
 		case joinable(items[i]):
@@ -362,16 +367,29 @@ type fillBatch struct {
 	order   []color.NRGBA
 	strokes map[color.NRGBA][]*document.Stroke
 	polys   map[color.NRGBA][][]f32.Point
+	quads   map[color.NRGBA][][4]f32.Point
+}
+
+func batchWeight(s *document.Stroke) int {
+	if s.Chalk {
+		return max(len(s.Points), len(s.ChalkQuads()))
+	}
+	return len(s.Points)
 }
 
 func (b *fillBatch) seen(c color.NRGBA) {
 	if b.strokes == nil {
-		b.strokes, b.polys = map[color.NRGBA][]*document.Stroke{}, map[color.NRGBA][][]f32.Point{}
+		b.strokes = map[color.NRGBA][]*document.Stroke{}
+		b.polys = map[color.NRGBA][][]f32.Point{}
+		b.quads = map[color.NRGBA][][4]f32.Point{}
 	}
 	if _, ok := b.strokes[c]; ok {
 		return
 	}
 	if _, ok := b.polys[c]; ok {
+		return
+	}
+	if _, ok := b.quads[c]; ok {
 		return
 	}
 	b.order = append(b.order, c)
@@ -387,6 +405,11 @@ func (b *fillBatch) addPoly(c color.NRGBA, poly []f32.Point) {
 	b.polys[c] = append(b.polys[c], poly)
 }
 
+func (b *fillBatch) addQuad(c color.NRGBA, q [4]f32.Point) {
+	b.seen(c)
+	b.quads[c] = append(b.quads[c], q)
+}
+
 func (b *fillBatch) fill(ops *op.Ops, minSeg float32) {
 	for _, c := range b.order {
 		var path clip.Path
@@ -399,6 +422,13 @@ func (b *fillBatch) fill(ops *op.Ops, minSeg float32) {
 			for _, p := range poly[1:] {
 				path.LineTo(p)
 			}
+			path.Close()
+		}
+		for _, q := range b.quads[c] {
+			path.MoveTo(q[0])
+			path.LineTo(q[1])
+			path.LineTo(q[2])
+			path.LineTo(q[3])
 			path.Close()
 		}
 		paint.FillShape(ops, c, clip.Outline{Path: path.End()}.Op())
@@ -436,8 +466,8 @@ func drawBatched(ops *op.Ops, strokes []*document.Stroke, minSeg float32) {
 				sparkles.addPoly(sparkleColor(sp.Color), sp.Poly)
 			}
 		case s.Chalk:
-			for _, sp := range s.ChalkGrains() {
-				sparkles.addPoly(sparkleColor(sp.Color), sp.Poly)
+			for _, sp := range s.ChalkQuads() {
+				sparkles.addQuad(sparkleColor(sp.Color), sp.Poly)
 			}
 		}
 	}

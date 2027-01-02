@@ -159,4 +159,21 @@ func TestChalkGrainsStayPut(t *testing.T) {
 	if len(a) < 50 || len(a) != len(b) || a[5].Poly[0] != b[5].Poly[0] {
 		t.Fatalf("%d grains, or they moved between draws", len(a))
 	}
+
+	// Incremental appends (live drawing) must match one-shot computation exactly.
+	live := &Stroke{Color: White, Width: 4, Chalk: true, Points: pts[:1]}
+	for i := 2; i <= len(pts); i++ {
+		live.Points = pts[:i]
+		live.ChalkQuads()
+	}
+	got := live.ChalkQuads()
+	want := s.ChalkQuads()
+	if len(got) != len(want) {
+		t.Fatalf("incremental len=%d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("grain %d mismatch: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
 }
