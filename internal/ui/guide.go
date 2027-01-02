@@ -850,7 +850,7 @@ func (a *App) guidePenRow(gtx C, p guidePenInfo, w int) D {
 				layout.Rigid(func(gtx C) D {
 					return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 						layout.Rigid(func(gtx C) D {
-							l := material.Caption(a.th, "Best for: ")
+							l := material.Caption(a.th, trText("Best for: "))
 							l.Color, l.Font.Weight, l.TextSize = cAccent, font.SemiBold, unit.Sp(13)
 							return l.Layout(gtx)
 						}),
@@ -1766,7 +1766,7 @@ func (a *App) guideArt(gtx C, kind string, w int) D {
 func (a *App) guideBadge(gtx C, text string) D {
 	m := recordWidget(gtx, func(gtx C) D {
 		return layout.Inset{Top: 2, Bottom: 2, Left: 7, Right: 7}.Layout(gtx, func(gtx C) D {
-			return a.rawText(gtx, text, cText, 11)
+			return a.text(gtx, text, cText, 11)
 		})
 	})
 	r := image.Rectangle{Max: m.dims.Size}

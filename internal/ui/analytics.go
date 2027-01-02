@@ -295,7 +295,7 @@ func (a *App) statsHeader(gtx C) D {
 	gap := layout.Rigid(layout.Spacer{Width: 16}.Layout)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			return a.pageTitle(gtx, "Analytics", fmt.Sprintf("Counting since %s  ·  %d of %d badges earned", since, got, len(stats.Badges)), reset)
+			return a.pageTitle(gtx, "Analytics", fmt.Sprintf(trText("Counting since %s  ·  %d of %d badges earned"), since, got, len(stats.Badges)), reset)
 		}),
 		layout.Rigid(func(gtx C) D {
 			return layout.Inset{Bottom: 14}.Layout(gtx, func(gtx C) D {
@@ -373,7 +373,7 @@ func (a *App) statsTiles(gtx C) D {
 									return D{Size: r.Max}
 								}),
 								layout.Rigid(func(gtx C) D {
-									return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.rawText(gtx, t.label, cMuted, 13) })
+									return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D { return a.text(gtx, t.label, cMuted, 13) })
 								}),
 							)
 						}),
@@ -384,7 +384,7 @@ func (a *App) statsTiles(gtx C) D {
 								return l.Layout(gtx)
 							})
 						}),
-						layout.Rigid(func(gtx C) D { return a.rawText(gtx, t.sub, cMuted, 12) }),
+						layout.Rigid(func(gtx C) D { return a.text(gtx, t.sub, cMuted, 12) }),
 					)
 				})
 			}))
@@ -547,7 +547,7 @@ func (a *App) statsGraph(gtx C) D {
 							// so the year picker is never squeezed.
 							layout.Flexed(1, func(gtx C) D {
 								return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx C) D {
-									return a.rawText(gtx, fmtDur(total)+" "+r.label, cMuted, 12.5)
+									return a.rawText(gtx, fmtDur(total)+" "+trText(r.label), cMuted, 12.5)
 								})
 							}),
 							layout.Rigid(a.yearPicker),
@@ -841,7 +841,7 @@ func (a *App) statsTools(gtx C) D {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Rigid(func(gtx C) D {
 								gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(130), gtx.Dp(130)
-								return a.rawText(gtx, u.name, cText, 13)
+								return a.text(gtx, u.name, cText, 13)
 							}),
 							layout.Flexed(1, func(gtx C) D {
 								w, bh := gtx.Constraints.Max.X, gtx.Dp(12)
@@ -880,7 +880,7 @@ func (a *App) badgesTitle(gtx C) D {
 			}),
 			layout.Rigid(func(gtx C) D {
 				return layout.Inset{Left: 10}.Layout(gtx, func(gtx C) D {
-					return a.rawText(gtx, fmt.Sprintf("%d of %d earned · click one to see it", got, len(stats.Badges)), cMuted, 13)
+					return a.rawText(gtx, fmt.Sprintf(trText("%d of %d earned · click one to see it"), got, len(stats.Badges)), cMuted, 13)
 				})
 			}),
 		)
@@ -1071,7 +1071,7 @@ func (a *App) resetDialog(gtx C) {
 // xpBar: "Level 7 · Scholar", a bar towards the next level, and the XP.
 func (a *App) xpBar(gtx C, lv levelState) D {
 	name := func(gtx C) D {
-		return a.rawText(gtx, fmt.Sprintf("Level %d · %s", lv.level, stats.LevelName(lv.level)), onCard(huePink), 13)
+		return a.rawText(gtx, fmt.Sprintf(trText("Level %d · %s"), lv.level, trText(stats.LevelName(lv.level))), onCard(huePink), 13)
 	}
 	barAt := func(in layout.Inset) layout.Widget {
 		return func(gtx C) D {
@@ -1089,7 +1089,7 @@ func (a *App) xpBar(gtx C, lv levelState) D {
 	}
 	bar := barAt(layout.Inset{Left: 12, Right: 12})
 	xp := func(gtx C) D {
-		return a.rawText(gtx, fmt.Sprintf("%s XP · %s to Level %d", stats.Commas(lv.total), stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 12.5)
+		return a.rawText(gtx, fmt.Sprintf(trText("%s XP · %s to Level %d"), stats.Commas(lv.total), stats.Commas(lv.span-lv.into), lv.level+1), cMuted, 12.5)
 	}
 	if fitsInRow(gtx, 0, name, bar, xp) {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(name), layout.Rigid(bar), layout.Rigid(xp))
@@ -1166,8 +1166,8 @@ func (a *App) recapBanner(gtx C) D {
 					layout.Rigid(func(gtx C) D { return D{Size: image.Pt(gtx.Dp(12), 0)} }),
 					layout.Flexed(1, func(gtx C) D {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(func(gtx C) D { return a.rawText(gtx, headline, cText, 14) }),
-							layout.Rigid(func(gtx C) D { return a.rawText(gtx, sub, cMuted, 12) }),
+							layout.Rigid(func(gtx C) D { return a.text(gtx, headline, cText, 14) }),
+							layout.Rigid(func(gtx C) D { return a.text(gtx, sub, cMuted, 12) }),
 						)
 					}),
 					layout.Rigid(func(gtx C) D { return layout.Flex{Alignment: layout.Middle}.Layout(gtx, actions...) }),
