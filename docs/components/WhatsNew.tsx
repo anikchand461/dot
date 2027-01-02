@@ -27,11 +27,12 @@ function Tile({ children, span = 1, minH = 0 }: { children: React.ReactNode; spa
   );
 }
 function Head({ tag, title, body }: { tag: string; title: string; body: string }) {
+  const { tr } = useLang();
   return (
     <>
-      <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", padding: "3px 9px", borderRadius: 999, background: "rgba(139,92,246,.16)", color: "var(--violet-2)" }}>{tag}</span>
-      <h3 style={{ fontSize: 23, letterSpacing: "-0.02em", margin: "12px 0 6px", lineHeight: 1.15 }}>{title}</h3>
-      <p style={{ color: "var(--muted)", margin: 0, fontSize: 15 }}>{body}</p>
+      <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em", padding: "3px 9px", borderRadius: 999, background: "rgba(139,92,246,.16)", color: "var(--violet-2)" }}>{tr(tag)}</span>
+      <h3 style={{ fontSize: 23, letterSpacing: "-0.02em", margin: "12px 0 6px", lineHeight: 1.15 }}>{tr(title)}</h3>
+      <p style={{ color: "var(--muted)", margin: 0, fontSize: 15 }}>{tr(body)}</p>
     </>
   );
 }

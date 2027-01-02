@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { Globe } from "lucide-react";
+import { DICT } from "./dict";
 
 export type LangCode = "en" | "es" | "fr" | "de" | "bn" | "hi" | "zh" | "ja" | "ko";
 
@@ -550,12 +551,14 @@ type LangCtx = {
   lang: LangCode;
   setLang: (l: LangCode) => void;
   t: SiteStrings;
+  tr: (en: string) => string;
 };
 
 const Ctx = createContext<LangCtx>({
   lang: "en",
   setLang: () => {},
   t: TRANSLATIONS.en,
+  tr: (en) => en,
 });
 
 const STORAGE_KEY = "dot-site-lang";
@@ -587,7 +590,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  return <Ctx.Provider value={{ lang, setLang, t: TRANSLATIONS[lang] }}>{children}</Ctx.Provider>;
+  const tr = (en: string) => (lang === "en" ? en : (DICT[lang]?.[en] ?? en));
+
+  return <Ctx.Provider value={{ lang, setLang, t: TRANSLATIONS[lang], tr }}>{children}</Ctx.Provider>;
 }
 
 export function useLang() {

@@ -2,6 +2,7 @@
 
 import { motion } from "motion/react";
 import { createContext, useContext } from "react";
+import { useLang } from "@/lib/i18n";
 import { useGlow } from "./ui";
 
 export type FeatureCategory = "all" | "ink" | "diagrams" | "media" | "pages" | "workspace";
@@ -55,6 +56,7 @@ export function CardHead({
   title: string;
   body: string;
 }) {
+  const { tr } = useLang();
   return (
     <div style={{ position: "relative", zIndex: 1 }}>
       <div
@@ -66,12 +68,12 @@ export function CardHead({
           textTransform: "uppercase",
         }}
       >
-        {kicker}
+        {tr(kicker)}
       </div>
       <h3 style={{ fontSize: 22, letterSpacing: "-0.02em", margin: "8px 0 8px", lineHeight: 1.15 }}>
-        {title}
+        {tr(title)}
       </h3>
-      <p style={{ color: "var(--muted)", margin: 0, fontSize: 14.5, lineHeight: 1.5 }}>{body}</p>
+      <p style={{ color: "var(--muted)", margin: 0, fontSize: 14.5, lineHeight: 1.5 }}>{tr(body)}</p>
     </div>
   );
 }

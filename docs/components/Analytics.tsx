@@ -4,6 +4,7 @@ import { motion, useInView } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 import { Calendar, ChevronLeft, Clock, Flame, Moon, PenTool, Star, Trash2, TrendingUp, Zap } from "lucide-react";
 import { BADGES, TOOLS_USED } from "@/lib/data";
+import { useLang } from "@/lib/i18n";
 import { Avatar, CountUp, Reveal, Window } from "./ui";
 
 const TILES = [
@@ -48,6 +49,7 @@ const BADGE_ICON: Record<string, React.ReactNode> = {
 const BADGE_HUE: Record<string, string> = { time: "#8b5cf6", streak: "#f97316", ink: "#14b8a6", pen: "#ec4899", night: "#6366f1" };
 
 export default function Analytics() {
+  const { tr } = useLang();
   const year = useYear();
   const heatRef = useRef<HTMLDivElement>(null);
   const heatIn = useInView(heatRef, { once: true, margin: "-80px" });
@@ -58,22 +60,21 @@ export default function Analytics() {
     <section id="analytics" className="section">
       <div className="wrap">
         <Reveal>
-          <span className="eyebrow">Analytics</span>
-          <h2 className="h2">Watch the hours<br /><span className="grad-text">add up.</span></h2>
+          <span className="eyebrow">{tr("Analytics")}</span>
+          <h2 className="h2">{tr("Watch the hours")}<br /><span className="grad-text">{tr("add up.")}</span></h2>
           <p className="lead">
-            dot! keeps a private dashboard of your writing: time today and this week, streaks, the pens you reach for, and 58 badges to earn.
-            It lives on your computer; sign in only if you want it on the Leaderboard.
+            {tr("dot! keeps a private dashboard of your writing: time today and this week, streaks, the pens you reach for, and 58 badges to earn. It lives on your computer; sign in only if you want it on the Leaderboard.")}
           </p>
         </Reveal>
 
         <Reveal delay={0.1} style={{ marginTop: 48 }}>
-          <Window title="Analytics — dot! · you@gmail.com">
+          <Window title={`${tr("Analytics")} — dot! · you@gmail.com`}>
             <div style={{ background: "#141418", padding: "clamp(14px, 3vw, 30px)" }}>
               {/* header */}
               <div style={{ position: "relative", borderRadius: 18, padding: "20px 22px", overflow: "hidden",
                 background: "linear-gradient(100deg, rgba(139,92,246,.30), rgba(30,31,36,1) 55%, rgba(236,72,153,.22))", border: "1px solid rgba(255,255,255,.07)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
-                  <span className="flat"><ChevronLeft size={15} /> Home</span>
+                  <span className="flat"><ChevronLeft size={15} /> {tr("Home")}</span>
                   <div style={{ position: "relative" }}>
                     <svg width="84" height="84" viewBox="0 0 84 84" style={{ position: "absolute", inset: -4 }}>
                       <circle cx="42" cy="42" r="38" fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="5" />

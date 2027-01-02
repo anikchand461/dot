@@ -10,7 +10,7 @@ const OS_ICON: Record<OS, React.ReactNode> = { mac: <Apple size={20} />, windows
 
 export default function Download() {
   const os = useOS();
-  const { t } = useLang();
+  const { t, tr } = useLang();
   return (
     <section id="download" className="section" style={{ overflow: "hidden" }}>
       <div className="aurora" style={{ top: 0, opacity: 0.9 }} />
@@ -35,7 +35,7 @@ export default function Download() {
                   background: mine ? "linear-gradient(135deg, rgba(139,92,246,.18), var(--card) 70%)" : undefined }}>
                 <span style={{ width: 44, height: 44, borderRadius: 12, background: "#24252b", display: "grid", placeItems: "center", color: mine ? "var(--violet-2)" : "var(--muted)" }}>{OS_ICON[d.os]}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}>{d.label}{mine && <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "var(--violet)", color: "#fff" }}>{d.os === "android" ? "Your tablet" : d.os === "phone" ? "Your phone" : "Your computer"}</span>}</span>
+                  <span style={{ display: "flex", gap: 8, alignItems: "center", fontWeight: 700 }}>{d.label}{mine && <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "var(--violet)", color: "#fff" }}>{d.os === "android" ? tr("Your tablet") : d.os === "phone" ? tr("Your phone") : tr("Your computer")}</span>}</span>
                   <span style={{ display: "block", color: "var(--muted)", fontSize: 13 }}>{d.sub} · {d.size}</span>
                 </span>
                 <DownloadIcon size={18} color="var(--muted)" />

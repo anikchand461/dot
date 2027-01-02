@@ -88,7 +88,7 @@ const TABS: { id: FeatureCategory; label: string }[] = [
 ];
 
 export default function Features() {
-  const { t } = useLang();
+  const { t, tr } = useLang();
   const [cat, setCat] = useState<FeatureCategory>("all");
   const [hasFiltered, setHasFiltered] = useState(false);
   const shown = cat === "all" ? FEATURES : FEATURES.filter((f) => f.cat === cat);
@@ -125,7 +125,7 @@ export default function Features() {
                   transition: "background .2s, color .2s",
                 }}
               >
-                {t.label}
+                {tr(t.label)}
               </button>
             );
           })}

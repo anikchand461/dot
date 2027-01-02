@@ -4,6 +4,7 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { ChevronLeft, Download, RefreshCw } from "lucide-react";
 import { DOWNLOADS, PLAYERS_ALL, PLAYERS_WEEK } from "@/lib/data";
+import { useLang } from "@/lib/i18n";
 import { Avatar, CountUp, Reveal, Window, useOS } from "./ui";
 
 type Player = (typeof PLAYERS_ALL)[number];
@@ -60,6 +61,7 @@ function PodiumSpot({ p, rank, week }: { p: Player; rank: number; week: boolean 
 
 export default function Leaderboard() {
   const os = useOS();
+  const { tr } = useLang();
   const best = DOWNLOADS.find((d) => d.os === (os ?? "mac")) ?? DOWNLOADS[0];
   const [week, setWeek] = useState(false);
   const [spin, setSpin] = useState(false);
@@ -84,10 +86,10 @@ export default function Leaderboard() {
       <div className="aurora" style={{ top: 200, opacity: 0.7 }} />
       <div className="wrap" style={{ position: "relative" }}>
         <Reveal style={{ textAlign: "center" }}>
-          <span className="eyebrow">Leaderboard · new</span>
-          <h2 className="h2">Every minute you write<br /><span className="grad-text">earns XP.</span></h2>
+          <span className="eyebrow">{tr("Leaderboard · new")}</span>
+          <h2 className="h2">{tr("Every minute you write")}<br /><span className="grad-text">{tr("earns XP.")}</span></h2>
           <p className="lead" style={{ margin: "0 auto" }}>
-            Sign in with Google inside dot! and your progress joins the board: all-time XP, or who wrote the most this week.
+            {tr("Sign in with Google inside dot! and your progress joins the board: all-time XP, or who wrote the most this week.")}
             Your notebooks are never uploaded, only your numbers.
           </p>
         </Reveal>

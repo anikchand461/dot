@@ -26,7 +26,7 @@ function UseCaseCard({ icon: Icon, title, body }: { icon: typeof Keyboard; title
 }
 
 export default function UseCases() {
-  const { t } = useLang();
+  const { t, tr } = useLang();
   return (
     <section id="use-cases" className="section">
       <div className="wrap">
@@ -55,20 +55,18 @@ export default function UseCases() {
               <Keyboard size={26} color="#fff" />
             </div>
             <div style={{ flex: 1, minWidth: 260 }}>
-              <h3 style={{ margin: 0, fontSize: 22 }}>No pen tablet? No problem.</h3>
+              <h3 style={{ margin: 0, fontSize: 22 }}>{tr("No pen tablet? No problem.")}</h3>
               <p style={{ color: "var(--muted)", fontSize: 15, margin: "10px 0 0", lineHeight: 1.65, maxWidth: 720 }}>
-                dot! started as a handwriting app, but you never need a stylus. Type notes with the Text tool, build diagrams from
-                shapes, paste screenshots, and export clean PDFs — all offline, free, and no account needed. If you can use a keyboard
-                and a mouse, you can use dot!.
+                {tr("dot! started as a handwriting app, but you never need a stylus. Type notes with the Text tool, build diagrams from shapes, paste screenshots, and export clean PDFs — all offline, free, and no account needed. If you can use a keyboard and a mouse, you can use dot!.")}
               </p>
             </div>
           </div>
         </Reveal>
 
         <Reveal style={{ marginTop: 56, textAlign: "center" }}>
-          <h3 style={{ margin: 0, fontSize: 26 }}>Don&apos;t just watch — try it live.</h3>
+          <h3 style={{ margin: 0, fontSize: 26 }}>{tr("Don't just watch — try it live.")}</h3>
           <p className="lead" style={{ margin: "10px auto 0" }}>
-            This is a live replica of dot! running right in your browser.
+            {tr("This is a live replica of dot! running right in your browser.")}
           </p>
         </Reveal>
         <Reveal delay={0.1} style={{ marginTop: 32 }}>

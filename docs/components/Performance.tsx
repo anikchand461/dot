@@ -2,16 +2,18 @@
 
 import { motion } from "motion/react";
 import { MEMORY_WINS, PERF_HEADLINES, VS_XOURNAL } from "@/lib/data";
+import { useLang } from "@/lib/i18n";
 import { CountUp, Reveal } from "./ui";
 
 export default function Performance() {
+  const { tr } = useLang();
   return (
     <section id="performance" className="section">
       <div className="wrap">
         <Reveal>
-          <span className="eyebrow">Performance</span>
-          <h2 className="h2">Fast, light,<br /><span style={{ color: "var(--muted)" }}>and measured.</span></h2>
-          <p className="lead">Every number here was measured on a real Mac, an Apple M1 with 8 GB of memory, with real notebooks. Where Xournal++ does better, we say so.</p>
+          <span className="eyebrow">{tr("Performance")}</span>
+          <h2 className="h2">{tr("Fast, light,")}<br /><span style={{ color: "var(--muted)" }}>{tr("and measured.")}</span></h2>
+          <p className="lead">{tr("Every number here was measured on a real Mac, an Apple M1 with 8 GB of memory, with real notebooks. Where Xournal++ does better, we say so.")}</p>
         </Reveal>
 
         <div className="perf-heads" style={{ marginTop: 48 }}>
@@ -30,7 +32,7 @@ export default function Performance() {
 
         <div className="perf-two" style={{ marginTop: 18 }}>
           <Reveal className="card" style={{ padding: 26 }}>
-            <h3 style={{ margin: 0, fontSize: 20 }}>Same workload, same Mac</h3>
+            <h3 style={{ margin: 0, fontSize: 20 }}>{tr("Same workload, same Mac")}</h3>
             <p style={{ color: "var(--muted)", fontSize: 14, margin: "6px 0 20px" }}>58 pages, 17,464 handwritten strokes: drawing, scrolling, zooming, erasing, idle. Lower is better.</p>
             <div style={{ display: "grid", gap: 18 }}>
               {VS_XOURNAL.map((r, i) => {
@@ -39,7 +41,7 @@ export default function Performance() {
                   <div key={r.label}>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, marginBottom: 7 }}>
                       <span>{r.label}</span>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: r.win === "dot" ? "var(--green)" : "var(--orange)" }}>{r.win === "dot" ? "dot! wins" : "Xournal++ wins"}</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: r.win === "dot" ? "var(--green)" : "var(--orange)" }}>{r.win === "dot" ? tr("dot! wins") : tr("Xournal++ wins")}</span>
                     </div>
                     {[{ n: "Xournal++", v: r.xopp, c: "#4b4c56" }, { n: "dot!", v: r.dot, c: "var(--violet)" }].map((b) => (
                       <div key={b.n} style={{ display: "grid", gridTemplateColumns: "74px 1fr 52px", alignItems: "center", gap: 10, fontSize: 12.5, marginTop: 4 }}>
@@ -59,7 +61,7 @@ export default function Performance() {
           </Reveal>
 
           <Reveal className="card" delay={0.1} style={{ padding: 26 }}>
-            <h3 style={{ margin: 0, fontSize: 20 }}>Memory, before and after</h3>
+            <h3 style={{ margin: 0, fontSize: 20 }}>{tr("Memory, before and after")}</h3>
             <p style={{ color: "var(--muted)", fontSize: 14, margin: "6px 0 20px" }}>App memory as Activity Monitor shows it, including the GPU.</p>
             <div style={{ display: "grid", gap: 14 }}>
               {MEMORY_WINS.map((m, i) => (

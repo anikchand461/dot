@@ -5,7 +5,7 @@ import { LanguageBar, useLang } from "@/lib/i18n";
 import { GithubIcon, Logo, Wordmark } from "./ui";
 
 export default function Footer() {
-  const { t } = useLang();
+  const { t, tr } = useLang();
   const col = (title: string, links: [string, string][]) => (
     <div>
       <div style={{ color: "var(--text)", fontWeight: 700, marginBottom: 12 }}>{title}</div>
@@ -65,22 +65,22 @@ export default function Footer() {
             </a>
           </div>
         </div>
-        {col("Product", [
-          ["Features", "#features"],
-          ["What's new", "#new"],
-          ["Analytics", "#analytics"],
-          ["Leaderboard", "#leaderboard"],
+        {col(tr("Product"), [
+          [t.nav.features, "#features"],
+          [t.nav.whatsNew, "#new"],
+          [t.nav.analytics, "#analytics"],
+          [t.nav.leaderboard, "#leaderboard"],
         ])}
-        {col("Compare", [
-          ["Performance", "#performance"],
-          ["vs other apps", "#compare"],
-          ["Download", "#download"],
+        {col(tr("Compare"), [
+          [t.nav.performance, "#performance"],
+          [tr("Compare"), "#compare"],
+          [t.nav.download, "#download"],
         ])}
-        {col("Project", [
+        {col(tr("Resources"), [
           ["Releases", `${REPO}/releases`],
           ["Report an issue", `${REPO}/issues`],
           ["Product Hunt", PRODUCT_HUNT.link],
-          ["Apache 2.0 license", `${REPO}/blob/main/LICENSE`],
+          ["Apache 2.0", `${REPO}/blob/main/LICENSE`],
         ])}
       </div>
 

@@ -3,6 +3,7 @@
 import { motion } from "motion/react";
 import { Check, Minus } from "lucide-react";
 import { APP_SIZES, COMPARE } from "@/lib/data";
+import { useLang } from "@/lib/i18n";
 import { Reveal } from "./ui";
 
 function Cell({ v }: { v: boolean | string }) {
@@ -12,20 +13,21 @@ function Cell({ v }: { v: boolean | string }) {
 }
 
 export default function Compare() {
+  const { tr } = useLang();
   const max = Math.max(...APP_SIZES.map((a) => a.mb));
   return (
     <section id="compare" className="section">
       <div className="wrap">
         <Reveal>
-          <span className="eyebrow">Compare</span>
-          <h2 className="h2">How it stacks up.</h2>
-          <p className="lead">The best-known handwriting apps, paid and free. Compiled from the makers&apos; own listings, November 2026. Prices change, so check before you buy.</p>
+          <span className="eyebrow">{tr("Compare")}</span>
+          <h2 className="h2">{tr("How it stacks up.")}</h2>
+          <p className="lead">{tr("The best-known handwriting apps, paid and free. Compiled from the makers' own listings, November 2026. Prices change, so check before you buy.")}</p>
         </Reveal>
 
         <Reveal delay={0.1} className="card scroll-x" style={{ marginTop: 40 }}>
           <table className="table">
             <thead>
-              <tr><th>App</th><th>Windows</th><th>Mac</th><th>Linux</th><th>Price</th><th>Offline, no account</th><th>PDF notes</th><th>Diagrams</th></tr>
+              <tr><th>{tr("App")}</th><th>Windows</th><th>Mac</th><th>Linux</th><th>{tr("Price")}</th><th>{tr("Offline, no account")}</th><th>{tr("PDF notes")}</th><th>{tr("Diagrams")}</th></tr>
             </thead>
             <tbody>
               {COMPARE.map((r, i) => (
@@ -41,7 +43,7 @@ export default function Compare() {
 
         <div className="cmp-two" style={{ marginTop: 18 }}>
           <Reveal className="card" style={{ padding: 26 }}>
-            <h3 style={{ margin: 0, fontSize: 20 }}>How heavy is each app?</h3>
+            <h3 style={{ margin: 0, fontSize: 20 }}>{tr("How heavy is each app?")}</h3>
             <p style={{ color: "var(--muted)", fontSize: 14, margin: "6px 0 20px" }}>Size as listed by each store, against dot! installed.</p>
             <div style={{ display: "grid", gap: 12 }}>
               {APP_SIZES.map((a, i) => (
@@ -58,7 +60,7 @@ export default function Compare() {
             </div>
           </Reveal>
           <Reveal className="card" delay={0.1} style={{ padding: 26 }}>
-            <h3 style={{ margin: 0, fontSize: 20 }}>The honest summary</h3>
+            <h3 style={{ margin: 0, fontSize: 20 }}>{tr("The honest summary")}</h3>
             <ul style={{ margin: "14px 0 0", paddingLeft: 18, color: "var(--muted)", display: "grid", gap: 10, fontSize: 14.5 }}>
               <li><b style={{ color: "var(--text)" }}>Where dot! leads:</b> the only free app here with pen pressure, PDF annotation and Excalidraw-style diagrams on both Windows and Mac, offline.</li>
               <li>Opens Xournal++ notebooks as they are and saves them back, so switching costs nothing.</li>
