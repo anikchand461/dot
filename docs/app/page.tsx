@@ -10,10 +10,11 @@ import Compare from "@/components/Compare";
 import Download from "@/components/Download";
 import Footer from "@/components/Footer";
 import { SmoothScroll } from "@/components/ui";
+import { LanguageProvider } from "@/lib/i18n";
 
 export default function Page() {
   return (
-    <>
+    <LanguageProvider>
       <SmoothScroll />
       <Nav />
       <main>
@@ -28,6 +29,6 @@ export default function Page() {
         <Download />
       </main>
       <Footer />
-    </>
+    </LanguageProvider>
   );
 }

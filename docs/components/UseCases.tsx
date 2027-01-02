@@ -1,31 +1,11 @@
 "use client";
 
 import { GraduationCap, Keyboard, Network, Users } from "lucide-react";
+import { useLang } from "@/lib/i18n";
 import EditorReplica from "./EditorReplica";
 import { Reveal, useGlow } from "./ui";
 
-const CASES = [
-  {
-    icon: GraduationCap,
-    title: "Students & teachers",
-    body: "Teach in a live room and watch notes appear as they happen. Type or write your lesson notes, then export them as a PDF for your class.",
-  },
-  {
-    icon: Network,
-    title: "Developers & designers",
-    body: "Sketch system design diagrams and flowcharts with shapes, sticky connectors and labels — then export them as PDF or SVG for your docs.",
-  },
-  {
-    icon: Users,
-    title: "Teams & projects",
-    body: "Open a live room for sprint planning or project discussion. Everyone writes on the same page in real time, each from their own computer.",
-  },
-  {
-    icon: Keyboard,
-    title: "No pen tablet?",
-    body: "Everything works with a plain keyboard and mouse: typed notes and checklists, shape-based diagrams, pasted pictures, and clean PDF export.",
-  },
-];
+const CASE_ICONS = [GraduationCap, Network, Users, Keyboard];
 
 function UseCaseCard({ icon: Icon, title, body }: { icon: typeof Keyboard; title: string; body: string }) {
   const ref = useGlow<HTMLDivElement>();
@@ -46,21 +26,20 @@ function UseCaseCard({ icon: Icon, title, body }: { icon: typeof Keyboard; title
 }
 
 export default function UseCases() {
+  const { t } = useLang();
   return (
     <section id="use-cases" className="section">
       <div className="wrap">
         <Reveal>
-          <span className="eyebrow">Use cases</span>
-          <h2 className="h2">One canvas. Whatever you&apos;re working on.</h2>
-          <p className="lead">
-            dot! isn&apos;t only for pen lovers. Notes, diagrams, PDFs and live sessions — pick what you need and start in seconds.
-          </p>
+          <span className="eyebrow">{t.useCases.eyebrow}</span>
+          <h2 className="h2">{t.useCases.title}</h2>
+          <p className="lead">{t.useCases.subtitle}</p>
         </Reveal>
 
         <div className="uc-grid" style={{ marginTop: 40 }}>
-          {CASES.map((c, i) => (
+          {t.useCases.cards.map((c, i) => (
             <Reveal key={c.title} delay={i * 0.07} style={{ height: "100%" }}>
-              <UseCaseCard {...c} />
+              <UseCaseCard icon={CASE_ICONS[i]} title={c.title} body={c.body} />
             </Reveal>
           ))}
         </div>

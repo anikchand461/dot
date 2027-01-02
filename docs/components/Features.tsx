@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useLang } from "@/lib/i18n";
 import { InstantRevealContext, type FeatureCategory } from "./FeatureShell";
 import {
   DiagramCard,
@@ -87,6 +88,7 @@ const TABS: { id: FeatureCategory; label: string }[] = [
 ];
 
 export default function Features() {
+  const { t } = useLang();
   const [cat, setCat] = useState<FeatureCategory>("all");
   const [hasFiltered, setHasFiltered] = useState(false);
   const shown = cat === "all" ? FEATURES : FEATURES.filter((f) => f.cat === cat);
@@ -100,16 +102,9 @@ export default function Features() {
     <section id="features" className="section">
       <div className="wrap">
         <Reveal>
-          <span className="eyebrow">Every feature in dot!</span>
-          <h2 className="h2">
-            Everything you need.
-            <br />
-            <span style={{ color: "var(--muted)" }}>Nothing in your way.</span>
-          </h2>
-          <p className="lead">
-            A full-screen page, one floating dock, and every tool built into dot! — each card below has a short live animation or control you can try.
-            Plus <a href="#new" style={{ color: "var(--violet-2)", textDecoration: "underline", textUnderlineOffset: 3 }}>tables, 2D/3D graphs, geometry tools, live rooms &amp; ⌘P</a> right below.
-          </p>
+          <span className="eyebrow">{t.features.eyebrow}</span>
+          <h2 className="h2">{t.features.title}</h2>
+          <p className="lead">{t.features.subtitle}</p>
         </Reveal>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 28 }}>

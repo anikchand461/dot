@@ -1,7 +1,11 @@
+"use client";
+
 import { PRODUCT_HUNT, REPO, VERSION } from "@/lib/data";
+import { LanguageBar, useLang } from "@/lib/i18n";
 import { GithubIcon, Logo, Wordmark } from "./ui";
 
 export default function Footer() {
+  const { t } = useLang();
   const col = (title: string, links: [string, string][]) => (
     <div>
       <div style={{ color: "var(--text)", fontWeight: 700, marginBottom: 12 }}>{title}</div>
@@ -40,8 +44,14 @@ export default function Footer() {
             <Wordmark size={20} />
           </div>
           <p style={{ marginTop: 12, maxWidth: 320 }}>
-            A fast, modern handwriting notebook. Free and open source, made by one developer who loves Xournal++.
+            {t.footer.tagline}
           </p>
+          <p style={{ marginTop: 8, fontSize: 12.5, color: "var(--muted)" }}>
+            {t.footer.languagesNote}
+          </p>
+          <div style={{ marginTop: 10 }}>
+            <LanguageBar compact />
+          </div>
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap", marginTop: 6 }}>
             <a href={REPO} target="_blank" rel="noopener" className="footer-link" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
               <GithubIcon size={16} /> GitHub

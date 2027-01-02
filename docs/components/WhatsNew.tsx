@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { AppWindow, Cloud, CloudOff, Eraser, Eye, FileX, Hand, Highlighter, Lasso, Layers, PenLine, Plus, Redo2, Search as SearchIcon, Settings, Sun, Undo2, UserRound } from "lucide-react";
 import { FORMULAS_3D, type Formula3D } from "./ThreeGraph3D";
+import { useLang } from "@/lib/i18n";
 import { Avatar, Logo, Reveal, useGlow } from "./ui";
 
 const ThreeGraph3D = dynamic(() => import("./ThreeGraph3D"), {
@@ -611,13 +612,14 @@ function Memory() {
 }
 
 export default function WhatsNew() {
+  const { t } = useLang();
   return (
     <section id="new" className="section">
       <div className="wrap">
         <Reveal>
-          <span className="eyebrow">What&apos;s new</span>
-          <h2 className="h2">Made for long study sessions.</h2>
-          <p className="lead">Tables, checklists and formatted text, a tool bar that gets out of the way and fits how you work, graphs of any formula in 2D and 3D, a ruler and protractor to draw along, live rooms to write together, dot! on Android, and search for everything with ⌘P.</p>
+          <span className="eyebrow">{t.whatsNew.eyebrow}</span>
+          <h2 className="h2">{t.whatsNew.title}</h2>
+          <p className="lead">{t.whatsNew.subtitle}</p>
         </Reveal>
         <div className="new-grid" style={{ marginTop: 48 }}>
           <TablesTile />

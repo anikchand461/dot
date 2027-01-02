@@ -24,6 +24,18 @@
 </p>
 
 <p align="center">
+  <b>English</b> &nbsp;·&nbsp;
+  <a href="docs/readme/README.es.md">Español</a> &nbsp;·&nbsp;
+  <a href="docs/readme/README.fr.md">Français</a> &nbsp;·&nbsp;
+  <a href="docs/readme/README.de.md">Deutsch</a> &nbsp;·&nbsp;
+  <a href="docs/readme/README.bn.md">বাংলা</a> &nbsp;·&nbsp;
+  <a href="docs/readme/README.hi.md">हिन्दी</a> &nbsp;·&nbsp;
+  <a href="docs/readme/README.zh.md">中文</a> &nbsp;·&nbsp;
+  <a href="docs/readme/README.ja.md">日本語</a> &nbsp;·&nbsp;
+  <a href="docs/readme/README.ko.md">한국어</a>
+</p>
+
+<p align="center">
   <a href="https://dot-docs-brown.vercel.app/"><b>🌐 Website</b></a> &nbsp;·&nbsp;
   <a href="#download"><b>⬇️ Download</b></a> &nbsp;·&nbsp;
   <a href="https://youtu.be/0vokrjDxpxQ"><b>▶️ Watch the tour</b></a> &nbsp;·&nbsp;
@@ -90,6 +102,7 @@ I take my notes in **Xournal++**. It's a great, honest, open-source app: it hand
 | 👥 **Live rooms**                     | Write in one notebook **together, in real time**, each on your own computer. Strokes, shapes and typing show **as they happen**. See [Live rooms](#live-rooms).                                                                                                                                                                                                                                                 |
 | 📊 **Analytics & badges**             | Your writing time, streaks, most-used tools, badges and levels, all kept on your computer. Sign in (optional) to back them up and join the leaderboard.                                                                                                                                                                                                                                                         |
 | ⌨️ **Shortcuts your way**             | Change any shortcut; clashes are caught, with a one-click swap.                                                                                                                                                                                                                                                                                                                                                 |
+| 🌍 **9 languages**                    | Use **dot!** in English, Español, Français, Deutsch, বাংলা, हिन्दी, 中文, 日本語, or 한국어. Extra language packs and Noto Sans fonts download on demand from **Settings**, keeping the base app small.                                                                                                                                                                                                         |
 | 🔒 **Offline & private**              | No account needed, no cloud, no telemetry. Notebooks are files in a folder you choose, autosaved every 20 s. They leave your computer only when you share them in a live room, directly with the people in it.                                                                                                                                                                                                  |
 
 <p align="center">

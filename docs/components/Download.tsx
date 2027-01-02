@@ -3,12 +3,14 @@
 import { motion } from "motion/react";
 import { Apple, Download as DownloadIcon, Monitor, Smartphone, Tablet, Terminal } from "lucide-react";
 import { DOWNLOADS, PRODUCT_HUNT, RELEASES, REPO, VERSION, type OS } from "@/lib/data";
+import { useLang } from "@/lib/i18n";
 import { GithubIcon, Logo, Reveal, useOS } from "./ui";
 
 const OS_ICON: Record<OS, React.ReactNode> = { mac: <Apple size={20} />, windows: <Monitor size={20} />, linux: <Terminal size={20} />, android: <Tablet size={20} />, phone: <Smartphone size={20} /> };
 
 export default function Download() {
   const os = useOS();
+  const { t } = useLang();
   return (
     <section id="download" className="section" style={{ overflow: "hidden" }}>
       <div className="aurora" style={{ top: 0, opacity: 0.9 }} />
@@ -18,8 +20,8 @@ export default function Download() {
             style={{ width: 104, height: 104, margin: "0 auto", display: "grid", placeItems: "center", filter: "drop-shadow(0 20px 40px rgba(139,92,246,.45))" }}>
             <Logo size={104} icon />
           </motion.div>
-          <h2 className="h2" style={{ marginTop: 26 }}>Get <span>dot</span><span style={{ color: "var(--violet)" }}>!</span> for your computer, tablet or phone.</h2>
-          <p className="lead" style={{ margin: "0 auto" }}>Free, no ads, no account needed to write. Version {VERSION}.</p>
+          <h2 className="h2" style={{ marginTop: 26 }}>{t.download.titlePrefix}<span>dot</span><span style={{ color: "var(--violet)" }}>!</span>{t.download.titleSuffix}</h2>
+          <p className="lead" style={{ margin: "0 auto" }}>{t.download.subtitle} Version {VERSION}.</p>
         </Reveal>
 
         <div className="dl-grid" style={{ marginTop: 44, textAlign: "left" }}>

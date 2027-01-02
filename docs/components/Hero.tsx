@@ -5,12 +5,12 @@ import { Download } from "lucide-react";
 import BlankCanvas from "./BlankCanvas";
 import HeroIntro from "./HeroIntro";
 import { DOWNLOADS, PRODUCT_HUNT, REPO } from "@/lib/data";
+import { LanguageBar, useLang } from "@/lib/i18n";
 import { GithubIcon, useOS } from "./ui";
-
-const words = ["Notes", "that", "feel", "like"];
 
 export default function Hero() {
   const os = useOS();
+  const { t } = useLang();
   const best = DOWNLOADS.find((d) => d.os === (os ?? "mac")) ?? DOWNLOADS[0];
 
   return (
@@ -36,10 +36,19 @@ export default function Hero() {
         />
         <HeroIntro />
 
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.05 }}
+          style={{ marginBottom: 22 }}
+        >
+          <LanguageBar />
+        </motion.div>
+
         <h1 style={{ fontSize: "clamp(38px, 5.5vw, 68px)", lineHeight: 0.98, letterSpacing: "-0.05em", fontWeight: 800, margin: 0 }}>
-          {words.map((w, i) => (
+          {t.hero.words.map((w, i) => (
             <motion.span
-              key={w}
+              key={`${w}-${i}`}
               initial={{ opacity: 0, y: 32 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.7, delay: 0.08 + i * 0.07, ease: [0.22, 1, 0.36, 1] }}
@@ -56,7 +65,7 @@ export default function Hero() {
             className="hand grad-text"
             style={{ display: "inline-block", fontSize: "1.18em", fontWeight: 700, letterSpacing: "-0.01em", padding: "0 .1em" }}
           >
-            real ink.
+            {t.hero.highlight}
           </motion.span>
         </h1>
 
@@ -67,7 +76,7 @@ export default function Hero() {
           transition={{ duration: 0.8, delay: 0.7 }}
           style={{ margin: "22px auto 0", maxWidth: 560 }}
         >
-          A free, offline canvas for <b style={{ color: "var(--text)" }}>notes, diagrams and PDFs</b> — no pen tablet needed.
+          {t.hero.leadPrefix}<b style={{ color: "var(--text)" }}>{t.hero.leadBold}</b>{t.hero.leadSuffix}
         </motion.p>
 
         <motion.div
@@ -77,10 +86,10 @@ export default function Hero() {
           style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 30, pointerEvents: "auto" }}
         >
           <a className="btn btn-primary" href={best.href}>
-            <Download size={18} /> Download for {os === "windows" ? "Windows" : os === "linux" ? "Linux" : os === "android" || os === "phone" ? "Android" : "Mac"}
+            <Download size={18} /> {t.hero.downloadFor} {os === "windows" ? "Windows" : os === "linux" ? "Linux" : os === "android" || os === "phone" ? "Android" : "Mac"}
           </a>
           <a className="btn btn-ghost" href={REPO} target="_blank" rel="noreferrer">
-            <GithubIcon size={18} /> Star on GitHub
+            <GithubIcon size={18} /> {t.hero.starGithub}
           </a>
           <a href={PRODUCT_HUNT.badgeHref} target="_blank" rel="noopener" style={{ display: "inline-flex", alignItems: "center" }} aria-label="dot! on Product Hunt">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -94,7 +103,7 @@ export default function Hero() {
           transition={{ delay: 1.2 }}
           style={{ marginTop: 18, color: "var(--muted)", fontSize: 14 }}
         >
-          ✍️ This page is live — draw on it with your mouse.
+          {t.hero.liveHint}
         </motion.p>
       </div>
       <style>{`

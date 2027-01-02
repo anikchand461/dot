@@ -4,20 +4,21 @@ import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/
 import { useEffect, useState } from "react";
 import { Download, Menu, X } from "lucide-react";
 import { DOWNLOADS } from "@/lib/data";
+import { LanguageBar, useLang } from "@/lib/i18n";
 import { Logo, Wordmark, useOS } from "./ui";
-
-const LINKS = [
-  { label: "Use cases", href: "#use-cases" },
-  { label: "Features", href: "#features" },
-  { label: "What's new", href: "#new" },
-  { label: "Analytics", href: "#analytics" },
-  { label: "Leaderboard", href: "#leaderboard" },
-  { label: "Performance", href: "#performance" },
-  { label: "Compare", href: "#compare" },
-];
 
 export default function Nav() {
   const os = useOS();
+  const { t } = useLang();
+  const LINKS = [
+    { label: t.nav.useCases, href: "#use-cases" },
+    { label: t.nav.features, href: "#features" },
+    { label: t.nav.whatsNew, href: "#new" },
+    { label: t.nav.analytics, href: "#analytics" },
+    { label: t.nav.leaderboard, href: "#leaderboard" },
+    { label: t.nav.performance, href: "#performance" },
+    { label: t.nav.compare, href: "#compare" },
+  ];
   const best = DOWNLOADS.find((d) => d.os === (os ?? "mac")) ?? DOWNLOADS[0];
   const { scrollY } = useScroll();
   const [hidden, setHidden] = useState(true);
@@ -60,8 +61,9 @@ export default function Nav() {
           ))}
         </div>
         <div style={{ flex: 1 }} />
+        <LanguageBar compact />
         <a className="btn btn-primary nav-dl" href={best.href}>
-          <Download size={16} /> <span className="nav-dl-txt">Download</span>
+          <Download size={16} /> <span className="nav-dl-txt">{t.nav.download}</span>
         </a>
         <button
           className="nav-burger"
@@ -95,7 +97,7 @@ export default function Nav() {
               onClick={() => setOpen(false)}
               style={{ width: "100%", justifyContent: "center", marginTop: 8, height: 42 }}
             >
-              <Download size={16} /> Download dot!
+              <Download size={16} /> {t.nav.downloadFull}
             </a>
           </motion.div>
         )}
