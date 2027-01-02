@@ -46,7 +46,7 @@ func (a *App) followPointer() {
 // homeBusy: something over the notebooks has the keyboard.
 func (a *App) homeBusy() bool {
 	h := &a.homeUI
-	return a.homePage() != "notebooks" || a.showHelp || h.noteMenu.path != "" || h.tagEdit.path != "" ||
+	return a.homePage() != "notebooks" || a.showHelp || a.guideUI.over || h.noteMenu.path != "" || h.tagEdit.path != "" ||
 		h.confirmDelete != nil || h.renaming != nil || h.avatarMenu || a.showAccountIntro() ||
 		a.homePage() == "notebooks" && a.showSearchIntro()
 }

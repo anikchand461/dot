@@ -98,6 +98,7 @@ type homeState struct {
 	confirmYes, confirmNo, dimmer               widget.Clickable
 	sortRecent, sortName                        widget.Clickable
 	keysBtn                                     widget.Clickable // Keyboard shortcuts
+	guideBtn                                    widget.Clickable // User guide
 	statsBtn                                    widget.Clickable // Analytics
 	themeBtn                                    widget.Clickable // light / dark
 	updateBtn                                   widget.Clickable // "Update to 0.7.0"
@@ -296,6 +297,9 @@ func (a *App) homeClicks(gtx C) {
 	// clicks.
 	if h.keysBtn.Clicked(gtx) {
 		a.openShortcuts()
+	}
+	if h.guideBtn.Clicked(gtx) {
+		a.openGuide()
 	}
 	if h.navNotes.Clicked(gtx) {
 		a.openFolder(a.cfg.Dir())

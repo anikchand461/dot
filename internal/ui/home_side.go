@@ -156,6 +156,7 @@ func (a *App) sideTop(rail bool) []sidePart {
 		row("templates", &h.navTemplates, iconGlyph(icons.ActionDashboard), "Templates", sideLook{on: page == "templates"}),
 		row("", &h.statsBtn, gAnalytics, "Analytics", news),
 		row("", &h.boardBtn, gTrophy, "Leaderboard", sideLook{on: page == "leaderboard"}),
+		row("", &h.guideBtn, gBook, "Guide", sideLook{on: page == "guide"}),
 		row("", &h.navSettings, gSettings, "Settings", sideLook{on: page == "settings"}),
 		sidePart{w: a.sideLine},
 	)

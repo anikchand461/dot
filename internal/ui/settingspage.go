@@ -49,7 +49,7 @@ type settingsState struct {
 	motion, badges, hint, updates           widget.Bool
 	folder, reveal, page                    widget.Clickable
 	account, picture                        widget.Clickable
-	keys, tour, intro, check, github, reset widget.Clickable
+	keys, guide, tour, intro, check, github, reset widget.Clickable
 	accents                                 []widget.Clickable
 	sizes, cards                            [3]widget.Clickable
 	startHome, startLast                    widget.Clickable
@@ -348,6 +348,9 @@ func (a *App) settingsClicks(gtx C) {
 	if s.keys.Clicked(gtx) {
 		a.openShortcuts()
 	}
+	if s.guide.Clicked(gtx) {
+		a.openGuide()
+	}
 	if s.tour.Clicked(gtx) {
 		if !a.home {
 			a.goHome()
@@ -619,6 +622,7 @@ func (a *App) settingsView(gtx C) D {
 	about := group{gInfo, "About", []setting{
 		{"dot! " + update.Version, "", button(&s.check, checkGlyph, check)},
 		{"Check for updates daily", "Nothing is downloaded by itself.", on(&s.updates, "Check for updates daily")},
+		{"User guide", "Every pen, tool, gesture and feature.", button(&s.guide, gBook, "Open")},
 		{"Keyboard shortcuts", "See and change every key.", button(&s.keys, gKeyboard, "Open")},
 		{"Replay intro", "Watch the animated writing tour again.", button(&s.intro, gHelp, "Play")},
 		{"Tour of Home", "", button(&s.tour, gHelp, "Take it")},
@@ -815,7 +819,7 @@ func (a *App) settingRow(gtx C, s setting, w int) D {
 
 // leavePages goes back to the notebooks from any other page of Home.
 func (a *App) leavePages() {
-	a.statsUI.on, a.boardUI.on, a.settingsUI.on, a.homeUI.gallery = false, false, false, false
+	a.statsUI.on, a.boardUI.on, a.settingsUI.on, a.guideUI.on, a.homeUI.gallery = false, false, false, false, false
 }
 
 // homePage is which page of Home is showing.
@@ -827,6 +831,8 @@ func (a *App) homePage() string {
 		return "analytics"
 	case a.settingsUI.on:
 		return "settings"
+	case a.guideUI.on:
+		return "guide"
 	case a.homeUI.gallery:
 		return "templates"
 	}

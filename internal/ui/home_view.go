@@ -98,7 +98,7 @@ func (a *App) homeShow(gtx C, shown []*noteInfo, query string, rail bool) {
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	page := a.homePage()
 	switch page {
-	case "notebooks", "templates", "settings":
+	case "notebooks", "templates", "settings", "guide":
 		if touchUI { // the same, kept from frame to frame (backdrop_cache.go)
 			a.backdropCache.draw(gtx, !a.cfg.NoPenArt)
 		} else {
@@ -124,6 +124,8 @@ func (a *App) homeShow(gtx C, shown []*noteInfo, query string, rail bool) {
 		a.statsView(gtx)
 	case "settings":
 		a.settingsView(gtx)
+	case "guide":
+		a.guideView(gtx)
 	default:
 		a.homeMain(gtx, shown, query, rail)
 	}

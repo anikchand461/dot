@@ -425,6 +425,7 @@ type App struct {
 	statsUI                                             statsState
 	boardUI                                             boardState    // the Leaderboard page
 	settingsUI                                          settingsState // the Settings page
+	guideUI                                             guideState    // the User Guide sheet
 	moves                                               map[*widget.Clickable]move
 	enter                                               enterFX           // the editor coming in (enterfx.go)
 	leave                                               leaveFX           // and going (leavefx.go)
@@ -1687,6 +1688,8 @@ func (a *App) layout(gtx C) {
 			a.statsClicks(gtx)
 		case a.settingsUI.on:
 			a.settingsClicks(gtx)
+		case a.guideUI.on:
+			a.guideClicks(gtx)
 		}
 		a.homeClicks(gtx)
 		a.liveHomeClicks(gtx) // Create room, Join room
@@ -1752,6 +1755,7 @@ func (a *App) layout(gtx C) {
 		}
 		a.settingsOver(gtx)
 		a.shortcutsSheet(gtx)
+		a.guideSheet(gtx)
 		if a.tourUI.on && !a.tourUI.home {
 			a.tour(gtx)
 		}
@@ -1839,7 +1843,7 @@ func (a *App) typing(gtx C) bool {
 		gtx.Source.Focused(&a.exportUI.header) || gtx.Source.Focused(&a.statsUI.confirmEd) ||
 		gtx.Source.Focused(&a.stickerUI.search) ||
 		gtx.Source.Focused(&a.panelFont.search) || gtx.Source.Focused(&a.fmtFont.search) || gtx.Source.Focused(&a.settingsUI.styleFontDrop.search) ||
-		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || a.searchingShortcuts(gtx) || a.liveTyping(gtx)
+		a.findUI.on && gtx.Source.Focused(&a.findUI.field) || a.paletteUI.on || a.searchingShortcuts(gtx) || a.searchingGuide(gtx) || a.liveTyping(gtx)
 }
 
 func (a *App) handleKeys(gtx C) {
@@ -1967,6 +1971,15 @@ func (a *App) handleKeys(gtx C) {
 			}
 			continue
 		}
+		// The guide sheet over a notebook: Esc clears search first, then closes it.
+		if a.guideUI.over && e.Name == key.NameEscape {
+			if s := &a.guideUI.search; s.Text() != "" {
+				s.SetText("")
+			} else {
+				a.closeGuide()
+			}
+			continue
+		}
 		// The shortcuts sheet: Esc closes it (on Home too).
 		if a.showHelp && e.Name == key.NameEscape {
 			if s := &a.keysUI.search; s.Text() != "" && a.keysUI.recording == "" {
@@ -2054,6 +2067,12 @@ func (a *App) handleKeys(gtx C) {
 				a.boardUI.on = false
 			case e.Name == key.NameEscape && a.statsUI.on:
 				a.closeStatsLayer()
+			case e.Name == key.NameEscape && a.guideUI.on:
+				if a.guideUI.search.Text() != "" {
+					a.guideUI.search.SetText("")
+				} else {
+					a.leavePages()
+				}
 			case e.Name == key.NameEscape && (a.settingsUI.on || a.homeUI.gallery):
 				a.leavePages()
 			case e.Name == key.NameEscape && a.homeUI.confirmDelete != nil:
@@ -2132,9 +2151,10 @@ func (a *App) handleKeys(gtx C) {
 		case e.Name == key.NameEscape:
 			if a.instBar.open { // the instruments' row closes first
 				a.instBar.open = false
-			} else if a.showMenu || a.showHelp || a.showStyle {
+			} else if a.showMenu || a.showHelp || a.guideUI.over || a.showStyle {
 				a.showMenu, a.showStyle = false, false
 				a.closeShortcuts()
+				a.closeGuide()
 			} else if a.calcUI.on {
 				a.calcUI.on = false
 			} else {
@@ -2358,8 +2378,10 @@ func (a *App) pageChanges() {
 	}
 	if !a.home {
 		a.settingsUI.on = false
+		a.guideUI.on = false
 	} else {
 		a.settingsUI.over = false
+		a.guideUI.over = false
 	}
 	a.onHome.Store(a.home && a.homePage() == "notebooks") // the folder watch looks only then
 	if a.home != a.homeShown {

@@ -314,6 +314,8 @@ func (a *App) paletteAll() []paletteItem {
 			run: home(func(a *App) { a.openBoard() })},
 		{kind: palSection, label: "Settings", words: "preferences options", icon: gSettings, key: keyLabel(actSettings),
 			run: func(a *App, gtx C) { a.openSettings() }},
+		{kind: palSection, label: "User Guide", where: "Help", words: "guide manual help pens tools shapes fonts split screen", icon: gBook,
+			run: func(a *App, gtx C) { a.openGuide() }},
 		{kind: palSection, label: "Keyboard shortcuts", words: "keys hotkeys keybindings", icon: gKeyboard, key: keyLabel(actHelp),
 			run: func(a *App, gtx C) { a.openShortcuts() }},
 	}
